@@ -41,8 +41,9 @@ option, and the marked legacy-migration code that cleans up installs of the old 
 - `Inkpad/Info.plist`'s document types are generated from `langs.model.xml` by `swift scripts/gen-file-types.swift` (MAC-50; `--check` runs in make-pkg.sh). Regenerate rather than editing them.
 - Visible app name (MAC-66): `APP_DISPLAY_NAME` in `Config/App.xcconfig` (Inkpad++), written to
   `en.lproj/InfoPlist.strings` by a build phase; UI strings use `AppName.display`. A gitignored
-  `Config/Local.xcconfig` could override it for a personal build; the user's own one was removed on
-  2026-10-19 (MAC-78) — their Mac runs Inkpad++ too. Info.plist keeps the `.app` file's name: Finder
+  `Config/Local.xcconfig` overrides it for a personal build. The user's own one was removed on
+  2026-10-19 (MAC-78) and restored on 2026-11-29: their Mac runs a personally named build again, so
+  `make-pkg.sh` builds two packages — install the personal one on their Mac, publish only Inkpad++. Info.plist keeps the `.app` file's name: Finder
   shows the localized name only while the two match. MAC-67: `make-pkg.sh` names the installer and
   its title after the built app's name (`scripts/display-name.sh`), so it builds
   `dist/Inkpad++-<v>.pkg`. Debug builds are always "Inkpad++ Debug" (`Config/Debug.xcconfig`): test
