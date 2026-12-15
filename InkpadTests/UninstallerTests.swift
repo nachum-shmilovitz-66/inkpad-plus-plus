@@ -187,7 +187,11 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(runner.scripts.count, 1)
         try uninstaller.run(removeSettings: true)
         XCTAssertFalse(exists(support))
-        XCTAssertNil(UserDefaults.standard.persistentDomain(forName: suite))
+        // MAC-86: a removed domain reads back as nil on some macOS versions and as [:] on others
+        // (macOS 27); either way the settings are gone.
+        let left = UserDefaults.standard.persistentDomain(forName: suite)
+        XCTAssertNil(left?["probe"])
+        XCTAssertTrue(left?.isEmpty ?? true, "\(left ?? [:])")
     }
 
     /// Regression (2026-10-14): under test the default domain is none, so nothing real is removed.
