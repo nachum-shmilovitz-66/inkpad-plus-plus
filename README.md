@@ -115,6 +115,10 @@ See `CLAUDE.md` for the roadmap and known gaps.
 - Security review (MAC-25, 2026-10-14): `docs/security/2026-10-14-MAC-25-security-review.md`.
 
 ### Coming next
+- **Linux version** (MAC-90), in progress: Swift + GTK3 with the same Scintilla engine, shipped as
+  .deb and AppImage for x86_64 and arm64. The first milestone (one window: open and save, language
+  by extension, themes, encoding detection, status bar) builds and runs; tabs, search, menus and
+  packaging follow.
 - Notarization of the installer (MAC-54).
 - Toolbar buttons still to come with their commands: Save All, Close All, Print, Show Indent Guide,
   Document List.
@@ -143,6 +147,21 @@ into `/Applications`. It runs the unit tests first, then builds Release. The app
 Developer ID Application certificate and the package with a Developer ID Installer certificate when
 those are in the keychain (override with `SIGN_IDENTITY` / `PKG_SIGN_IDENTITY`, or `-` for ad-hoc
 and unsigned); set `NOTARY_PROFILE` to notarize.
+
+## Build (Linux, in progress)
+
+The Linux app lives in `Linux/` (a Swift package). It compiles the Mac app's platform-neutral
+sources unchanged, through symbolic links in `Linux/Sources/Inkpad/Shared`. It builds on Linux
+with Swift 6, clang and `libgtk-3-dev`, or in Docker from a Mac:
+
+```bash
+scripts/fetch-vendor.sh
+docker build -t inkpad-linux Linux
+docker run --rm -v "$PWD":/src inkpad-linux scripts/build-linux.sh debug --test
+```
+
+The binary and the data files next to it are in
+`build/linux-swift/<arch>/out/Products/Debug-linux-<arch>/`.
 
 ## License
 

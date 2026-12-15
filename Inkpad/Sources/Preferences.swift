@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's Preferences that make sense on a Mac (MAC-38, with MAC-12's font scaling and new
 /// document line ending). Stored in the app's defaults; a change is announced so open editors

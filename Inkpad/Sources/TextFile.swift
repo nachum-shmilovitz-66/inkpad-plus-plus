@@ -20,12 +20,15 @@ enum TextEncoding: Equatable {
         }
     }
 
-    /// Foundation's encoding for a Windows code page, if macOS can convert it.
+    #if !os(Linux)
+    /// Foundation's encoding for a Windows code page, if macOS can convert it. (Linux converts
+    /// code pages with iconv: CodePageCoding.)
     static func stringEncoding(forCodePage cp: Int) -> String.Encoding? {
         let cf = CFStringConvertWindowsCodepageToEncoding(UInt32(cp))
         guard cf != kCFStringEncodingInvalidId, CFStringIsEncodingAvailable(cf) else { return nil }
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
     }
+    #endif
 }
 
 /// Line endings, as Scintilla's SC_EOL_* values.
@@ -122,15 +125,16 @@ enum TextFile {
             return utf8
         case .utf8BOM:
             return Data([0xEF, 0xBB, 0xBF]) + utf8
-        case .utf16LE, .utf16BE, .ansi, .codePage:
+        case .codePage(let cp):
+            guard let text = String(data: utf8, encoding: .utf8),
+                  let body = CodePageCoding.encode(text, codePage: cp) else { throw SaveError.unrepresentable(encoding) }
+            return body
+        case .utf16LE, .utf16BE, .ansi:
             guard let text = String(data: utf8, encoding: .utf8) else { throw SaveError.unrepresentable(encoding) }
             let target: String.Encoding
             switch encoding {
             case .utf16LE: target = .utf16LittleEndian
             case .utf16BE: target = .utf16BigEndian
-            case .codePage(let cp):
-                guard let e = TextEncoding.stringEncoding(forCodePage: cp) else { throw SaveError.unrepresentable(encoding) }
-                target = e
             default: target = .windowsCP1252
             }
             guard let body = text.data(using: target, allowLossyConversion: false) else {
@@ -146,8 +150,7 @@ enum TextFile {
     static func decodeCodePage(_ data: Data, _ cp: Int) -> (utf8: Data, encoding: TextEncoding)? {
         if cp == 1252 || cp == 28591 { return (convert(data, from: .windowsCP1252), .ansi) }
         guard codePageTable.contains(where: { $0.codePage == cp }),
-              let e = TextEncoding.stringEncoding(forCodePage: cp),
-              let text = String(data: data, encoding: e) else { return nil }
+              let text = CodePageCoding.decode(data, codePage: cp) else { return nil }
         return (Data(text.utf8), .codePage(cp))
     }
 

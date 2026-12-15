@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// Margins, in upstream's order: line numbers, bookmarks/symbols, folding.
 enum Margin {
@@ -14,8 +18,13 @@ enum EditorStyler {
     /// upstream sizes are Windows points (96 dpi); macOS draws a point as one logical pixel.
     /// Scale so "Courier New 10" looks the size it does on Windows.
     /// Off in Preferences (MAC-12): the sizes are used as macOS points.
+    /// On Linux GTK lays text out at 96 dpi like Windows, so the sizes are used as they are.
     static func macFontSize(_ windowsPoints: Int) -> Int {
-        Preferences.current.scaleWindowsFontSizes ? Int((Double(windowsPoints) * 4 / 3).rounded()) : windowsPoints
+        #if os(Linux)
+        return windowsPoints
+        #else
+        return Preferences.current.scaleWindowsFontSizes ? Int((Double(windowsPoints) * 4 / 3).rounded()) : windowsPoints
+        #endif
     }
 
     /// One-time setup that does not depend on the language.
@@ -245,6 +254,7 @@ enum EditorStyler {
         pixels.withUnsafeBytes { v.send(SCI_MARKERDEFINERGBAIMAGE, MarkIndicator.bookmark, pointer: $0.baseAddress) }
     }
 
+    #if canImport(CoreGraphics)
     /// RGBA (not premultiplied) pixels of the bookmark ball, as SCI_MARKERDEFINERGBAIMAGE expects.
     static func bookmarkImage(points: Int, scale: Int) -> [UInt8] {
         let size = points * scale
@@ -280,6 +290,8 @@ enum EditorStyler {
         }
     }
 
+    #endif
+
     /// The Arrow fold marks (MAC-82): Scintilla's own arrows fill the margin, BBEdit's are small.
     enum FoldMarkShape { case open, closed, end }
 
@@ -293,6 +305,7 @@ enum EditorStyler {
         pixels.withUnsafeBytes { v.send(SCI_MARKERDEFINERGBAIMAGE, Int(num), pointer: $0.baseAddress) }
     }
 
+    #if canImport(CoreGraphics)
     /// RGBA pixels of a fold mark in a Scintilla colour (BGR): a flat triangle pointing down
     /// (open) or right (folded), or BBEdit's small corner that marks a block's last line.
     static func foldMarkImage(_ shape: FoldMarkShape, points: Int, scale: Int, colour: Int) -> [UInt8] {
@@ -321,6 +334,8 @@ enum EditorStyler {
         unpremultiply(&pixels)
         return pixels
     }
+    #endif
+    // On Linux bookmarkImage and foldMarkImage are drawn in Swift: Linux/Sources/Inkpad/App/EditorStyler+Images.swift.
 
     /// The Preferences that are view settings in upstream (Editing, Margins/Border/Edge), applied
     /// to every editor when they change.
@@ -330,7 +345,9 @@ enum EditorStyler {
         v.send(SCI_SETEXTRAASCENT, (spacing + 1) / 2)
         v.send(SCI_SETEXTRADESCENT, spacing / 2)
         // MAC-83: with a trackpad macOS hides scroll bars until you scroll; legacy ones always show.
+        #if canImport(AppKit)
         v.scrollView.scrollerStyle = p.alwaysShowScrollBars ? .legacy : NSScroller.preferredScrollerStyle
+        #endif
         // Current line: none, highlighted background (the theme's colour), or a frame.
         v.send(SCI_SETCARETLINEVISIBLE, p.currentLineIndicator == .none ? 0 : 1)
         v.send(SCI_SETCARETLINEFRAME, p.currentLineIndicator == .frame ? max(p.currentLineFrameWidth, 1) : 0)

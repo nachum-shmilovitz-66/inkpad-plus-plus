@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 // The Find/Replace model (MAC-30), ported from upstream's FindReplaceDlg: options, Extended-mode
 // escapes, the find history and the dialog's status messages. No AppKit views here, so all of it
@@ -163,6 +167,7 @@ enum SearchStatusKind: Equatable {
     case wrapped       // green
     case warning       // orange
 
+    #if canImport(AppKit)
     var color: NSColor {
         switch self {
         case .notFound: return .systemRed
@@ -171,6 +176,7 @@ enum SearchStatusKind: Equatable {
         case .warning: return .systemOrange
         }
     }
+    #endif
 }
 
 struct SearchStatus: Equatable {

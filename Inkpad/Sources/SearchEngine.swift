@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's Find/Replace operations (FindReplaceDlg::processFindNext, processReplace,
 /// processAll/processRange) on one Scintilla view (MAC-30). Positions are Scintilla's byte offsets.

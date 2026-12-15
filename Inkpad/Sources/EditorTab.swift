@@ -196,11 +196,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     /// The extension or file name first; for a plain-text result, the first line (MAC-11:
     /// "#!/bin/bash", "<?xml" …), as upstream's detectLanguageFromTextBeginning.
     static func language(for url: URL, content: Data) -> LanguageInfo {
-        let byName = LanguageCatalog.shared.language(for: url)
-        guard byName.name == LanguageCatalog.shared.plainText.name,
-              let detected = LanguageDetector.language(fromTextBeginning: content),
-              let info = LanguageCatalog.shared.language(named: detected) else { return byName }
-        return info
+        LanguageCatalog.shared.language(for: url, content: content)  // shared with Linux (MAC-91)
     }
 
     /// Asks whether to save as administrator; the host's answer arrives through the callback.

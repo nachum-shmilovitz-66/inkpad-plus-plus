@@ -226,6 +226,34 @@ MAC-25 security review: **done** (2026-10-15) — report in `docs/security/`; fi
 SafeXML, symlink-safe saves and Find in Files, vendor pinned + hardened, patched Raku/Perl lexers
 in `scripts/deps/lexer-patches/`). Re-run the fuzzing before moving `scripts/deps/vendor.lock`.
 
+## Linux version (MAC-90, started 2026-12-15)
+
+The user's decisions: **Swift + GTK3**, called through C interop, with Scintilla's **GTK backend** + Lexilla
+(the same engine). Ships as **.deb + AppImage, x86_64 + arm64** (GitHub Actions, at L7). Milestones L1–L7
+mirror the Mac's 1–7. L1 (MAC-91): one window, open/save, lexer + theme, encodings, status bar.
+
+- `Linux/` is a SwiftPM package. The executable's module is `Inkpad`, like the Mac app's, so `@testable import
+  Inkpad` tests compile on both. `Linux/Sources/Inkpad/Shared/*.swift` are **symlinks** to Mac sources that
+  build on Linux unchanged. Share a file by linking it, and keep it platform-neutral: `#if canImport(AppKit)` for
+  the AppKit import and any AppKit-only line, `#if canImport(CoreGraphics)` / `#if os(Linux)` where needed. Never
+  copy a Mac file. `Linux/Tests/InkpadTests` links shared test files the same way (CodePageCodingTests).
+- `Linux/Sources/Inkpad/App/` is the GTK side. `ScintillaView` wraps the GTK widget behind the Cocoa class's
+  `message(_:wParam:lParam:)`, so `ScintillaView+Messages`, `EditorStyler`, search and marking run unchanged.
+  `Imports.swift` `@_exported`-imports Foundation, FoundationXML, CGtk and CScintilla for the whole module.
+  `AppEnvironment` (Linux) keeps state in `$XDG_CONFIG_HOME/Inkpad++`. `Gtk+Swift.swift` has signal and cast
+  helpers: C variadics (gtk_dialog_new_with_buttons, gtk_message_dialog_new) and macros (g_signal_connect) don't
+  import. `EditorStyler+Images.swift` draws the bookmark and fold marks in Swift (the Mac uses Core Graphics).
+  Fonts the Mac themes name (Menlo…) map to fontconfig's Monospace (`LinuxFonts`), and sizes are not scaled
+  (GTK is 96 dpi, as Windows).
+- `CodePageCoding` converts legacy code pages: Core Foundation on the Mac, glibc iconv on Linux. Known gaps: OEM
+  720 on both, OEM 858 on the Mac.
+- Build: `docker build -t inkpad-linux Linux`, then `docker run --rm -v "$PWD":/src inkpad-linux
+  scripts/build-linux.sh debug --test`. `scripts/build-deps-linux.sh` builds the engine into
+  `build/linux-deps/<arch>/` (clang, as the swift image has no GCC; `-include stdint.h`, since upstream relies on
+  MSVC's implicit includes). `build-linux.sh` copies the upstream data next to the binary, where Bundle.main
+  finds it. Look at the running app with Xvfb: `xvfb-run -a … inkpad file & sleep 5; import -window root shot.png`.
+- Every Linux change must keep the Mac build and its full test suite green.
+
 ## Environment
 
 macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for this repo:

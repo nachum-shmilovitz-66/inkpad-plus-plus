@@ -1,0 +1,10 @@
+// The engine built by scripts/build-deps-linux.sh; scripts/build-linux.sh passes its include and
+// library folders to the compiler and linker.
+module CScintilla [system] {
+    header "shim.h"
+    link "scintilla"
+    link "lexilla"
+    link "uchardet"
+    link "stdc++"
+    export *
+}

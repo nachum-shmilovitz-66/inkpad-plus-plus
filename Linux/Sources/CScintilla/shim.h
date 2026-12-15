@@ -1,0 +1,9 @@
+#include <stdint.h>
+#include <gtk/gtk.h>
+#include "Sci_Position.h"
+#include "Scintilla.h"
+#include "ScintillaWidget.h"
+#include "SciLexer.h"
+#include "Lexilla.h"
+#include "uchardet.h"
+#include "BoostRegexSearch.h"

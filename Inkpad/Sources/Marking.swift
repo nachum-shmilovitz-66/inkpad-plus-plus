@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's indicator and marker numbers (ScintillaEditView.h, SciLexer.h).
 enum MarkIndicator {

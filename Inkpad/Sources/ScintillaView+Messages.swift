@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// Thin typed wrappers over Scintilla's message API (`SCI_*` constants import as `Int32`).
 extension ScintillaView {

@@ -81,6 +81,16 @@ final class LanguageCatalog {
         if !ext.isEmpty, let name = byExtension[ext], let def = languages[name] { return def.info }
         return plainText
     }
+
+    /// The extension or file name first; for a plain-text result, the first line (MAC-11:
+    /// "#!/bin/bash", "<?xml" …), as upstream's detectLanguageFromTextBeginning.
+    func language(for url: URL, content: Data) -> LanguageInfo {
+        let byName = language(for: url)
+        guard byName.name == plainText.name,
+              let detected = LanguageDetector.language(fromTextBeginning: content),
+              let info = language(named: detected) else { return byName }
+        return info
+    }
 }
 
 /// Locates the upstream data files bundled under Resources/upstream.
