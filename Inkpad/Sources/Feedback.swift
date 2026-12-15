@@ -113,6 +113,23 @@ enum Feedback {
         var reveal: (URL) -> Void
     }
 
+    /// MAC-88: where a send is, for the sheet's status area.
+    enum Progress: Equatable {
+        /// Step 1 of 2: writing the zip.
+        case packing
+        /// Step 2 of 2: posting this many bytes (the request, zip included) to the service.
+        case uploading(bytes: Int)
+    }
+
+    static let progressSteps = 2
+
+    /// A size as the status line shows it: whole KB under 1 MB (at least 1 KB), one decimal in MB.
+    static func sizeText(bytes: Int) -> String {
+        let mb = 1024.0 * 1024.0
+        if Double(bytes) < mb { return "\(max(1, Int((Double(bytes) / 1024).rounded()))) KB" }
+        return String(format: "%.1f MB", locale: Locale(identifier: "en_US_POSIX"), Double(bytes) / mb)
+    }
+
     /// What sending did: the zip, what to tell the user, and whether it went straight to the service.
     struct Outcome: Equatable {
         var zip: URL?
@@ -123,10 +140,12 @@ enum Feedback {
     /// Writes the zip and posts it to the feedback service. When there is no service (`upload`
     /// nil) or it can't send, opens Gmail and shows the zip instead. Nothing opens when the zip
     /// can't be written.
-    static func deliver(message: String, includeLogs: Bool, screenshot: Data?, attachments: [FeedbackAttachment] = [],
+    @concurrent static func deliver(message: String, includeLogs: Bool, screenshot: Data?, attachments: [FeedbackAttachment] = [],
                         version: String, openTabs: Int, folder: URL, logDirectory: URL, now: Date = Date(),
-                        opener: Opener, upload: ((Data) async -> Bool)?) async -> Outcome {
+                        opener: Opener, upload: ((Data) async -> Bool)?,
+                        progress: (Progress) -> Void = { _ in }) async -> Outcome {
         let info = info(version: version, openTabs: openTabs)
+        progress(.packing)
         let zip: URL
         do {
             zip = try writeZip(folder: folder, now: now, message: message, info: info,
@@ -135,10 +154,13 @@ enum Feedback {
             return Outcome(zip: nil, message: FeedbackText.failed(error.localizedDescription), sentDirectly: false)
         }
         let emailBody = body(message: message, info: info, zipName: zip.lastPathComponent)
-        if let upload, let data = try? Data(contentsOf: zip),
-           await upload(FeedbackService.request(app: appName, subject: subject(version: version), body: emailBody,
-                                                zipName: zip.lastPathComponent, zip: data)) {
-            return Outcome(zip: zip, message: FeedbackText.sentDirect, sentDirectly: true)
+        if let upload, let data = try? Data(contentsOf: zip) {
+            let request = FeedbackService.request(app: appName, subject: subject(version: version), body: emailBody,
+                                                  zipName: zip.lastPathComponent, zip: data)
+            progress(.uploading(bytes: request.count))
+            if await upload(request) {
+                return Outcome(zip: zip, message: FeedbackText.sentDirect, sentDirectly: true)
+            }
         }
         opener.openInChrome(gmailLink(to: address, subject: subject(version: version), body: emailBody))
         opener.reveal(zip)
@@ -302,7 +324,18 @@ enum FeedbackText {
     static let cancel = "Cancel"
     static let bodyMore = "(the whole message is in the attached zip)"
     static let sentDirect = "Feedback sent. Thank you!"
-    static let sending = "Sending feedback…"
+    static let sending = "Sending…"
+
+    // MAC-88: the status area while sending.
+    static let packing = "Packing your report…"
+    static func uploading(_ size: String) -> String { "Uploading \(size) to the feedback inbox…" }
+    static func step(_ n: Int, of total: Int, _ text: String) -> String { "Step \(n) of \(total): \(text)" }
+    static func elapsedShort(_ seconds: Int) -> String { "\(seconds) s" }
+    static func elapsed(_ seconds: Int) -> String {
+        "\(seconds) s so far. On a slow connection this can take up to a minute."
+    }
+    static let sent = "✓ Sent. Thank you."
+    static let sentDetail = "It's in the feedback inbox. This closes by itself."
 
     static func attached(_ zip: String) -> String { "Attached: \(zip)" }
     static func failed(_ error: String) -> String { "Feedback could not be prepared (\(error))." }

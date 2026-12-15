@@ -217,7 +217,9 @@ Feedback…. `Feedback.swift` is the headless logic (zip via `ditto`, attachment
 which must be in the script's APPS list — never deploy another copy); if that fails it opens Gmail in Chrome
 and shows the zip in Finder. `AppLog.swift` writes `~/Library/Logs/Inkpad++/inkpad-app.log` (10 MB per file,
 100 MB in all; never file names, paths, text or secrets). The real-send test is opt-in:
-`TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1` (it mails the feedback inbox).
+`TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1` (it mails the feedback inbox). MAC-88: Send keeps the sheet open with a
+status area (step 1 of 2 packing, step 2 uploading <size>, seconds so far), the form locked; success shows a
+green "Sent" and closes after 1.6 s, failure shows the Gmail fallback (amber) or error (red) and unlocks.
 
 MAC-25 security review: **done** (2026-10-15) — report in `docs/security/`; fixes MAC-55…MAC-65
 (helper authorizes each write itself, helper outside the bundle, descriptor-based root writes,

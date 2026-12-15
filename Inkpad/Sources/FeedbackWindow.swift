@@ -10,7 +10,12 @@ struct FeedbackRequest {
 
 /// The Send Feedback sheet: the message, pasted and dropped attachments (as thumbnails, each with
 /// a remove button), and whether to include the logs and the screenshot taken before it opened.
+/// MAC-88: Send keeps the sheet open with a status area (step, bar, seconds so far) and the form
+/// locked; it closes by itself after a successful send, and shows the fallback or error otherwise.
 final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
+    /// Sends a request, reporting its steps; returns what happened.
+    typealias Sender = (FeedbackRequest, @escaping (Feedback.Progress) -> Void) async -> Feedback.Outcome
+
     let messageView = NSTextView()
     let placeholder = NSTextField(labelWithString: FeedbackText.placeholder)
     let strip = NSStackView()
@@ -20,15 +25,32 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     let includeScreenshotBox = NSButton(checkboxWithTitle: FeedbackText.includeScreenshot, target: nil, action: nil)
     let sendButton = NSButton(title: FeedbackText.send, target: nil, action: nil)
     let cancelButton = NSButton(title: FeedbackText.cancel, target: nil, action: nil)
+    let statusArea = NSStackView()
+    let statusTitle = NSTextField(wrappingLabelWithString: "")
+    let statusBar = NSProgressIndicator()
+    let statusDetail = NSTextField(wrappingLabelWithString: "")
 
     let screenshot: Data?
     private(set) var attachments = FeedbackAttachments()
-    private let onSend: (FeedbackRequest) -> Void
+    private let sender: Sender
     private var pasteMonitor: Any?
 
-    init(screenshot: Data?, sendsDirectly: Bool, onSend: @escaping (FeedbackRequest) -> Void) {
+    /// True from Send until the send ends.
+    private(set) var isSending = false
+    private(set) var phase: Feedback.Progress?
+    private(set) var outcome: Feedback.Outcome?
+    private var timer: Timer?
+    private var started = Date()
+    /// How long the success state shows before the sheet closes itself.
+    var closeDelay: TimeInterval = 1.6
+    /// The clock the seconds line reads (tests set it).
+    var now: () -> Date = Date.init
+    /// Called once a send ends (tests wait on it).
+    var onFinish: ((Feedback.Outcome) -> Void)?
+
+    init(screenshot: Data?, sendsDirectly: Bool, sender: @escaping Sender) {
         self.screenshot = screenshot
-        self.onSend = onSend
+        self.sender = sender
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 420),
                               styleMask: [.titled], backing: .buffered, defer: true)
         window.title = FeedbackText.title
@@ -40,7 +62,10 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    deinit { stopPasteMonitor() }
+    deinit {
+        stopPasteMonitor()
+        timer?.invalidate()
+    }
 
     // MARK: - Layout
 
@@ -119,8 +144,24 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         buttons.orientation = .horizontal
         buttons.setHuggingPriority(.defaultLow, for: .horizontal)
 
+        statusTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        statusBar.style = .bar
+        statusBar.minValue = 0
+        statusBar.maxValue = Double(Feedback.progressSteps)
+        statusBar.isIndeterminate = false
+        statusDetail.textColor = .secondaryLabelColor
+        statusDetail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        statusArea.orientation = .vertical
+        statusArea.alignment = .leading
+        statusArea.spacing = 6
+        for view in [statusTitle, statusBar, statusDetail] { statusArea.addArrangedSubview(view) }
+        for view in [statusTitle, statusBar, statusDetail] {
+            view.widthAnchor.constraint(equalTo: statusArea.widthAnchor).isActive = true
+        }
+        statusArea.isHidden = true
+
         let stack = NSStackView(views: [title, intro, messageScroll, hint, stripScroll, noteLabel,
-                                        includeLogsBox, includeScreenshotBox, how, buttons])
+                                        includeLogsBox, includeScreenshotBox, how, statusArea, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -134,7 +175,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             content.widthAnchor.constraint(equalToConstant: 500),
         ])
-        for view in [intro, messageScroll, hint, stripScroll, noteLabel, how, buttons] {
+        for view in [intro, messageScroll, hint, stripScroll, noteLabel, how, statusArea, buttons] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         }
     }
@@ -144,7 +185,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     /// Send waits for a message; the thumbnails and the note follow the attachments.
     func update() {
         placeholder.isHidden = !messageView.string.isEmpty
-        sendButton.isEnabled = !messageView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        sendButton.isEnabled = !isSending && !messageView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for a in attachments.items { strip.addArrangedSubview(thumbnail(a)) }
         stripScroll.isHidden = attachments.items.isEmpty
@@ -196,20 +237,21 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     // MARK: - Attachments
 
     func addFiles(_ urls: [URL]) {
+        guard !isSending else { return }
         for url in urls { attachments.add(fileAt: url) }
         update()
     }
 
     /// ⌘V: the pasteboard's image becomes an attachment; text is left to the message.
     @discardableResult func paste(from pasteboard: NSPasteboard) -> Bool {
-        guard let png = Self.pastedImage(pasteboard) else { return false }
+        guard !isSending, let png = Self.pastedImage(pasteboard) else { return false }
         attachments.addPastedImage(png)
         update()
         return true
     }
 
     @objc func removeAttachment(_ sender: NSButton) {
-        guard let id = sender.identifier.flatMap({ UUID(uuidString: $0.rawValue) }) else { return }
+        guard !isSending, let id = sender.identifier.flatMap({ UUID(uuidString: $0.rawValue) }) else { return }
         attachments.remove(id)
         update()
     }
@@ -239,20 +281,122 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     /// Ends the sheet (or hides the window) without sending.
     override func close() {
         stopPasteMonitor()
+        stopTimer()
         guard let window else { return }
         if let parent = window.sheetParent { parent.endSheet(window) } else { window.orderOut(nil) }
     }
 
     @objc func send(_ sender: Any?) {
-        guard sendButton.isEnabled else { return }
+        guard sendButton.isEnabled, !isSending else { return }
         let request = FeedbackRequest(message: messageView.string, includeLogs: includeLogsBox.state == .on,
                                       screenshot: includeScreenshotBox.state == .on ? screenshot : nil,
                                       attachments: attachments.items)
-        close()
-        onSend(request)
+        outcome = nil
+        setSending(true)
+        started = now()
+        show(.packing)
+        startTimer()
+        let send = self.sender
+        Task { @MainActor [weak self] in
+            // The zip is written off the main thread (Feedback.deliver is not main-actor bound),
+            // so the seconds keep ticking; steps come back to the main thread.
+            let outcome = await send(request) { step in DispatchQueue.main.async { self?.show(step) } }
+            self?.finish(outcome)
+        }
     }
 
-    @objc func cancel(_ sender: Any?) { close() }
+    @objc func cancel(_ sender: Any?) {
+        guard !isSending else { return }
+        close()
+    }
+
+    // MARK: - Sending status (MAC-88)
+
+    /// Locks the form while sending (nothing typed or attached is lost: it only stays read-only).
+    private func setSending(_ sending: Bool) {
+        isSending = sending
+        messageView.isEditable = !sending
+        includeLogsBox.isEnabled = !sending
+        includeScreenshotBox.isEnabled = !sending && screenshot != nil
+        cancelButton.isEnabled = !sending
+        sendButton.title = sending ? FeedbackText.sending : FeedbackText.send
+        update()
+    }
+
+    /// Shows a step: its title, the bar (one of two while packing, moving while uploading), the seconds.
+    func show(_ step: Feedback.Progress) {
+        guard isSending else { return }
+        phase = step
+        statusArea.isHidden = false
+        statusBar.isHidden = false
+        statusDetail.isHidden = false
+        statusTitle.textColor = .labelColor
+        switch step {
+        case .packing:
+            statusTitle.stringValue = FeedbackText.step(1, of: Feedback.progressSteps, FeedbackText.packing)
+            statusBar.stopAnimation(nil)
+            statusBar.isIndeterminate = false
+            statusBar.doubleValue = 1
+        case .uploading(let bytes):
+            statusTitle.stringValue = FeedbackText.step(2, of: Feedback.progressSteps,
+                                                        FeedbackText.uploading(Feedback.sizeText(bytes: bytes)))
+            statusBar.isIndeterminate = true  // the POST reports no progress
+            statusBar.startAnimation(nil)
+        }
+        refreshElapsed()
+    }
+
+    /// The seconds line: "3 s" while packing; while uploading, a note that a minute is normal.
+    func refreshElapsed() {
+        let seconds = max(0, Int(now().timeIntervalSince(started)))
+        if case .uploading = phase {
+            statusDetail.stringValue = FeedbackText.elapsed(seconds)
+        } else {
+            statusDetail.stringValue = FeedbackText.elapsedShort(seconds)
+        }
+    }
+
+    /// Success: a green "Sent", a full bar, then the sheet closes by itself. Otherwise the bar goes,
+    /// the fallback message (Gmail) shows in amber or the error in red, and the form unlocks.
+    func finish(_ result: Feedback.Outcome) {
+        stopTimer()
+        outcome = result
+        statusBar.stopAnimation(nil)
+        statusArea.isHidden = false
+        if result.sentDirectly {
+            statusTitle.stringValue = FeedbackText.sent
+            statusTitle.textColor = .systemGreen
+            statusBar.isIndeterminate = false
+            statusBar.doubleValue = statusBar.maxValue
+            statusBar.isHidden = false
+            statusDetail.stringValue = FeedbackText.sentDetail
+            statusDetail.isHidden = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + closeDelay) { [weak self] in self?.close() }
+            isSending = false
+        } else {
+            statusTitle.stringValue = result.message
+            statusTitle.textColor = result.zip == nil ? .systemRed : .systemOrange
+            statusBar.isHidden = true
+            statusDetail.isHidden = true
+            setSending(false)
+        }
+        phase = nil
+        onFinish?(result)
+    }
+
+    private func startTimer() {
+        stopTimer()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refreshElapsed() }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    var isTimerRunning: Bool { timer?.isValid == true }
 
     private func startPasteMonitor() {
         guard pasteMonitor == nil else { return }

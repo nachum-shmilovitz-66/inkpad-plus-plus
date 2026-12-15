@@ -55,38 +55,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.showWindow(nil)
         let parent = mainWindow.window
         let controller = FeedbackWindowController(screenshot: FeedbackWindowController.screenshot(of: parent),
-                                                  sendsDirectly: FeedbackService.uploader() != nil) { [weak self] request in
-            self?.deliverFeedback(request)
+                                                  sendsDirectly: FeedbackService.uploader() != nil) { [weak self] request, progress in
+            guard let self else { return Feedback.Outcome(zip: nil, message: FeedbackText.failed("closed"), sentDirectly: false) }
+            return await self.deliverFeedback(request, progress: progress)
         }
         feedbackWindow = controller
         controller.present(on: parent)
     }
 
-    /// Sends in the background (the app stays usable), then says how it went.
+    /// Sends a request; the sheet shows the steps and the result (MAC-88). The app stays usable.
+    @MainActor
     func deliverFeedback(_ request: FeedbackRequest, upload: ((Data) async -> Bool)? = FeedbackService.uploader(),
                          opener: Feedback.Opener = Feedback.systemOpener,
-                         completion: ((Feedback.Outcome) -> Void)? = nil) {
+                         progress: @escaping (Feedback.Progress) -> Void = { _ in }) async -> Feedback.Outcome {
         AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count))")
-        let openTabs = mainWindow.openTabs.count
-        let version = UpdateController.currentVersion
-        Task { @MainActor [weak self] in
-            let outcome = await Feedback.deliver(message: request.message, includeLogs: request.includeLogs,
-                                                 screenshot: request.screenshot, attachments: request.attachments,
-                                                 version: version, openTabs: openTabs, folder: Feedback.folder,
-                                                 logDirectory: AppLog.shared.directory, opener: opener, upload: upload)
-            AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service"
-                         : outcome.zip == nil ? "Feedback could not be prepared" : "Feedback service unavailable; opened Gmail")
-            if let completion { completion(outcome); return }
-            self?.showFeedbackOutcome(outcome)
-        }
-    }
-
-    private func showFeedbackOutcome(_ outcome: Feedback.Outcome) {
-        let alert = NSAlert()
-        alert.alertStyle = outcome.zip == nil ? .warning : .informational
-        alert.messageText = outcome.sentDirectly ? outcome.message : FeedbackText.title
-        if !outcome.sentDirectly { alert.informativeText = outcome.message }
-        if let window = mainWindow.window, window.attachedSheet == nil { alert.beginSheetModal(for: window) } else { alert.runModal() }
+        let outcome = await Feedback.deliver(message: request.message, includeLogs: request.includeLogs,
+                                             screenshot: request.screenshot, attachments: request.attachments,
+                                             version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count,
+                                             folder: Feedback.folder, logDirectory: AppLog.shared.directory,
+                                             opener: opener, upload: upload, progress: progress)
+        AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service"
+                     : outcome.zip == nil ? "Feedback could not be prepared" : "Feedback service unavailable; opened Gmail")
+        return outcome
     }
 
     static func shouldRestoreSession(arguments: [String]) -> Bool { !arguments.contains("-nosession") }

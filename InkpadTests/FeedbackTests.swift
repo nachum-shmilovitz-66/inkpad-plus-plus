@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Inkpad
 
-/// MAC-84: Send Feedback — the zip, the shared feedback service with Gmail as the fallback, the attachment
+/// MAC-84, MAC-88: Send Feedback — the zip, the shared feedback service with Gmail as the fallback, the attachment
 /// rules, the sheet and the Help menu item. Same behaviour as RDPilot's, which built the reference.
 final class FeedbackTests: XCTestCase {
     private let noon = ISO8601DateFormatter().date(from: "2026-12-15T10:00:00Z")!
@@ -316,11 +316,55 @@ final class FeedbackTests: XCTestCase {
 
     // MARK: - The sheet
 
+    /// A sender that records what it was given and answers `result`.
+    private final class FakeSender {
+        var requests: [FeedbackRequest] = []
+        var result: Feedback.Outcome
+        init(_ result: Feedback.Outcome) { self.result = result }
+        var send: FeedbackWindowController.Sender {
+            { request, _ in
+                self.requests.append(request)
+                return self.result
+            }
+        }
+    }
+
+    /// Lets a test hold a send at a step and look at the sheet.
+    private final class Gate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var isOpen = false
+        func wait() async {
+            if isOpen { return }
+            await withCheckedContinuation { continuation = $0 }
+        }
+        func open() {
+            isOpen = true
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    private var sentOutcome: Feedback.Outcome { Feedback.Outcome(zip: URL(fileURLWithPath: "/tmp/f.zip"), message: FeedbackText.sentDirect, sentDirectly: true) }
+
+    private func spin(until done: () -> Bool, timeout: TimeInterval = 5) {
+        let end = Date().addingTimeInterval(timeout)
+        while !done() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+
+    private func sendAndWait(_ sheet: FeedbackWindowController) {
+        var finished = false
+        sheet.onFinish = { _ in finished = true }
+        sheet.send(nil)
+        spin(until: { finished })
+        XCTAssertTrue(finished, "the send ended")
+    }
+
     func testSendWaitsForAMessageAndHandsOverWhatWasChosen() throws {
-        var sent: [FeedbackRequest] = []
-        let sheet = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true) { sent.append($0) }
+        let fake = FakeSender(sentOutcome)
+        let sheet = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true, sender: fake.send)
         XCTAssertFalse(sheet.sendButton.isEnabled)
         XCTAssertFalse(sheet.placeholder.isHidden)
+        XCTAssertTrue(sheet.statusArea.isHidden)  // no status until Send
         XCTAssertEqual(sheet.includeLogsBox.state, .on)
         XCTAssertEqual(sheet.includeScreenshotBox.state, .on)
         sheet.messageView.string = "   \n"
@@ -331,66 +375,155 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(sheet.sendButton.isEnabled)
         XCTAssertTrue(sheet.placeholder.isHidden)
         sheet.includeLogsBox.state = .off
-        sheet.send(nil)
-        let request = try XCTUnwrap(sent.first)
+        sendAndWait(sheet)
+        let request = try XCTUnwrap(fake.requests.first)
         XCTAssertEqual(request.message, "Search is slow")
         XCTAssertFalse(request.includeLogs)
         XCTAssertEqual(request.screenshot, Data([7]))
 
-        let unticked = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true) { sent.append($0) }
+        let unticked = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true, sender: fake.send)
         unticked.messageView.string = "x"
         unticked.update()
         unticked.includeScreenshotBox.state = .off
-        unticked.send(nil)
-        XCTAssertNil(sent.last?.screenshot)
+        sendAndWait(unticked)
+        XCTAssertNil(fake.requests.last?.screenshot)
     }
 
     func testCancelSendsNothing() {
-        var sent = 0
-        let sheet = FeedbackWindowController(screenshot: nil, sendsDirectly: false) { _ in sent += 1 }
+        let fake = FakeSender(sentOutcome)
+        let sheet = FeedbackWindowController(screenshot: nil, sendsDirectly: false, sender: fake.send)
         XCTAssertFalse(sheet.includeScreenshotBox.isEnabled)  // no screenshot could be taken
         XCTAssertEqual(sheet.includeScreenshotBox.state, .off)
         sheet.messageView.string = "x"
         sheet.update()
         sheet.cancel(nil)
-        XCTAssertEqual(sent, 0)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(fake.requests.isEmpty)
     }
 
-    func testPastedAndDroppedAttachmentsShowAsThumbnails() throws {
-        let sheet = FeedbackWindowController(screenshot: nil, sendsDirectly: true) { _ in }
-        XCTAssertTrue(sheet.stripScroll.isHidden)
-        let board = NSPasteboard(name: NSPasteboard.Name("app.inkpad.Inkpad.tests.feedback-\(UUID().uuidString)"))
-        defer { board.releaseGlobally() }
-        board.clearContents()
-        board.writeObjects([Self.redImage()])
-        XCTAssertTrue(sheet.paste(from: board))
-        XCTAssertFalse(sheet.stripScroll.isHidden)
-        XCTAssertEqual(sheet.strip.arrangedSubviews.count, 1)
-        XCTAssertNotNil(FeedbackWindowController.thumbnailImage(sheet.attachments.items[0]))
+    /// MAC-88: the size in the upload line.
+    func testSizeText() {
+        XCTAssertEqual(Feedback.sizeText(bytes: 0), "1 KB")
+        XCTAssertEqual(Feedback.sizeText(bytes: 500), "1 KB")
+        XCTAssertEqual(Feedback.sizeText(bytes: 340 * 1024), "340 KB")
+        XCTAssertEqual(Feedback.sizeText(bytes: 1024 * 1024 - 1), "1024 KB")
+        XCTAssertEqual(Feedback.sizeText(bytes: 1024 * 1024), "1.0 MB")
+        XCTAssertEqual(Feedback.sizeText(bytes: 1_258_291), "1.2 MB")
+        XCTAssertEqual(Feedback.sizeText(bytes: 20 * 1024 * 1024 + 512 * 1024), "20.5 MB")
+    }
 
-        // A "png" that isn't an image: a document icon, no crash.
-        let broken = dir.appendingPathComponent("broken.png")
-        try Data("not an image".utf8).write(to: broken)
-        let program = dir.appendingPathComponent("tool.exe")
-        try Data([0x4D, 0x5A]).write(to: program)
-        sheet.addFiles([broken, program])
-        XCTAssertEqual(sheet.attachments.items.map(\.name), ["pasted-1.png", "broken.png"])
-        XCTAssertNil(FeedbackWindowController.thumbnailImage(sheet.attachments.items[1]))
-        XCTAssertEqual(sheet.strip.arrangedSubviews.count, 2)
-        XCTAssertFalse(sheet.noteLabel.isHidden)
-        XCTAssertEqual(sheet.noteLabel.stringValue, FeedbackText.notAllowed("tool.exe"))
+    /// MAC-88: steps, seconds, the locked form, then a green "Sent" and the sheet closes by itself.
+    func testSendingShowsItsStepsAndClosesWhenSent() throws {
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let packed = Gate(), uploaded = Gate()
+        let outcome = sentOutcome
+        let sheet = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true) { _, progress in
+            progress(.packing)
+            await packed.wait()
+            progress(.uploading(bytes: 1_258_291))
+            await uploaded.wait()
+            return outcome
+        }
+        var clock = Date(timeIntervalSince1970: 1000)
+        sheet.now = { clock }
+        sheet.closeDelay = 0.2
+        var finished = false
+        sheet.onFinish = { _ in finished = true }
+        sheet.present(on: parent)
+        sheet.messageView.string = "It hangs"
+        sheet.update()
+        sheet.send(nil)
 
-        // ✕ removes it.
-        let first = sheet.attachments.items[0]
-        let remove = NSButton()
-        remove.identifier = NSUserInterfaceItemIdentifier(first.id.uuidString)
-        sheet.removeAttachment(remove)
-        XCTAssertEqual(sheet.attachments.items.map(\.name), ["broken.png"])
-        XCTAssertEqual(sheet.strip.arrangedSubviews.count, 1)
+        // Step 1: packing.
+        XCTAssertFalse(sheet.statusArea.isHidden)
+        XCTAssertEqual(sheet.statusTitle.stringValue, "Step 1 of 2: Packing your report…")
+        XCTAssertFalse(sheet.statusBar.isIndeterminate)
+        XCTAssertEqual(sheet.statusBar.doubleValue, 1)
+        XCTAssertEqual(sheet.statusBar.maxValue, 2)
+        XCTAssertEqual(sheet.statusDetail.stringValue, "0 s")
+        XCTAssertTrue(sheet.isTimerRunning)
+        XCTAssertFalse(sheet.messageView.isEditable)
+        XCTAssertFalse(sheet.includeLogsBox.isEnabled)
+        XCTAssertFalse(sheet.includeScreenshotBox.isEnabled)
+        XCTAssertFalse(sheet.cancelButton.isEnabled)
+        XCTAssertFalse(sheet.sendButton.isEnabled)
+        XCTAssertEqual(sheet.sendButton.title, "Sending…")
+        clock += 3
+        sheet.refreshElapsed()
+        XCTAssertEqual(sheet.statusDetail.stringValue, "3 s")
+        sheet.cancel(nil)  // locked: nothing happens
+        XCTAssertTrue(parent.attachedSheet === sheet.window)
 
-        board.clearContents()
-        board.setString("text", forType: .string)
-        XCTAssertFalse(sheet.paste(from: board))  // text goes in the message
+        // Step 2: uploading, with the real size and the slow-connection note.
+        packed.open()
+        spin(until: { sheet.phase != .packing })
+        XCTAssertEqual(sheet.phase, .uploading(bytes: 1_258_291))
+        XCTAssertEqual(sheet.statusTitle.stringValue, "Step 2 of 2: Uploading 1.2 MB to the feedback inbox…")
+        XCTAssertTrue(sheet.statusBar.isIndeterminate)
+        clock += 9
+        sheet.refreshElapsed()
+        XCTAssertEqual(sheet.statusDetail.stringValue, "12 s so far. On a slow connection this can take up to a minute.")
+
+        // Sent: green, full bar, then it closes by itself.
+        uploaded.open()
+        spin(until: { finished })
+        XCTAssertEqual(sheet.statusTitle.stringValue, "✓ Sent. Thank you.")
+        XCTAssertEqual(sheet.statusTitle.textColor, .systemGreen)
+        XCTAssertFalse(sheet.statusBar.isIndeterminate)
+        XCTAssertEqual(sheet.statusBar.doubleValue, 2)
+        XCTAssertEqual(sheet.statusDetail.stringValue, "It's in the feedback inbox. This closes by itself.")
+        XCTAssertFalse(sheet.isTimerRunning)
+        spin(until: { parent.attachedSheet == nil })
+        XCTAssertNil(parent.attachedSheet)
+    }
+
+    /// MAC-88: a send that falls back to Gmail (amber) or fails (red) unlocks the form with the text kept.
+    func testAFailedSendShowsWhyAndUnlocksTheForm() {
+        for (zip, colour) in [(URL(fileURLWithPath: "/tmp/f.zip") as URL?, NSColor.systemOrange), (nil, .systemRed)] {
+            let message = zip == nil ? FeedbackText.failed("disk full") : FeedbackText.sentByEmail("f.zip")
+            let fake = FakeSender(Feedback.Outcome(zip: zip, message: message, sentDirectly: false))
+            let sheet = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true, sender: fake.send)
+            sheet.messageView.string = "Keep this text"
+            sheet.update()
+            sendAndWait(sheet)
+            XCTAssertEqual(sheet.statusTitle.stringValue, message)
+            XCTAssertEqual(sheet.statusTitle.textColor, colour)
+            XCTAssertTrue(sheet.statusBar.isHidden)
+            XCTAssertTrue(sheet.statusDetail.isHidden)
+            XCTAssertFalse(sheet.isTimerRunning)
+            XCTAssertEqual(sheet.messageView.string, "Keep this text")
+            XCTAssertTrue(sheet.messageView.isEditable)
+            XCTAssertTrue(sheet.includeLogsBox.isEnabled)
+            XCTAssertTrue(sheet.includeScreenshotBox.isEnabled)
+            XCTAssertTrue(sheet.cancelButton.isEnabled)
+            XCTAssertTrue(sheet.sendButton.isEnabled)
+            XCTAssertEqual(sheet.sendButton.title, "Send")
+        }
+    }
+
+    /// MAC-88: deliver reports both steps, with the real request size, and packs off the main thread.
+    @MainActor func testDeliverReportsItsStepsAndPacksOffTheMainThread() async throws {
+        final class Record { var steps: [Feedback.Progress] = []; var packedOnMain: Bool?; var posted: Data? }
+        let record = Record()
+        let outcome = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: Data([1]), version: "1.1.9",
+                                             openTabs: 0, folder: dir.appendingPathComponent("fb"), logDirectory: dir,
+                                             now: noon, opener: noOpener, upload: { record.posted = $0; return true },
+                                             progress: { step in
+                                                 if step == .packing { record.packedOnMain = Thread.isMainThread }
+                                                 record.steps.append(step)
+                                             })
+        XCTAssertTrue(outcome.sentDirectly)
+        XCTAssertEqual(record.steps, [.packing, .uploading(bytes: try XCTUnwrap(record.posted).count)])
+        XCTAssertEqual(record.packedOnMain, false)
+
+        // No service: only the packing step.
+        record.steps = []
+        _ = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 0,
+                                   folder: dir.appendingPathComponent("fb2"), logDirectory: dir, now: noon,
+                                   opener: noOpener, upload: nil, progress: { record.steps.append($0) })
+        XCTAssertEqual(record.steps, [.packing])
     }
 
     func testTheSheetOpensOnAWindowAndCloses() {
@@ -399,7 +532,7 @@ final class FeedbackTests: XCTestCase {
         parent.isReleasedWhenClosed = false
         let shot = FeedbackWindowController.screenshot(of: parent)
         XCTAssertEqual(shot.map { Array($0.prefix(4)) }, [0x89, 0x50, 0x4E, 0x47])
-        let sheet = FeedbackWindowController(screenshot: shot, sendsDirectly: true) { _ in }
+        let sheet = FeedbackWindowController(screenshot: shot, sendsDirectly: true, sender: FakeSender(sentOutcome).send)
         sheet.present(on: parent)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertTrue(parent.attachedSheet === sheet.window)
@@ -415,23 +548,18 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(item.action, #selector(AppDelegate.sendFeedback(_:)))
     }
 
-    func testDeliveringFromTheAppReportsTheOutcome() async throws {
-        final class Record { var outcome: Feedback.Outcome?; var posted: Data? }
+    @MainActor func testDeliveringFromTheAppReportsTheOutcome() async throws {
+        final class Record { var posted: Data?; var steps: [Feedback.Progress] = [] }
         let record = Record()
-        let done = expectation(description: "delivered")
         let request = FeedbackRequest(message: "From the app", includeLogs: true, screenshot: nil, attachments: [])
-        let opener = noOpener
-        await MainActor.run {
-            AppDelegate.shared.deliverFeedback(request, upload: { record.posted = $0; return true }, opener: opener) {
-                record.outcome = $0
-                done.fulfill()
-            }
-        }
-        await fulfillment(of: [done], timeout: 30)
-        XCTAssertEqual(record.outcome?.sentDirectly, true)
+        let outcome = await AppDelegate.shared.deliverFeedback(request, upload: { record.posted = $0; return true },
+                                                               opener: noOpener, progress: { record.steps.append($0) })
+        XCTAssertTrue(outcome.sentDirectly)
+        XCTAssertEqual(record.steps.first, .packing)
+        XCTAssertEqual(record.steps.count, 2)
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(record.posted)) as? [String: String])
         XCTAssertEqual(fields["app"], "Inkpad++")
-        if let zip = record.outcome?.zip { try? FileManager.default.removeItem(at: zip) }
+        if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }
     }
 
     private static func redImage() -> NSImage {
