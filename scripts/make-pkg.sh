@@ -95,7 +95,9 @@ build_package() {
   # while postinstall wires /Applications/Inkpad++.app.
   COMPONENT_PLIST=$ROOT/build/Inkpad++-component.plist
   pkgbuild --analyze --root "$STAGE" "$COMPONENT_PLIST" >/dev/null
-  /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$COMPONENT_PLIST"
+  # MAC-87: newer pkgbuild leaves the key out (Set then fails), older writes it true: replace it.
+  /usr/libexec/PlistBuddy -c "Delete :0:BundleIsRelocatable" "$COMPONENT_PLIST" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Add :0:BundleIsRelocatable bool false" "$COMPONENT_PLIST"
   pkgbuild --quiet \
     --root "$STAGE" \
     --component-plist "$COMPONENT_PLIST" \

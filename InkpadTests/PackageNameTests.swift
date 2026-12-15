@@ -82,4 +82,32 @@ final class PackageNameTests: XCTestCase {
         XCTAssertTrue(script.contains("build_package Inkpad++ \"$ROOT/build/dd-release-public\""))
         XCTAssertTrue(script.contains("[[ $NAME == Inkpad++ ]] || { echo \"the public package is named $NAME, not Inkpad++\""))
     }
+
+    /// MAC-87: the package stays non-relocatable (MAC-59) whether or not pkgbuild wrote the key.
+    /// Runs make-pkg.sh's own BundleIsRelocatable lines on both shapes of component plist.
+    func testComponentPlistIsMadeNonRelocatable() throws {
+        let script = try String(contentsOf: repo.appendingPathComponent("scripts/make-pkg.sh"), encoding: .utf8)
+        let lines = script.components(separatedBy: "\n")
+            .filter { $0.contains("PlistBuddy") && $0.contains("BundleIsRelocatable") }
+        XCTAssertEqual(lines.count, 2, "\(lines)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("component-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for written in [nil, true, false] as [Bool?] {
+            var entry: [String: Any] = ["RootRelativeBundlePath": "Inkpad++.app", "BundleOverwriteAction": "upgrade"]
+            if let written { entry["BundleIsRelocatable"] = written }
+            let plist = dir.appendingPathComponent("c.plist")
+            try PropertyListSerialization.data(fromPropertyList: [entry], format: .xml, options: 0).write(to: plist)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            p.arguments = ["-ec", "set -o pipefail\n" + lines.joined(separator: "\n")]
+            p.environment = ["COMPONENT_PLIST": plist.path, "PATH": "/usr/bin:/bin"]
+            try p.run()
+            p.waitUntilExit()
+            XCTAssertEqual(p.terminationStatus, 0, "pkgbuild wrote \(String(describing: written))")
+            let read = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [[String: Any]]
+            XCTAssertEqual(read?.first?["BundleIsRelocatable"] as? Bool, false, "pkgbuild wrote \(String(describing: written))")
+            XCTAssertEqual(read?.first?["RootRelativeBundlePath"] as? String, "Inkpad++.app")
+        }
+    }
 }
