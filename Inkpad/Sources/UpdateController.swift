@@ -64,6 +64,7 @@ final class UpdateController: NSObject {
                 }
             } catch {
                 AppEnvironment.log.error("Update check failed: \(error.localizedDescription, privacy: .public)")
+                AppLog.write("Update check failed: \(error.localizedDescription)")
                 if userInitiated { self.showError(error, title: "Could not check for updates") }
             }
         }
@@ -139,6 +140,7 @@ final class UpdateController: NSObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 AppEnvironment.log.error("Update download failed: \(error.localizedDescription, privacy: .public)")
+                AppLog.write("Update download failed: \(error.localizedDescription)")
                 self.closeProgress()
                 self.showError(error, title: "The update could not be installed")
             }

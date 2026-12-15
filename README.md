@@ -109,6 +109,8 @@ See `CLAUDE.md` for the roadmap and known gaps.
   `sudo sh "/Applications/Inkpad++.app/Contents/Resources/uninstall.sh"`.
 - The name shown in the menu bar, Dock, Finder and installer can be changed for a personal build:
   `APP_DISPLAY_NAME` in a gitignored `Config/Local.xcconfig` (see `Config/App.xcconfig`).
+- Help › Send Feedback…: your message, Inkpad++'s log, a screenshot of the window and pasted or
+  dropped images and text files go to the developer in one step (Gmail in Chrome if that can't be done).
 - Security review (MAC-25, 2026-10-14): `docs/security/2026-10-14-MAC-25-security-review.md`.
 
 ### Coming next

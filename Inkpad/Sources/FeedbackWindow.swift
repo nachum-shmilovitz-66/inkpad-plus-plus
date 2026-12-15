@@ -1,0 +1,306 @@
+import AppKit
+
+/// What the user chose to send.
+struct FeedbackRequest {
+    var message: String
+    var includeLogs: Bool
+    var screenshot: Data?
+    var attachments: [FeedbackAttachment]
+}
+
+/// The Send Feedback sheet: the message, pasted and dropped attachments (as thumbnails, each with
+/// a remove button), and whether to include the logs and the screenshot taken before it opened.
+final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
+    let messageView = NSTextView()
+    let placeholder = NSTextField(labelWithString: FeedbackText.placeholder)
+    let strip = NSStackView()
+    let stripScroll = NSScrollView()
+    let noteLabel = NSTextField(wrappingLabelWithString: "")
+    let includeLogsBox = NSButton(checkboxWithTitle: FeedbackText.includeLogs, target: nil, action: nil)
+    let includeScreenshotBox = NSButton(checkboxWithTitle: FeedbackText.includeScreenshot, target: nil, action: nil)
+    let sendButton = NSButton(title: FeedbackText.send, target: nil, action: nil)
+    let cancelButton = NSButton(title: FeedbackText.cancel, target: nil, action: nil)
+
+    let screenshot: Data?
+    private(set) var attachments = FeedbackAttachments()
+    private let onSend: (FeedbackRequest) -> Void
+    private var pasteMonitor: Any?
+
+    init(screenshot: Data?, sendsDirectly: Bool, onSend: @escaping (FeedbackRequest) -> Void) {
+        self.screenshot = screenshot
+        self.onSend = onSend
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: true)
+        window.title = FeedbackText.title
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+        build(sendsDirectly: sendsDirectly)
+        update()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    deinit { stopPasteMonitor() }
+
+    // MARK: - Layout
+
+    private func build(sendsDirectly: Bool) {
+        let content = FeedbackDropView()
+        content.onDrop = { [weak self] urls in self?.addFiles(urls) }
+        window?.contentView = content
+
+        let title = NSTextField(labelWithString: FeedbackText.title)
+        title.font = .boldSystemFont(ofSize: 15)
+        let intro = NSTextField(wrappingLabelWithString: FeedbackText.intro)
+
+        messageView.isRichText = false
+        messageView.allowsUndo = true
+        messageView.font = .systemFont(ofSize: NSFont.systemFontSize)
+        messageView.isAutomaticQuoteSubstitutionEnabled = false
+        messageView.delegate = self
+        messageView.isVerticallyResizable = true
+        messageView.autoresizingMask = [.width]
+        messageView.textContainer?.widthTracksTextView = true
+        let messageScroll = NSScrollView()
+        messageScroll.documentView = messageView
+        messageScroll.hasVerticalScroller = true
+        messageScroll.borderType = .bezelBorder
+        messageScroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        placeholder.textColor = .placeholderTextColor
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        messageScroll.addSubview(placeholder)
+        NSLayoutConstraint.activate([
+            placeholder.leadingAnchor.constraint(equalTo: messageScroll.leadingAnchor, constant: 8),
+            placeholder.topAnchor.constraint(equalTo: messageScroll.topAnchor, constant: 4),
+        ])
+
+        let hint = NSTextField(wrappingLabelWithString: FeedbackText.hint)
+        hint.textColor = .secondaryLabelColor
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+
+        strip.orientation = .horizontal
+        strip.spacing = 8
+        strip.alignment = .top
+        let stripHolder = FlippedView()
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        stripHolder.addSubview(strip)
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: stripHolder.leadingAnchor),
+            strip.topAnchor.constraint(equalTo: stripHolder.topAnchor),
+            strip.bottomAnchor.constraint(equalTo: stripHolder.bottomAnchor),
+            strip.trailingAnchor.constraint(equalTo: stripHolder.trailingAnchor),
+        ])
+        stripHolder.translatesAutoresizingMaskIntoConstraints = false
+        stripScroll.documentView = stripHolder
+        stripScroll.hasHorizontalScroller = true
+        stripScroll.drawsBackground = false
+        stripScroll.heightAnchor.constraint(equalToConstant: 104).isActive = true
+        stripHolder.topAnchor.constraint(equalTo: stripScroll.contentView.topAnchor).isActive = true
+        stripHolder.leadingAnchor.constraint(equalTo: stripScroll.contentView.leadingAnchor).isActive = true
+
+        noteLabel.textColor = .systemRed
+        noteLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+
+        includeLogsBox.state = .on
+        includeScreenshotBox.state = screenshot == nil ? .off : .on
+        includeScreenshotBox.isEnabled = screenshot != nil
+
+        let how = NSTextField(wrappingLabelWithString: FeedbackText.how(sendsDirectly: sendsDirectly))
+        how.textColor = .secondaryLabelColor
+        how.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+
+        cancelButton.target = self
+        cancelButton.action = #selector(cancel(_:))
+        cancelButton.keyEquivalent = "\u{1b}"
+        sendButton.target = self
+        sendButton.action = #selector(send(_:))
+        sendButton.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [NSView(), cancelButton, sendButton])
+        buttons.orientation = .horizontal
+        buttons.setHuggingPriority(.defaultLow, for: .horizontal)
+
+        let stack = NSStackView(views: [title, intro, messageScroll, hint, stripScroll, noteLabel,
+                                        includeLogsBox, includeScreenshotBox, how, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            content.widthAnchor.constraint(equalToConstant: 500),
+        ])
+        for view in [intro, messageScroll, hint, stripScroll, noteLabel, how, buttons] {
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+        }
+    }
+
+    // MARK: - State
+
+    /// Send waits for a message; the thumbnails and the note follow the attachments.
+    func update() {
+        placeholder.isHidden = !messageView.string.isEmpty
+        sendButton.isEnabled = !messageView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for a in attachments.items { strip.addArrangedSubview(thumbnail(a)) }
+        stripScroll.isHidden = attachments.items.isEmpty
+        noteLabel.stringValue = attachments.note ?? ""
+        noteLabel.isHidden = attachments.note == nil
+    }
+
+    func textDidChange(_ notification: Notification) { update() }
+
+    /// A thumbnail: the image decoded small (a document icon when it is text or not a real image),
+    /// a remove button, and the name.
+    private func thumbnail(_ a: FeedbackAttachment) -> NSView {
+        let imageView = NSImageView()
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.image = Self.thumbnailImage(a) ?? NSImage(systemSymbolName: "doc.text", accessibilityDescription: a.name)
+        imageView.widthAnchor.constraint(equalToConstant: 96).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        let remove = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: FeedbackText.remove)!,
+                              target: self, action: #selector(removeAttachment(_:)))
+        remove.isBordered = false
+        remove.toolTip = FeedbackText.remove
+        remove.identifier = NSUserInterfaceItemIdentifier(a.id.uuidString)
+        let name = NSTextField(labelWithString: a.name)
+        name.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        name.lineBreakMode = .byTruncatingMiddle
+        name.widthAnchor.constraint(equalToConstant: 96).isActive = true
+        let top = NSStackView(views: [imageView, remove])
+        top.alignment = .top
+        top.spacing = 0
+        let cell = NSStackView(views: [top, name])
+        cell.orientation = .vertical
+        cell.spacing = 4
+        cell.identifier = NSUserInterfaceItemIdentifier(a.id.uuidString)
+        return cell
+    }
+
+    /// The attachment's image scaled to about 200 px wide, or nil when it isn't a real image.
+    static func thumbnailImage(_ a: FeedbackAttachment) -> NSImage? {
+        guard a.isImage, let rep = NSBitmapImageRep(data: a.data), rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return nil }
+        let width = min(200, CGFloat(rep.pixelsWide))
+        let size = NSSize(width: width, height: width * CGFloat(rep.pixelsHigh) / CGFloat(rep.pixelsWide))
+        let image = NSImage(size: size)
+        image.lockFocus()
+        rep.draw(in: NSRect(origin: .zero, size: size))
+        image.unlockFocus()
+        return image
+    }
+
+    // MARK: - Attachments
+
+    func addFiles(_ urls: [URL]) {
+        for url in urls { attachments.add(fileAt: url) }
+        update()
+    }
+
+    /// ⌘V: the pasteboard's image becomes an attachment; text is left to the message.
+    @discardableResult func paste(from pasteboard: NSPasteboard) -> Bool {
+        guard let png = Self.pastedImage(pasteboard) else { return false }
+        attachments.addPastedImage(png)
+        update()
+        return true
+    }
+
+    @objc func removeAttachment(_ sender: NSButton) {
+        guard let id = sender.identifier.flatMap({ UUID(uuidString: $0.rawValue) }) else { return }
+        attachments.remove(id)
+        update()
+    }
+
+    /// The pasteboard's image as PNG, unless it holds text (which goes in the message).
+    static func pastedImage(_ pasteboard: NSPasteboard) -> Data? {
+        guard pasteboard.string(forType: .string) == nil, let image = NSImage(pasteboard: pasteboard),
+              let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    // MARK: - Showing and closing
+
+    /// Opens as a sheet on `parent` (a window of its own without one), with ⌘V watched for images.
+    func present(on parent: NSWindow?) {
+        guard let window else { return }
+        startPasteMonitor()
+        if let parent {
+            parent.beginSheet(window)
+        } else {
+            window.center()
+            showWindow(nil)
+        }
+        window.makeFirstResponder(messageView)
+    }
+
+    /// Ends the sheet (or hides the window) without sending.
+    override func close() {
+        stopPasteMonitor()
+        guard let window else { return }
+        if let parent = window.sheetParent { parent.endSheet(window) } else { window.orderOut(nil) }
+    }
+
+    @objc func send(_ sender: Any?) {
+        guard sendButton.isEnabled else { return }
+        let request = FeedbackRequest(message: messageView.string, includeLogs: includeLogsBox.state == .on,
+                                      screenshot: includeScreenshotBox.state == .on ? screenshot : nil,
+                                      attachments: attachments.items)
+        close()
+        onSend(request)
+    }
+
+    @objc func cancel(_ sender: Any?) { close() }
+
+    private func startPasteMonitor() {
+        guard pasteMonitor == nil else { return }
+        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.window === self.window,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "v" || event.keyCode == 9,  // 9: V on any layout
+                  self.paste(from: .general) else { return event }
+            return nil
+        }
+    }
+
+    private func stopPasteMonitor() {
+        if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
+        pasteMonitor = nil
+    }
+
+    /// The window as a PNG, with its title bar, taken before the sheet covers it.
+    static func screenshot(of window: NSWindow?) -> Data? {
+        guard let view = window?.contentView?.superview ?? window?.contentView, view.bounds.width > 0,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+}
+
+/// The sheet's content view: takes dropped files.
+final class FeedbackDropView: NSView {
+    var onDrop: (([URL]) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                                         options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard !urls.isEmpty else { return false }
+        onDrop?(urls)
+        return true
+    }
+}
+
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}

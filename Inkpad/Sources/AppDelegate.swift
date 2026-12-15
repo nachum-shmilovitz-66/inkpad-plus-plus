@@ -34,10 +34,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.restoreWorkspace()
         NSApp.activate(ignoringOtherApps: true)
         UpdateController.shared.startAutomaticChecks()  // MAC-75
+        AppLog.write("Started: " + Feedback.info(version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count))
     }
 
     @IBAction func checkForUpdates(_ sender: Any?) {
         UpdateController.shared.check(userInitiated: true)
+    }
+
+    // MARK: - Send Feedback
+
+    private(set) var feedbackWindow: FeedbackWindowController?
+
+    /// Help › Send Feedback…: a screenshot of the main window first (so the sheet isn't in it),
+    /// then the sheet.
+    @IBAction func sendFeedback(_ sender: Any?) {
+        if let open = feedbackWindow, open.window?.isVisible == true {
+            open.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        mainWindow.showWindow(nil)
+        let parent = mainWindow.window
+        let controller = FeedbackWindowController(screenshot: FeedbackWindowController.screenshot(of: parent),
+                                                  sendsDirectly: FeedbackService.uploader() != nil) { [weak self] request in
+            self?.deliverFeedback(request)
+        }
+        feedbackWindow = controller
+        controller.present(on: parent)
+    }
+
+    /// Sends in the background (the app stays usable), then says how it went.
+    func deliverFeedback(_ request: FeedbackRequest, upload: ((Data) async -> Bool)? = FeedbackService.uploader(),
+                         opener: Feedback.Opener = Feedback.systemOpener,
+                         completion: ((Feedback.Outcome) -> Void)? = nil) {
+        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count))")
+        let openTabs = mainWindow.openTabs.count
+        let version = UpdateController.currentVersion
+        Task { @MainActor [weak self] in
+            let outcome = await Feedback.deliver(message: request.message, includeLogs: request.includeLogs,
+                                                 screenshot: request.screenshot, attachments: request.attachments,
+                                                 version: version, openTabs: openTabs, folder: Feedback.folder,
+                                                 logDirectory: AppLog.shared.directory, opener: opener, upload: upload)
+            AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service"
+                         : outcome.zip == nil ? "Feedback could not be prepared" : "Feedback service unavailable; opened Gmail")
+            if let completion { completion(outcome); return }
+            self?.showFeedbackOutcome(outcome)
+        }
+    }
+
+    private func showFeedbackOutcome(_ outcome: Feedback.Outcome) {
+        let alert = NSAlert()
+        alert.alertStyle = outcome.zip == nil ? .warning : .informational
+        alert.messageText = outcome.sentDirectly ? outcome.message : FeedbackText.title
+        if !outcome.sentDirectly { alert.informativeText = outcome.message }
+        if let window = mainWindow.window, window.attachedSheet == nil { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
     static func shouldRestoreSession(arguments: [String]) -> Bool { !arguments.contains("-nosession") }
@@ -80,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        feedbackWindow?.close()  // an open sheet would hold up the quit (and Installer's must-close)
         guard mainWindow.needsQuitConfirmation, !isUninstalling else { return .terminateNow }  // asked once (MAC-74)
         mainWindow.showWindow(nil)
         mainWindow.confirmDiscardAll { sender.reply(toApplicationShouldTerminate: $0) }

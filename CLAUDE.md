@@ -209,6 +209,16 @@ Root CA, and a Distribution titled Inkpad++ installing app.inkpad.Inkpad <v>; th
 (must-close quits the app). Builds not named Inkpad++ only show the update and its release page
 (`UpdateInstallPolicy`). The check needs the repository to be public (a private one answers 404).
 
+Send Feedback (MAC-84, 2026-12-15, ported from RDPilot's `docs/handover/feedback-and-logs.md`): Help › Send
+Feedback…. `Feedback.swift` is the headless logic (zip via `ditto`, attachment rules: images and
+.txt/.log/.json/.xml/.md/.csv only, 20 MB in all, bare file names), `FeedbackWindow.swift` the AppKit sheet
+(⌘V pastes images, files drop on it). Send posts the zip to the user's shared feedback service
+(`FeedbackService.url`, a Google Apps Script owned by the feedback account; app name always `Inkpad++`,
+which must be in the script's APPS list — never deploy another copy); if that fails it opens Gmail in Chrome
+and shows the zip in Finder. `AppLog.swift` writes `~/Library/Logs/Inkpad++/inkpad-app.log` (10 MB per file,
+100 MB in all; never file names, paths, text or secrets). The real-send test is opt-in:
+`TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1` (it mails the feedback inbox).
+
 MAC-25 security review: **done** (2026-10-15) — report in `docs/security/`; fixes MAC-55…MAC-65
 (helper authorizes each write itself, helper outside the bundle, descriptor-based root writes,
 SafeXML, symlink-safe saves and Find in Files, vendor pinned + hardened, patched Raku/Perl lexers
