@@ -165,6 +165,7 @@ final class IncrementalDecoderTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // EditorTab is the Mac's; the Linux tests run the rest (MAC-92)
 /// Monitoring through a real Scintilla editor and a real file on disk.
 final class EditorTabMonitoringTests: XCTestCase {
     private var dir: URL!
@@ -363,6 +364,7 @@ final class EditorTabMonitoringTests: XCTestCase {
         XCTAssertEqual(text(tab), "start\nlive\n")
     }
 }
+#endif
 
 /// Monitoring state in the session and on the tab.
 final class MonitoringSessionTests: XCTestCase {

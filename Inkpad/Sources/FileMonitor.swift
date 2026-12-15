@@ -21,7 +21,12 @@ struct FileSnapshot: Equatable {
     static func of(path: String) -> FileSnapshot? {
         var info = stat()
         guard stat(path, &info) == 0 else { return nil }
-        let mtime = TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9
+        #if os(Linux)
+        let stamp = info.st_mtim
+        #else
+        let stamp = info.st_mtimespec
+        #endif
+        let mtime = TimeInterval(stamp.tv_sec) + TimeInterval(stamp.tv_nsec) / 1e9
         return FileSnapshot(inode: UInt64(info.st_ino), size: UInt64(info.st_size), modified: mtime)
     }
 }
@@ -86,11 +91,11 @@ struct IncrementalDecoder {
     /// Big5, EUC-KR…) a trailing lead byte waits for its partner.
     private mutating func feedCodePage(_ cp: Int, _ data: Data) -> Data {
         pending = Data()
-        guard let e = TextEncoding.stringEncoding(forCodePage: cp) else {
+        guard CodePageCoding.isAvailable(cp) else {
             return Data((String(data: data, encoding: .isoLatin1) ?? "").utf8)
         }
-        if let text = String(data: data, encoding: e) { return Data(text.utf8) }
-        if data.count > 1, let text = String(data: data.dropLast(), encoding: e) {
+        if let text = CodePageCoding.decode(data, codePage: cp) { return Data(text.utf8) }
+        if data.count > 1, let text = CodePageCoding.decode(data.dropLast(), codePage: cp) {
             pending = Data(data.suffix(1))
             return Data(text.utf8)
         }
@@ -143,7 +148,11 @@ final class FileWatcher {
     let path: String
     private let pollInterval: TimeInterval
     private let onChange: () -> Void
+    #if canImport(Darwin)
     private var source: DispatchSourceFileSystemObject?
+    #else
+    private var source: DispatchSourceProtocol?
+    #endif
     private var timer: DispatchSourceTimer?
 
     init(path: String, pollInterval: TimeInterval = 1.0, onChange: @escaping () -> Void) {
@@ -174,7 +183,9 @@ final class FileWatcher {
         timer = nil
     }
 
+    /// The kqueue half; Linux has no vnode sources in libdispatch, so there the poll alone looks.
     private func armSource() {
+        #if canImport(Darwin)
         let fd = open(path, O_EVTONLY)
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(
@@ -191,5 +202,6 @@ final class FileWatcher {
         source.setCancelHandler { close(fd) }
         source.resume()
         self.source = source
+        #endif
     }
 }

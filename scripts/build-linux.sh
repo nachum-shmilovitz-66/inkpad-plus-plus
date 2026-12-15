@@ -37,6 +37,11 @@ cp "$ROOT"/Themes/*.xml "$DEST/themes/"
 rm -rf "$DEST/functionList"; cp -R "$NPP/installer/functionList" "$DEST/functionList"
 
 if [[ ${2:-} == --test ]]; then
-  swift test "${FLAGS[@]}" --skip-build
+  # The window tests (MAC-92) need an X display: without one, run them on a virtual one.
+  if [[ -z ${DISPLAY:-} ]] && command -v xvfb-run >/dev/null; then
+    xvfb-run -a swift test "${FLAGS[@]}" --skip-build
+  else
+    swift test "${FLAGS[@]}" --skip-build
+  fi
 fi
 echo "== built: $BIN/inkpad"

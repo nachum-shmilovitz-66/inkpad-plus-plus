@@ -68,6 +68,7 @@ final class FileStatusPreferencesTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // EditorTab is the Mac's; the Linux tests run the rest (MAC-92)
 /// A real editor noticing changes made by "another program" (the test) to its file.
 final class EditorTabExternalChangeTests: XCTestCase {
     private var dir: URL!
@@ -258,3 +259,4 @@ final class EditorTabExternalChangeTests: XCTestCase {
         XCTAssertEqual(tab.pendingExternalChange, .replaced)
     }
 }
+#endif

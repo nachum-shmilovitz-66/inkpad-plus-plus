@@ -64,3 +64,63 @@ func takeString(_ pointer: UnsafeMutablePointer<gchar>?) -> String? {
     defer { g_free(pointer) }
     return String(cString: pointer)
 }
+
+/// A Swift closure that receives a signal's event (or other) pointer argument.
+private final class PointerAction {
+    let action: (UnsafeMutableRawPointer?) -> Bool
+    init(_ action: @escaping (UnsafeMutableRawPointer?) -> Bool) { self.action = action }
+}
+
+private let releasePointerAction: @convention(c) (gpointer?, UnsafeMutablePointer<GClosure>?) -> Void = { data, _ in
+    if let data { Unmanaged<PointerAction>.fromOpaque(data).release() }
+}
+
+/// Connects a signal whose handler takes (instance, pointer, user data) and returns a gboolean:
+/// "key-press-event", "button-press-event". The closure gets the event.
+func onEventPointer(_ instance: UnsafeMutableRawPointer, _ signal: String, _ action: @escaping (UnsafeMutableRawPointer?) -> Bool) {
+    let handler: @convention(c) (gpointer?, gpointer?, gpointer?) -> gboolean = { _, event, data in
+        guard let data else { return 0 }
+        return Unmanaged<PointerAction>.fromOpaque(data).takeUnretainedValue().action(event) ? 1 : 0
+    }
+    let box = Unmanaged.passRetained(PointerAction(action)).toOpaque()
+    g_signal_connect_data(instance, signal, unsafeBitCast(handler, to: GCallback.self), box, releasePointerAction, GConnectFlags(rawValue: 0))
+}
+
+/// A GtkNotebook page signal, "switch-page" or "page-reordered": (notebook, child, page number,
+/// user data). The closure gets the child widget and the number.
+private final class PageAction {
+    let action: (UnsafeMutableRawPointer?, Int) -> Void
+    init(_ action: @escaping (UnsafeMutableRawPointer?, Int) -> Void) { self.action = action }
+}
+
+func onPageSignal(_ notebook: UnsafeMutableRawPointer, _ signal: String, _ action: @escaping (UnsafeMutableRawPointer?, Int) -> Void) {
+    let handler: @convention(c) (gpointer?, gpointer?, guint, gpointer?) -> Void = { _, child, number, data in
+        guard let data else { return }
+        Unmanaged<PageAction>.fromOpaque(data).takeUnretainedValue().action(child, Int(number))
+    }
+    let release: @convention(c) (gpointer?, UnsafeMutablePointer<GClosure>?) -> Void = { data, _ in
+        if let data { Unmanaged<PageAction>.fromOpaque(data).release() }
+    }
+    let box = Unmanaged.passRetained(PageAction(action)).toOpaque()
+    g_signal_connect_data(notebook, signal, unsafeBitCast(handler, to: GCallback.self), box, release, GConnectFlags(rawValue: 0))
+}
+
+/// Runs `action` every `milliseconds` on the GTK main loop while it returns true. (On Linux the
+/// GTK loop does not drain DispatchQueue.main, so GTK code schedules through GLib.)
+@discardableResult
+func every(milliseconds: UInt32, _ action: @escaping () -> Bool) -> guint {
+    let box = Unmanaged.passRetained(SignalAction(action)).toOpaque()
+    let run: @convention(c) (gpointer?) -> gboolean = { data in
+        guard let data else { return 0 }
+        return Unmanaged<SignalAction>.fromOpaque(data).takeUnretainedValue().action() ? 1 : 0
+    }
+    let destroy: @convention(c) (gpointer?) -> Void = { data in
+        if let data { Unmanaged<SignalAction>.fromOpaque(data).release() }
+    }
+    return g_timeout_add_full(G_PRIORITY_DEFAULT, milliseconds, run, box, destroy)
+}
+
+/// Runs the GTK main loop until nothing is pending (tests, and settling after a change).
+func drainMainLoop() {
+    while gtk_events_pending() != 0 { gtk_main_iteration_do(0) }
+}

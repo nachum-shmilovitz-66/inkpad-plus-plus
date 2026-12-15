@@ -117,8 +117,9 @@ See `CLAUDE.md` for the roadmap and known gaps.
 ### Coming next
 - **Linux version** (MAC-90), in progress: Swift + GTK3 with the same Scintilla engine, shipped as
   .deb and AppImage for x86_64 and arm64. The first milestone (one window: open and save, language
-  by extension, themes, encoding detection, status bar) builds and runs; tabs, search, menus and
-  packaging follow.
+  by extension, themes, encoding detection, status bar) and the second (tabs, session restore,
+  recent files, encoding and line-ending conversion from the status bar, reloading files changed
+  by other programs) build and run; search, menus, panels and packaging follow.
 - Notarization of the installer (MAC-54).
 - Toolbar buttons still to come with their commands: Save All, Close All, Print, Show Indent Guide,
   Document List.

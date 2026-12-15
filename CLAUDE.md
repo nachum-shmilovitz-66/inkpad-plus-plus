@@ -230,13 +230,20 @@ in `scripts/deps/lexer-patches/`). Re-run the fuzzing before moving `scripts/dep
 
 The user's decisions: **Swift + GTK3**, called through C interop, with Scintilla's **GTK backend** + Lexilla
 (the same engine). Ships as **.deb + AppImage, x86_64 + arm64** (GitHub Actions, at L7). Milestones L1–L7
-mirror the Mac's 1–7. L1 (MAC-91): one window, open/save, lexer + theme, encodings, status bar.
+mirror the Mac's 1–7. L1 (MAC-91): one window, open/save, lexer + theme, encodings, status bar. L2 (MAC-92):
+tabs (`Document` = one tab, like EditorTab; `MainWindow` keeps a shared `TabList` in step with a GtkNotebook),
+Ctrl+Tab / Ctrl+W, session restore (`SessionStore`, `-nosession`), File › Recent Files (`RecentFilesStore`),
+status-bar encoding / EOL conversion menus, File Status Auto-Detection (`FileSnapshot` + `ExternalChangePolicy`,
+polled by a GLib timer: on Linux the GTK loop never drains `DispatchQueue.main`, so GTK code schedules with
+`every(milliseconds:)` / `onMainLoop`, never Dispatch). `MainWindow.asker` / `fileChooser` are the dialogs;
+tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --test` runs under `xvfb-run`.
 
 - `Linux/` is a SwiftPM package. The executable's module is `Inkpad`, like the Mac app's, so `@testable import
   Inkpad` tests compile on both. `Linux/Sources/Inkpad/Shared/*.swift` are **symlinks** to Mac sources that
   build on Linux unchanged. Share a file by linking it, and keep it platform-neutral: `#if canImport(AppKit)` for
   the AppKit import and any AppKit-only line, `#if canImport(CoreGraphics)` / `#if os(Linux)` where needed. Never
-  copy a Mac file. `Linux/Tests/InkpadTests` links shared test files the same way (CodePageCodingTests).
+  copy a Mac file. `Linux/Tests/InkpadTests` links shared test files the same way (CodePageCodingTests, Session,
+  TabList, RecentFiles, ExternalChange, FileMonitor tests); their EditorTab-based classes sit in `#if canImport(AppKit)`.
 - `Linux/Sources/Inkpad/App/` is the GTK side. `ScintillaView` wraps the GTK widget behind the Cocoa class's
   `message(_:wParam:lParam:)`, so `ScintillaView+Messages`, `EditorStyler`, search and marking run unchanged.
   `Imports.swift` `@_exported`-imports Foundation, FoundationXML, CGtk and CScintilla for the whole module.
