@@ -40,7 +40,14 @@ jobs:
           zsh scripts/fetch-vendor.sh
 
       - name: Build the build image
-        run: docker build -t inkpad-linux Linux
+        # Ubuntu's mirrors answer 404 / size mismatches while they sync: try again after a pause.
+        run: |
+          for attempt in 1 2 3 4; do
+            docker build -t inkpad-linux Linux && exit 0
+            echo "::warning::docker build failed (attempt $attempt); retrying in 90 s"
+            sleep 90
+          done
+          exit 1
 
       - name: Get appimagetool
         run: |
@@ -58,9 +65,15 @@ jobs:
 
       - name: Check the .deb installs and runs
         run: |
-          docker run --rm -v "$PWD/dist":/dist ubuntu:24.04 sh -c '
-            apt-get update -qq && apt-get install -y -qq /dist/inkpad_*.deb >/dev/null &&
-            inkpad --version && test -f /usr/share/applications/app.inkpad.Inkpad.desktop'
+          # apt is retried while Ubuntu's mirrors sync; a broken package fails all four attempts.
+          for attempt in 1 2 3 4; do
+            docker run --rm -v "$PWD/dist":/dist ubuntu:24.04 sh -c '
+              apt-get update -qq && apt-get install -y -qq /dist/inkpad_*.deb >/dev/null &&
+              inkpad --version && test -f /usr/share/applications/app.inkpad.Inkpad.desktop' && exit 0
+            echo "::warning::install check failed (attempt $attempt); retrying in 90 s"
+            sleep 90
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
