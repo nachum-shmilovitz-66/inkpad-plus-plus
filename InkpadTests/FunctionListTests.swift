@@ -34,7 +34,10 @@ final class FunctionListTests: XCTestCase {
         // line endings — except those whose results show a bare "\n" (nim). This checkout has LF.
         let expectedText = try String(contentsOf: dir.appendingPathComponent("unitTest.expected.result"), encoding: .utf8)
         let lfOnly = expectedText.contains("\\n") && !expectedText.contains("\\r\\n")
-        let lf = String(decoding: try Data(contentsOf: dir.appendingPathComponent("unitTest")), as: UTF8.self)
+        // Four of upstream's fixtures are named "unittest": found either way on Linux too (case-sensitive).
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        let sourceName = names.first { $0 == "unitTest" } ?? names.first { $0.lowercased() == "unittest" } ?? "unitTest"
+        let lf = String(decoding: try Data(contentsOf: dir.appendingPathComponent(sourceName)), as: UTF8.self)
             .replacingOccurrences(of: "\r\n", with: "\n")
         let source = Data((lfOnly ? lf : lf.replacingOccurrences(of: "\n", with: "\r\n")).utf8)
         let expected = try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("unitTest.expected.result")))
