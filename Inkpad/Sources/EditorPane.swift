@@ -1,5 +1,10 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
+#if canImport(AppKit)  // AppKit only; Linux has its own views (MAC-96)
 /// One of upstream's two views (MAC-47): a tab bar over its own documents. The window shows
 /// the main view, and the other view beside it while that one has documents.
 final class EditorPane {
@@ -42,6 +47,7 @@ final class EditorPane {
     func contains(_ tab: EditorTab) -> Bool { tabs.items.contains { $0 === tab } }
     func index(of tab: EditorTab) -> Int? { tabs.firstIndex { $0 === tab } }
 }
+#endif
 
 /// Synchronize Vertical / Horizontal Scrolling: the offset between the two views is taken when
 /// the option is turned on, and kept as the focused view scrolls (upstream's _syncInfo).

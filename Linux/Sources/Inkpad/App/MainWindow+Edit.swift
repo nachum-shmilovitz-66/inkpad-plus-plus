@@ -199,8 +199,8 @@ extension MainWindow {
         case 0: return activeDocument.map(path)
         case 1: return activeDocument.map(name)
         case 2: return activeDocument.map { $0.fileURL?.deletingLastPathComponent().path ?? "" }
-        case 3: return documents.items.map { name($0) + "\n" }.joined()
-        case 4: return documents.items.map { path($0) + "\n" }.joined()
+        case 3: return openDocuments.map { name($0) + "\n" }.joined()
+        case 4: return openDocuments.map { path($0) + "\n" }.joined()
         default: return nil
         }
     }
@@ -208,8 +208,8 @@ extension MainWindow {
     func readOnlyCommand(_ tag: Int) {
         switch tag {
         case 0: activeDocument.map { $0.isReadOnlyByUser.toggle() }
-        case 1: documents.items.forEach { $0.isReadOnlyByUser = true }
-        default: documents.items.forEach { $0.isReadOnlyByUser = false }
+        case 1: allDocuments.forEach { $0.isReadOnlyByUser = true }
+        default: allDocuments.forEach { $0.isReadOnlyByUser = false }
         }
         refresh()
     }

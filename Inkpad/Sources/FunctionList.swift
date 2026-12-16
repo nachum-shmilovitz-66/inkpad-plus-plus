@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// One parser from upstream's functionList/*.xml (MAC-44): a Unit parser (functions), a Zone
 /// parser (class ranges) or a Mix of both.

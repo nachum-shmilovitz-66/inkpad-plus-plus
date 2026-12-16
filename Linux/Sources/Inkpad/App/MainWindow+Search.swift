@@ -8,7 +8,7 @@ extension MainWindow {
         let dialog = FindReplaceDialog(parent: window) { [weak self] in self?.activeDocument?.view }
         dialog.documentsProvider = { [weak self] in
             guard let self else { return (nil, []) }
-            return (self.activeDocument.map(self.searchDocument), self.documents.items.map(self.searchDocument))
+            return (self.activeDocument.map(self.searchDocument), self.openDocuments.map(self.searchDocument))
         }
         dialog.resultsSink = { [weak self] in self?.showSearchResults($0) }
         dialog.confirm = { [weak self] text, detail, yes in
@@ -64,9 +64,9 @@ extension MainWindow {
     /// Opens the hit's document (switching tab, or opening the file again) and selects the hit.
     func openSearchHit(_ hit: SearchResultHit, rangeIndex: Int) {
         let document: Document?
-        if let index = documents.firstIndex(where: { ($0.fileURL?.standardizedFileURL.path ?? $0.displayName) == hit.path }) {
-            select(index)
-            document = documents.items[index]
+        if let found = openDocuments.first(where: { ($0.fileURL?.standardizedFileURL.path ?? $0.displayName) == hit.path }) {
+            focus(found)
+            document = found
         } else if hit.path.hasPrefix("/"), FileManager.default.fileExists(atPath: hit.path) {
             document = open(URL(fileURLWithPath: hit.path))
         } else {

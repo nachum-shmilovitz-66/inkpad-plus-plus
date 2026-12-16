@@ -1,51 +1,59 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
+/// A folder or file of Folder as Workspace (MAC-46; shared with Linux, MAC-96).
+final class WorkspaceNode {
+    let url: URL
+    let isDirectory: Bool
+    weak var parent: WorkspaceNode?
+    private var loaded: [WorkspaceNode]?
+
+    init(url: URL, isDirectory: Bool, parent: WorkspaceNode?) {
+        self.url = url
+        self.isDirectory = isDirectory
+        self.parent = parent
+    }
+
+    var isRoot: Bool { parent == nil }
+    var name: String { url.lastPathComponent }
+
+    /// The folder's entries, read when first needed: folders first, then files, by name.
+    var children: [WorkspaceNode] {
+        if let loaded { return loaded }
+        let list = Self.list(url).map { WorkspaceNode(url: $0.url, isDirectory: $0.isDirectory, parent: self) }
+        loaded = list
+        return list
+    }
+
+    /// Reads the folder again (a refresh), keeping nothing stale.
+    func reload() { loaded = nil }
+
+    static func list(_ folder: URL) -> [(url: URL, isDirectory: Bool)] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isHiddenKey, .isPackageKey]
+        let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
+                                                                    options: [.skipsHiddenFiles])) ?? []
+        return entries.compactMap { entry -> (URL, Bool)? in
+            let values = try? entry.resourceValues(forKeys: Set(keys))
+            guard values?.isHidden != true else { return nil }
+            let isDirectory = values?.isDirectory == true && values?.isPackage != true
+            // Under the root as the user chose it (macOS may answer /private/var for /var).
+            return (folder.appendingPathComponent(entry.lastPathComponent, isDirectory: isDirectory), isDirectory)
+        }.sorted { a, b in
+            if a.1 != b.1 { return a.1 }
+            return a.0.lastPathComponent.localizedStandardCompare(b.0.lastPathComponent) == .orderedAscending
+        }
+    }
+}
+
+#if canImport(AppKit)  // AppKit only; Linux has its own panel (MAC-96)
 /// upstream's Folder as Workspace (MAC-46): root folders as a lazy tree (folders first, then
 /// files, by name; hidden ones left out), double-click opens a file, and the context menus of a
 /// root, a folder and a file. The roots are remembered.
 final class FolderWorkspacePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
-    final class Node {
-        let url: URL
-        let isDirectory: Bool
-        weak var parent: Node?
-        private var loaded: [Node]?
-
-        init(url: URL, isDirectory: Bool, parent: Node?) {
-            self.url = url
-            self.isDirectory = isDirectory
-            self.parent = parent
-        }
-
-        var isRoot: Bool { parent == nil }
-        var name: String { url.lastPathComponent }
-
-        /// The folder's entries, read when first needed: folders first, then files, by name.
-        var children: [Node] {
-            if let loaded { return loaded }
-            let list = Self.list(url).map { Node(url: $0.url, isDirectory: $0.isDirectory, parent: self) }
-            loaded = list
-            return list
-        }
-
-        /// Reads the folder again (a refresh), keeping nothing stale.
-        func reload() { loaded = nil }
-
-        static func list(_ folder: URL) -> [(url: URL, isDirectory: Bool)] {
-            let keys: [URLResourceKey] = [.isDirectoryKey, .isHiddenKey, .isPackageKey]
-            let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
-                                                                        options: [.skipsHiddenFiles])) ?? []
-            return entries.compactMap { entry -> (URL, Bool)? in
-                let values = try? entry.resourceValues(forKeys: Set(keys))
-                guard values?.isHidden != true else { return nil }
-                let isDirectory = values?.isDirectory == true && values?.isPackage != true
-                // Under the root as the user chose it (macOS may answer /private/var for /var).
-                return (folder.appendingPathComponent(entry.lastPathComponent, isDirectory: isDirectory), isDirectory)
-            }.sorted { a, b in
-                if a.1 != b.1 { return a.1 }
-                return a.0.lastPathComponent.localizedStandardCompare(b.0.lastPathComponent) == .orderedAscending
-            }
-        }
-    }
+    typealias Node = WorkspaceNode
 
     let outline = NSOutlineView()
     private(set) var roots: [Node] = []
@@ -267,3 +275,4 @@ final class FolderWorkspacePanel: NSView, NSOutlineViewDataSource, NSOutlineView
         ])
     }
 }
+#endif

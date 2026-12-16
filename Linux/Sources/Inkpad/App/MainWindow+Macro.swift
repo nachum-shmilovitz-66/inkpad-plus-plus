@@ -83,12 +83,12 @@ extension MainWindow {
     }
 
     func startRecording() {
-        recorder.start(editors: documents.items.map(\.view))
+        recorder.start(editors: allDocuments.map(\.view))
         updateMacroMenu()
     }
 
     func stopRecording() {
-        recorder.stop(editors: documents.items.map(\.view))
+        recorder.stop(editors: allDocuments.map(\.view))
         updateMacroMenu()
     }
 

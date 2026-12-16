@@ -7,7 +7,7 @@ extension MainWindow {
     /// Every document, the results panel and the status bar repainted with the current theme and
     /// preferences (a Style Configurator preview included).
     func applyThemeEverywhere() {
-        for document in documents.items { document.applyLanguage(document.language) }
+        for document in allDocuments { document.applyLanguage(document.language) }
         searchResults.applyCurrentTheme()
         applyPanelsTheme()
         refresh()
@@ -71,6 +71,7 @@ extension MainWindow {
     /// View › Monitoring (tail -f): unsaved edits are saved first (after asking).
     func toggleMonitoring() {
         guard let document = activeDocument, document.fileURL != nil else { return }
+        guard document.twin == nil else { beep(); return }  // a cloned document is not monitored (MAC-47)
         if document.isMonitoring {
             document.stopMonitoring()
             saveSession()

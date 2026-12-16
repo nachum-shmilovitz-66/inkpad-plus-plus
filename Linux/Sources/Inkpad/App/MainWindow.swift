@@ -3,8 +3,19 @@
 /// the session and the recent files the Mac's own formats. This file is only the GTK around them.
 final class MainWindow {
     let window: Widget
-    let notebook: Widget
-    private(set) var documents = TabList<Document>()
+    /// upstream's two views (MAC-96, as the Mac's MAC-47): the main one, and the other one beside
+    /// it while that has documents. `documents` is the focused view's.
+    let panes = [DocumentPane(), DocumentPane()]
+    var activeView = 0
+    var notebook: Widget { panes[0].notebook }
+    private(set) var editorSplit: Widget!
+    var documents: TabList<Document> {
+        get { panes[activeView].documents }
+        set { panes[activeView].documents = newValue }
+    }
+    /// Synchronize Vertical / Horizontal Scrolling.
+    var scrollSync = ScrollSync()
+    var isSyncingScroll = false
     private var nextUntitledNumber = 1
     let accelerators = gtk_accel_group_new()
     /// Every menu command by "action#tag" (the Mac's selector names, so macros and the Shortcut
@@ -27,6 +38,7 @@ final class MainWindow {
     var languageItems: [String: Widget] = [:]
     lazy var preferencesWindow = PreferencesWindow(parent: window)
     lazy var styleConfigurator = StyleConfiguratorWindow(parent: window)
+    let panels = Panels()
     lazy var columnEditor = ColumnEditorDialog(parent: window) { [weak self] in self?.activeDocument?.view }
     lazy var shortcutMapper = ShortcutMapperWindow(main: self)
     var beginSelectPosition: Int?
@@ -60,7 +72,6 @@ final class MainWindow {
 
     init() {
         window = gtk_window_new(GTK_WINDOW_TOPLEVEL)
-        notebook = gtk_notebook_new()
         asker = { _, _, _, d in d }
         fileChooser = { _, _ in nil }
         asker = { [unowned self] in self.runDialog($0, detail: $1, buttons: $2, default: $3) }
@@ -68,8 +79,6 @@ final class MainWindow {
 
         gtk_window_set_default_size(gcast(raw(window)), 1000, 700)
         gtk_window_add_accel_group(gcast(raw(window)), accelerators)
-        gtk_notebook_set_scrollable(gcast(raw(notebook)), 1)
-        gtk_notebook_set_show_border(gcast(raw(notebook)), 0)
 
         let box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)!
         contentBox = box
@@ -77,7 +86,11 @@ final class MainWindow {
         // Documents (between the left and right docks) over the Search results panel.
         dockSplit = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL)
         rightSplit = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL)
-        gtk_paned_pack1(gcast(raw(rightSplit)), notebook, 1, 0)
+        editorSplit = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL)
+        gtk_paned_pack1(gcast(raw(editorSplit)), panes[0].notebook, 1, 0)
+        gtk_paned_pack2(gcast(raw(editorSplit)), panes[1].notebook, 1, 0)
+        gtk_widget_set_no_show_all(panes[1].notebook, 1)
+        gtk_paned_pack1(gcast(raw(rightSplit)), editorSplit, 1, 0)
         gtk_paned_pack2(gcast(raw(dockSplit)), rightSplit, 1, 0)
         resultsSplit = gtk_paned_new(GTK_ORIENTATION_VERTICAL)
         gtk_paned_pack1(gcast(raw(resultsSplit)), dockSplit, 1, 0)
@@ -88,6 +101,7 @@ final class MainWindow {
         gtk_container_add(gcast(raw(window)), box)
         setUpSearch()
         observeThemeAndPreferences()
+        setUpPanels()
 
         onEvent(raw(window), "delete-event") { [weak self] in
             guard let self else { return false }
@@ -103,17 +117,20 @@ final class MainWindow {
             self?.checkActiveDocumentOnDisk()
             return false
         }
-        onPageSignal(raw(notebook), "switch-page") { [weak self] _, number in
-            guard let self, number < self.documents.count else { return }
-            self.documents.select(number)
-            self.refresh()
-            self.checkActiveDocumentOnDisk()
-            self.saveSession()
-        }
-        onPageSignal(raw(notebook), "page-reordered") { [weak self] child, number in
-            guard let self, let from = self.documents.firstIndex(where: { raw($0.view.widget) == child }) else { return }
-            self.documents.move(from: from, to: number)
-            self.saveSession()
+        for (view, pane) in panes.enumerated() {
+            onPageSignal(raw(pane.notebook), "switch-page") { [weak self, unowned pane] _, number in
+                guard let self, number < pane.documents.count else { return }
+                pane.documents.select(number)
+                guard view == self.activeView else { return }
+                self.refresh()
+                self.checkActiveDocumentOnDisk()
+                self.saveSession()
+            }
+            onPageSignal(raw(pane.notebook), "page-reordered") { [weak self, unowned pane] child, number in
+                guard let self, let from = pane.documents.firstIndex(where: { raw($0.view.widget) == child }) else { return }
+                pane.documents.move(from: from, to: number)
+                self.saveSession()
+            }
         }
         // File Status Auto-Detection: GTK's loop does not drain DispatchQueue.main on Linux, so
         // the active document's file is looked at from a GLib timer.
@@ -139,37 +156,53 @@ final class MainWindow {
         return document
     }
 
-    private func add(_ document: Document) {
+    func add(_ document: Document, toView target: Int? = nil) {
         if MacroRecorder.shared.isRecording { MacroRecorder.shared.attach(document.view) }
         document.onChange = { [weak self, weak document] in
             guard let self, let document else { return }
             self.documentChanged(document)
         }
         document.view.onNotify = { [weak self, weak document] note in
-            guard let self, let document, document === self.activeDocument else { return }
-            switch Int32(note.nmhdr.code) {
-            case SCN_UPDATEUI: self.updateStatus()
+            guard let self, let document else { return }
+            let code = Int32(note.nmhdr.code)
+            // A clone's tab follows the shared document's save point too.
+            if code == SCN_SAVEPOINTREACHED || code == SCN_SAVEPOINTLEFT { document.changed(); return }
+            guard document === self.activeDocument else { return }
+            switch code {
+            case SCN_UPDATEUI:
+                self.updateStatus()
+                if Int32(note.updated) & (SC_UPDATE_SELECTION | SC_UPDATE_V_SCROLL) != 0 { self.refreshPanels() }
+                if Int32(note.updated) & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL) != 0 { self.syncScroll() }
             case SCN_MODIFIED:
                 self.updateStatus()
                 if Int32(note.modificationType) & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT) != 0 { self.incrementalBar.resetCount() }
-            case SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT: document.changed()
             case SCN_MARGINCLICK where Int(note.margin) == Margin.symbol:
                 Marker(editor: document.view).toggleBookmark(document.view.send(SCI_LINEFROMPOSITION, Int(note.position)))
             default: self.notified(note, in: document)
             }
         }
+        onEvent(raw(document.view.widget), "focus-in-event") { [weak self, weak document] in
+            if let self, let document { self.editorDidGainFocus(document) }
+            return false
+        }
+        activeView = target ?? activeView
         let index = documents.append(document)
+        appendPage(document, to: panes[activeView])
+        normalizeViews()
+        select(index)
+    }
+
+    func appendPage(_ document: Document, to pane: DocumentPane) {
         let page = document.view.widget
         gtk_widget_show(page)
-        gtk_notebook_append_page(gcast(raw(notebook)), page, tabHeader(for: document))
-        gtk_notebook_set_tab_reorderable(gcast(raw(notebook)), page, 1)
-        select(index)
+        gtk_notebook_append_page(gcast(raw(pane.notebook)), page, tabHeader(for: document))
+        gtk_notebook_set_tab_reorderable(gcast(raw(pane.notebook)), page, 1)
     }
 
     func select(_ index: Int) {
         guard index >= 0, index < documents.count else { return }
         documents.select(index)
-        gtk_notebook_set_current_page(gcast(raw(notebook)), Int32(index))
+        gtk_notebook_set_current_page(gcast(raw(panes[activeView].notebook)), Int32(index))
         refresh()
         if let view = activeDocument?.view.widget { gtk_widget_grab_focus(view) }
     }
@@ -188,15 +221,19 @@ final class MainWindow {
     /// an empty "new N", as upstream. Returns false when the user cancelled.
     @discardableResult
     func close(_ document: Document, force: Bool = false) -> Bool {
-        guard let index = documents.firstIndex(where: { $0 === document }) else { return true }
-        if !force {
-            select(index)
+        guard let (view, index) = locate(document) else { return true }
+        // The other view's twin keeps the document: closing one of the two asks nothing.
+        if !force && document.twin == nil {
+            focus(document)
             guard confirmDiscard(document) else { return false }
         }
-        documents.remove(at: index)
+        panes[view].documents.remove(at: index)
         tabLabels[ObjectIdentifier(document)] = nil
-        gtk_notebook_remove_page(gcast(raw(notebook)), Int32(index))
-        if documents.isEmpty { newDocument() } else { select(documents.activeIndex ?? 0) }
+        gtk_notebook_remove_page(gcast(raw(panes[view].notebook)), Int32(index))
+        document.detachFromTwin()
+        if panes[view].documents.isEmpty { activeView = 1 - view }
+        normalizeViews()
+        if allDocuments.isEmpty { newDocument() } else { select(documents.activeIndex ?? 0) }
         saveSession()
         return true
     }
@@ -204,15 +241,15 @@ final class MainWindow {
     /// Closes every tab; false (and nothing more closed) when the user cancels one.
     @discardableResult
     func closeAll() -> Bool {
-        for document in documents.items.reversed() where !close(document) { return false }
+        for document in allDocuments.reversed() where !close(document) { return false }
         return true
     }
 
     /// Quitting: every unsaved document is asked about, and the session is written with all of
     /// them, as upstream reopens what was open even when its edits were discarded.
     func closeAllForQuit() -> Bool {
-        for (index, document) in documents.items.enumerated() where document.isModified {
-            select(index)
+        for document in openDocuments where document.isModified {
+            focus(document)
             guard confirmDiscard(document) else { return false }
         }
         saveSession()
@@ -225,9 +262,9 @@ final class MainWindow {
     @discardableResult
     func open(_ url: URL) -> Document? {
         let url = url.standardizedFileURL
-        if let index = documents.firstIndex(where: { $0.fileURL?.standardizedFileURL == url }) {
-            select(index)
-            return documents.items[index]
+        if let found = allDocuments.first(where: { $0.fileURL?.standardizedFileURL == url }) {
+            focus(found)
+            return found
         }
         let reused = activeDocument?.isPristineUntitled == true ? activeDocument : nil
         let document = reused ?? newDocument()
@@ -250,26 +287,30 @@ final class MainWindow {
 
     @discardableResult
     func save(_ document: Document) -> Bool {
+        if document.isClone, let owner = document.twin { return save(owner) }  // the original owns saving
         guard let url = document.fileURL else { return saveAs(document) }
         return write(document, to: url)
     }
 
     @discardableResult
     func saveAs(_ document: Document) -> Bool {
+        if document.isClone, let owner = document.twin { return saveAs(owner) }
         let suggested = document.fileURL ?? URL(fileURLWithPath: "\(document.displayName).txt")
         guard let url = fileChooser(true, suggested) else { return false }
         return write(document, to: url)
     }
 
     func saveAll() {
-        for document in documents.items where document.isModified { _ = save(document) }
+        for document in openDocuments where document.isModified { _ = save(document) }
     }
 
     private func write(_ document: Document, to url: URL) -> Bool {
         do {
             try document.write(to: url)
+            document.twin?.adoptDocumentState(from: document)
             refreshRecentFiles()
             saveSession()
+            if document === activeDocument { reloadFunctionList() }  // upstream re-parses on save
             return true
         } catch {
             showError("Could not save \(url.lastPathComponent).", detail: error.localizedDescription)
@@ -291,7 +332,8 @@ final class MainWindow {
     // MARK: - File Status Auto-Detection (MAC-20's policy, shared)
 
     func checkActiveDocumentOnDisk() {
-        guard !isAskingAboutDisk, FileStatusPreferences.isEnabled, let document = activeDocument,
+        guard !isAskingAboutDisk, FileStatusPreferences.isEnabled, let shown = activeDocument,
+              case let document = shown.isClone ? (shown.twin ?? shown) : shown,
               let path = document.fileURL?.path else { return }
         switch document.checkDisk(updateSilently: FileStatusPreferences.updateSilently) {
         case .none:
@@ -306,7 +348,9 @@ final class MainWindow {
             switch (prompt, yes) {
             case (.reload, true): reload(document)
             case (.reload, false): break
-            case (.keepDeleted, true): document.keepDeleted()
+            case (.keepDeleted, true):
+                document.keepDeleted()
+                document.twin?.adoptDocumentState(from: document)
             case (.keepDeleted, false): close(document, force: true)
             }
         }
@@ -315,6 +359,7 @@ final class MainWindow {
     private func reload(_ document: Document) {
         do {
             try document.reload()
+            document.twin?.adoptDocumentState(from: document)
         } catch {
             showError("Could not reload \(document.displayName).", detail: error.localizedDescription)
         }
@@ -324,39 +369,77 @@ final class MainWindow {
 
     func saveSession() {
         guard !isRestoring else { return }
-        var entries: [SessionState.Document] = []
-        var active = 0
-        for (index, document) in documents.items.enumerated() {
-            guard let entry = document.sessionEntry else { continue }
-            if index == documents.activeIndex { active = entries.count }
-            entries.append(entry)
+        func entries(_ pane: DocumentPane) -> ([SessionState.Document], Int) {
+            var entries: [SessionState.Document] = []
+            var active = 0
+            for (index, document) in pane.documents.items.enumerated() {
+                guard let entry = document.sessionEntry else { continue }
+                if index == pane.documents.activeIndex { active = entries.count }
+                entries.append(entry)
+            }
+            return (entries, active)
         }
-        _ = SessionStore.save(SessionState(documents: entries, activeIndex: active), to: sessionURL)
+        let (main, mainActive) = entries(panes[0]), (sub, subActive) = entries(panes[1])
+        let state = SessionState(documents: main, activeIndex: mainActive, subDocuments: sub, subActiveIndex: subActive,
+                                 activeView: sub.isEmpty ? 0 : activeView)
+        _ = SessionStore.save(state, to: sessionURL)
     }
 
-    /// Reopens a stored session. False when nothing could be reopened, so the caller can fall
-    /// back to an empty "new 1". The Linux window has one view: a Mac session's other view is
-    /// reopened after the main one's documents.
+    /// Reopens a stored session in both views, as the Mac: a file the main view already has is
+    /// cloned into the other one. False when nothing could be reopened, so the caller can fall
+    /// back to an empty "new 1".
     @discardableResult
     func restore(_ state: SessionState) -> Bool {
         let state = state.filtered { FileManager.default.fileExists(atPath: $0) }
         guard !state.isEmpty else { return false }
         isRestoring = true
         defer { isRestoring = false }
-        var restored: [Int] = []
-        for entry in state.documents + state.subDocuments {
-            guard let document = open(URL(fileURLWithPath: entry.path)),
-                  let index = documents.firstIndex(where: { $0 === document }), !restored.contains(index) else { continue }
-            restored.append(index)
-            if let name = entry.language, let info = LanguageCatalog.shared.language(named: name) {
-                document.setLanguage(info)
+        var restored = 0
+        for (view, list) in [(0, state.documents), (1, state.subDocuments)] {
+            for entry in list {
+                let url = URL(fileURLWithPath: entry.path).standardizedFileURL
+                let document: Document
+                if let there = panes[view].documents.items.first(where: { $0.fileURL?.standardizedFileURL == url }) {
+                    document = there  // listed twice
+                } else if let other = panes[1 - view].documents.items.first(where: { $0.fileURL?.standardizedFileURL == url }) {
+                    guard !other.isMonitoring, other.twin == nil else { continue }
+                    document = clone(other, toView: view)
+                } else {
+                    activeView = view
+                    let reused = activeDocument?.isPristineUntitled == true ? activeDocument : nil
+                    let opened = reused ?? newDocument()
+                    do {
+                        try opened.load(url)
+                    } catch {
+                        if reused == nil { close(opened, force: true) }
+                        continue
+                    }
+                    document = opened
+                    if let name = entry.language, let info = LanguageCatalog.shared.language(named: name) {
+                        document.setLanguage(info)
+                    }
+                    document.bookmarks = entry.bookmarks
+                    if entry.isMonitoring { try? document.startMonitoring() }
+                }
+                restored += 1
+                document.restoreViewport(caretPosition: entry.caretPosition, firstVisibleLine: entry.firstVisibleLine)
             }
-            document.bookmarks = entry.bookmarks
-            document.restoreViewport(caretPosition: entry.caretPosition, firstVisibleLine: entry.firstVisibleLine)
-            if entry.isMonitoring { try? document.startMonitoring() }
         }
-        guard !restored.isEmpty else { return false }
-        select(min(max(state.activeIndex, 0), documents.count - 1))
+        // A pristine "new 1" the main view started with goes when the session filled the views.
+        if let first = panes[0].documents.items.first, first.isPristineUntitled, panes[0].documents.count + panes[1].documents.count > 1 {
+            close(first, force: true)
+        }
+        normalizeViews()
+        guard restored > 0 else { return false }
+        for view in [1, 0] where !panes[view].documents.isEmpty {
+            activeView = view
+            select(min(max(view == 0 ? state.activeIndex : state.subActiveIndex, 0), documents.count - 1))
+        }
+        if state.activeView == 1 && !panes[1].documents.isEmpty {
+            activeView = 1
+            select(documents.activeIndex ?? 0)
+        }
+        refreshRecentFiles()
         return true
     }
 
@@ -372,6 +455,7 @@ final class MainWindow {
     func refresh() {
         updateTitle()
         updateStatus()
+        refreshPanels()
     }
 
     /// The full path in the title, as on the Mac (MAC-81), "*" while modified, as upstream.
@@ -475,7 +559,18 @@ final class MainWindow {
         gtk_box_pack_start(gcast(raw(box)), close, 0, 0, 0)
         gtk_widget_show_all(box)
         tabLabels[ObjectIdentifier(document)] = label
-        return box
+        // A right click opens the tab's menu (Close, Move / Clone to Other View, …).
+        let events = gtk_event_box_new()!
+        gtk_event_box_set_visible_window(gcast(raw(events)), 0)
+        gtk_container_add(gcast(raw(events)), box)
+        onEventPointer(raw(events), "button-press-event") { [weak self, weak document] event in
+            guard let self, let document, let event,
+                  event.assumingMemoryBound(to: GdkEventButton.self).pointee.button == 3 else { return false }
+            self.popUpTabMenu(for: document)
+            return true
+        }
+        gtk_widget_show(events)
+        return events
     }
 
     private func buildMenuBar() -> Widget {
@@ -485,6 +580,7 @@ final class MainWindow {
         fileMenu = file
         addItem("_New", to: file, key: GDK_KEY_n, command: "newDocument:") { [weak self] in self?.newDocument() }
         addItem("_Open…", to: file, key: GDK_KEY_o, command: "openDocument:") { [weak self] in self?.openWithDialog() }
+        addItem("Open _Folder as Workspace…", to: file, command: "openFolderAsWorkspace:") { [weak self] in self?.openFolderAsWorkspace() }
         addItem("Re_load from Disk", to: file) { [weak self] in
             guard let self, let document = self.activeDocument, document.fileURL != nil else { return }
             if document.isModified,

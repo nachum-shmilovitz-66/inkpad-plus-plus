@@ -25,13 +25,16 @@ private let releaseAction: @convention(c) (gpointer?, UnsafeMutablePointer<GClos
 
 /// Connects a signal whose handler takes (instance, user data) and returns nothing:
 /// "activate", "clicked", "destroy", "changed".
+///
+/// Connected swapped, so the user data comes first whatever the signal's other arguments are
+/// ("row-activated" passes a path and a column before it).
 func onSignal(_ instance: UnsafeMutableRawPointer, _ signal: String, _ action: @escaping () -> Void) {
-    let handler: @convention(c) (gpointer?, gpointer?) -> Void = { _, data in
+    let handler: @convention(c) (gpointer?) -> Void = { data in
         guard let data else { return }
         _ = Unmanaged<SignalAction>.fromOpaque(data).takeUnretainedValue().action()
     }
     let box = Unmanaged.passRetained(SignalAction { action(); return false }).toOpaque()
-    g_signal_connect_data(instance, signal, unsafeBitCast(handler, to: GCallback.self), box, releaseAction, GConnectFlags(rawValue: 0))
+    g_signal_connect_data(instance, signal, unsafeBitCast(handler, to: GCallback.self), box, releaseAction, GConnectFlags(rawValue: 2))  // G_CONNECT_SWAPPED
 }
 
 /// Connects an event signal whose handler takes (widget, event, user data) and returns a gboolean:

@@ -4,9 +4,21 @@ import XCTest
 /// MAC-44: the Function List parsers, checked against upstream's own unit-test fixtures
 /// (PowerEditor/Test/FunctionList/<lang>/unitTest + unitTest.expected.result).
 final class FunctionListTests: XCTestCase {
-    private static let fixtures = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("vendor/upstream/PowerEditor/Test/FunctionList")
+    /// The repository's vendor folder, found upwards from this file (the Linux suite compiles it
+    /// through a symlink one folder deeper, MAC-96).
+    private static let fixtures: URL = {
+        var folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        while folder.path != "/" && !FileManager.default.fileExists(atPath: folder.appendingPathComponent("vendor/upstream").path) {
+            folder.deleteLastPathComponent()
+        }
+        return folder.appendingPathComponent("vendor/upstream/PowerEditor/Test/FunctionList")
+    }()
+
+    /// Equal JSON trees (key order ignored), on Foundation and swift-corelibs alike.
+    private func same(_ a: Any, _ b: Any) -> Bool {
+        let options: JSONSerialization.WritingOptions = [.sortedKeys]
+        return (try? JSONSerialization.data(withJSONObject: a, options: options)) == (try? JSONSerialization.data(withJSONObject: b, options: options))
+    }
 
     private func editor(_ data: Data) -> ScintillaView {
         let v = ScintillaView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
@@ -38,14 +50,15 @@ final class FunctionListTests: XCTestCase {
                          "haskell", "hollywood", "ini", "inno", "java", "latex", "lua", "makefile", "nim", "nsis", "pascal",
                          "perl", "php", "powershell", "python", "raku", "ruby", "rust", "sas", "sql", "tex", "toml",
                          "typescript", "vb", "vhdl", "xml"]
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: Self.fixtures.path), "upstream's fixtures are not checked out")
         var failures: [String] = []
         for language in languages {
             guard FileManager.default.fileExists(atPath: Self.fixtures.appendingPathComponent(language).path) else { continue }
             let (ours, expected) = try compare(language)
-            if !(ours as AnyObject).isEqual(expected) { failures.append(language) }
+            if !same(ours, expected) { failures.append(language) }
         }
         let (js, jsExpected) = try compare("javascript.js", folder: "javascript")
-        if !(js as AnyObject).isEqual(jsExpected) { failures.append("javascript") }
+        if !same(js, jsExpected) { failures.append("javascript") }
         XCTAssertEqual(failures, [], "fixtures whose tree differs from upstream's")
     }
 
@@ -73,6 +86,7 @@ final class FunctionListTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 /// MAC-44: the panel in the window.
 final class FunctionListPanelTests: XCTestCase {
     func testThePanelParsesJumpsAndFollowsTheCaret() throws {
@@ -115,3 +129,4 @@ final class FunctionListPanelTests: XCTestCase {
         window.openTabs.forEach { $0.detach() }
     }
 }
+#endif

@@ -26,9 +26,10 @@ final class FolderWorkspaceTests: XCTestCase {
     }
 
     func testFoldersFirstThenFilesByNameWithoutHiddenOnes() {
-        XCTAssertEqual(FolderWorkspacePanel.Node.list(root).map(\.url.lastPathComponent), ["src", "zeta", "A.md", "b.txt"])
+        XCTAssertEqual(WorkspaceNode.list(root).map(\.url.lastPathComponent), ["src", "zeta", "A.md", "b.txt"])
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRootsAreAddedOnceRemovedAndRemembered() {
         let panel = FolderWorkspacePanel(defaults: defaults)
         panel.add([root, root])
@@ -37,7 +38,9 @@ final class FolderWorkspaceTests: XCTestCase {
         panel.remove(panel.roots[0])
         XCTAssertTrue(FolderWorkspacePanel(defaults: defaults).roots.isEmpty)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testLocateCurrentFileAndOpen() {
         let panel = FolderWorkspacePanel(defaults: defaults)
         panel.add([root])
@@ -53,7 +56,9 @@ final class FolderWorkspaceTests: XCTestCase {
         panel.currentFile = { URL(fileURLWithPath: "/elsewhere/file.txt") }
         XCTAssertFalse(panel.locateCurrentFile())
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRefreshSeesNewFilesAndKeepsFoldersOpen() throws {
         let panel = FolderWorkspacePanel(defaults: defaults)
         panel.add([root])
@@ -64,7 +69,9 @@ final class FolderWorkspaceTests: XCTestCase {
         let names = (0..<panel.outline.numberOfRows).compactMap { (panel.outline.item(atRow: $0) as? FolderWorkspacePanel.Node)?.name }
         XCTAssertTrue(names.contains("new.c"), "\(names)")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testContextMenus() throws {
         let panel = FolderWorkspacePanel(defaults: defaults)
         panel.add([root])
@@ -82,7 +89,9 @@ final class FolderWorkspaceTests: XCTestCase {
         panel.copyPath(copy)
         XCTAssertEqual(AppEnvironment.pasteboard.string(forType: .string), root.appendingPathComponent("b.txt").standardizedFileURL.path)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheWindowShowsThePanelOnTheLeft() {
         let window = MainWindowController()
         window.newTab()
@@ -93,4 +102,5 @@ final class FolderWorkspaceTests: XCTestCase {
         window.workspace.removeAll()
         window.openTabs.forEach { $0.detach() }
     }
+#endif
 }

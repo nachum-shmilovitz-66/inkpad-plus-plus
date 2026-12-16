@@ -12,5 +12,5 @@ for path in files { mainWindow.open(URL(fileURLWithPath: path)) }
 if files.isEmpty, !arguments.contains("-nosession"), let state = SessionStore.load() {
     mainWindow.restore(state)
 }
-if mainWindow.documents.isEmpty { mainWindow.newDocument() }
+if mainWindow.allDocuments.isEmpty { mainWindow.newDocument() }
 gtk_main()

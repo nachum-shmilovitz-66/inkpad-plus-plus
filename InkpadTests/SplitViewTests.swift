@@ -19,10 +19,17 @@ final class SplitViewTests: XCTestCase {
         return url
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     private func text(_ tab: EditorTab) -> String { String(decoding: tab.editor.utf8Bytes(), as: UTF8.self) }
+#endif
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     private func names(_ window: MainWindowController, _ view: Int) -> [String] { window.panes[view].tabs.items.map(\.displayName) }
+#endif
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     private func close(_ window: MainWindowController) { window.openTabs.forEach { $0.detach() } }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     /// Opens `url` and clones it into the other view; returns (original, clone).
     private func cloned(_ window: MainWindowController, _ url: URL) throws -> (EditorTab, EditorTab) {
         window.open(url)
@@ -30,9 +37,11 @@ final class SplitViewTests: XCTestCase {
         window.cloneToOtherView(nil)
         return (original, try XCTUnwrap(window.activeTab))
     }
+#endif
 
     // MARK: - Clone to Other View
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testACloneIsASecondViewOfTheSameDocument() throws {
         let window = MainWindowController()
         let (original, clone) = try cloned(window, try file("a.txt"))
@@ -54,7 +63,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(text(original), "hello", "one undo history")
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testACloneCountsAsOneDocument() throws {
         let window = MainWindowController()
         _ = try cloned(window, try file("a.txt"))
@@ -64,7 +75,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(window.clipboardText(for: 3), "a.txt\r\n", "Copy All Filenames names it once")
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testCloningAgainFocusesTheExistingClone() throws {
         let window = MainWindowController()
         let (original, clone) = try cloned(window, try file("a.txt"))
@@ -75,7 +88,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(window.activeTab === clone)
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSavingFromTheCloneWritesTheDocument() throws {
         let window = MainWindowController()
         let url = try file("a.txt")
@@ -89,7 +104,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertFalse(clone.isModified)
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheFileStateIsSharedBetweenTheViews() throws {
         let window = MainWindowController()
         let (original, clone) = try cloned(window, try file("a.txt"))
@@ -110,9 +127,11 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(original.lineEnding, .crlf)
         close(window)
     }
+#endif
 
     // MARK: - Closing
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testClosingTheCloneAsksNothingAndHidesTheEmptyView() throws {
         let window = MainWindowController()
         let (original, clone) = try cloned(window, try file("a.txt"))
@@ -125,7 +144,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(original.isModified, "the edit is still there")
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testClosingTheOriginalHandsTheDocumentToTheClone() throws {
         let window = MainWindowController()
         let url = try file("a.txt")
@@ -145,9 +166,11 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "hello?", "it saves on its own now")
         close(window)
     }
+#endif
 
     // MARK: - Move to Other View
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testMoveToOtherViewAndBack() throws {
         let window = MainWindowController()
         let a = window.newTab()
@@ -170,7 +193,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(window.activeView, 0)
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testMovingTheMainViewsLastDocumentLeavesOneView() throws {
         let window = MainWindowController()
         let a = window.newTab()
@@ -184,7 +209,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(window.activeTab === a)
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testMovingACloneToItsOriginalsViewMergesThem() throws {
         let window = MainWindowController()
         let (original, _) = try cloned(window, try file("a.txt"))
@@ -195,7 +222,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertFalse(window.isOtherViewVisible)
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSwitchToOtherViewNeedsTwoViews() {
         let window = MainWindowController()
         window.newTab()
@@ -206,9 +235,11 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(window.validateMenuItem(item))
         close(window)
     }
+#endif
 
     // MARK: - Focus
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheFocusFollowsTheEditor() throws {
         let window = MainWindowController()
         let a = window.newTab()
@@ -222,7 +253,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(window.activeView, 1)
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testOpeningAFileFocusesTheViewThatHasIt() throws {
         let window = MainWindowController()
         window.newTab().editor.send(SCI_APPENDTEXT, 1, string: "x")  // not reused by open
@@ -237,7 +270,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(window.openTabs.count, 2, "not opened twice")
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheTabMenuOffersMoveAndClone() throws {
         let window = MainWindowController()
         let a = window.newTab()
@@ -250,9 +285,11 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(titles.contains("Close"))
         close(window)
     }
+#endif
 
     // MARK: - Monitoring
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testAMonitoredDocumentIsNotClonedNorAClonedOneMonitored() throws {
         let window = MainWindowController()
         let url = try file("a.log")
@@ -267,6 +304,7 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(window.openTabs.count, 1, "a monitored document is not cloned")
         close(window)
     }
+#endif
 
     // MARK: - Synchronized scrolling
 
@@ -284,6 +322,7 @@ final class SplitViewTests: XCTestCase {
         XCTAssertFalse(sync.isOn)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSynchronizeVerticalScrolling() throws {
         let window = MainWindowController()
         let long = (1...500).map { "line \($0)" }.joined(separator: "\n")
@@ -319,7 +358,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(original.editor.send(SCI_GETFIRSTVISIBLELINE), 290, "off: the views scroll on their own")
         close(window)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSynchronizeHorizontalScrolling() throws {
         let window = MainWindowController()
         let wide = String(repeating: "x", count: 2000)
@@ -335,9 +376,11 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(clone.editor.send(SCI_GETXOFFSET), 120)
         close(window)
     }
+#endif
 
     // MARK: - Session
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheSessionKeepsBothViews() throws {
         let window = MainWindowController()
         let a = try file("a.txt"), b = try file("b.txt"), c = try file("c.txt")
@@ -371,6 +414,7 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(restored.isOtherViewVisible)
         close(restored)
     }
+#endif
 
     func testOlderSessionsHaveOneView() throws {
         let json = #"{"version":1,"activeIndex":0,"documents":[{"path":"/tmp/a.txt","caretPosition":0,"firstVisibleLine":0}]}"#
@@ -392,6 +436,7 @@ final class SplitViewTests: XCTestCase {
         XCTAssertFalse(SessionState(subDocuments: [.init(path: "/b")]).isEmpty)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testOnlyTheOtherViewSurvivingStillRestores() throws {
         let b = try file("b.txt")
         let window = MainWindowController()
@@ -403,4 +448,5 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(window.activeView, 0)
         close(window)
     }
+#endif
 }
