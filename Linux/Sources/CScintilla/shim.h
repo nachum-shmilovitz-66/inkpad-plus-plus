@@ -7,3 +7,5 @@
 #include "Lexilla.h"
 #include "uchardet.h"
 #include "BoostRegexSearch.h"
+// upstream Boost engine: the text of the last invalid regex error (scripts/deps/BoostRegexLocale.cxx).
+const char *InkpadRegexErrorMessage(void);

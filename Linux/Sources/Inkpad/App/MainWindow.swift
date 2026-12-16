@@ -3,10 +3,43 @@
 /// the session and the recent files the Mac's own formats. This file is only the GTK around them.
 final class MainWindow {
     let window: Widget
-    private let notebook: Widget
+    let notebook: Widget
     private(set) var documents = TabList<Document>()
     private var nextUntitledNumber = 1
-    private let accelerators = gtk_accel_group_new()
+    let accelerators = gtk_accel_group_new()
+    /// Every menu command by "action#tag" (the Mac's selector names, so macros and the Shortcut
+    /// Mapper's file are the same on both): its menu item and what it does (MAC-93…95).
+    var commands: [String: MenuCommand] = [:]
+    /// The documents area above the Search results panel.
+    private(set) var resultsSplit: Widget!
+    /// Left dock | documents | right dock (MAC-96).
+    private(set) var dockSplit: Widget!
+    private(set) var rightSplit: Widget!
+    private(set) var contentBox: Widget!
+    lazy var findDialog: FindReplaceDialog = makeFindDialog()
+    lazy var goToDialog = GoToDialog(parent: window) { [weak self] in self?.activeDocument?.view }
+    let searchResults = SearchResultsPanel()
+    let incrementalBar = IncrementalSearchBar()
+    var observers: [NSObjectProtocol] = []
+    var viewMenu: Widget?
+    var languageMenu: Widget?
+    var settingsMenu: Widget?
+    var languageItems: [String: Widget] = [:]
+    lazy var preferencesWindow = PreferencesWindow(parent: window)
+    lazy var styleConfigurator = StyleConfiguratorWindow(parent: window)
+    lazy var columnEditor = ColumnEditorDialog(parent: window) { [weak self] in self?.activeDocument?.view }
+    lazy var shortcutMapper = ShortcutMapperWindow(main: self)
+    var beginSelectPosition: Int?
+    var beginSelectColumnMode = false
+    var macroMenu: Widget?
+    var macroCommandIDs: Set<String> = []
+    /// The macro dialogs; tests replace them.
+    lazy var askShortcut: (String, Bool, KeyShortcut?) -> (String, KeyShortcut?)? = { [unowned self] name, editable, shortcut in
+        runShortcutDialog(parent: self.window, name: name, nameEditable: editable, shortcut: shortcut) { self.conflict(for: $0)?.title }
+    }
+    lazy var askRunMacro: (Bool, [String]) -> (Int?, Int?)? = { [unowned self] hasRecording, saved in
+        runRunMacroDialog(parent: self.window, hasRecording: hasRecording, saved: saved)
+    }
     private var statusLabels: [StatusField: Widget] = [:]
     private var tabLabels: [ObjectIdentifier: Widget] = [:]
     private var fileMenu: Widget!
@@ -39,10 +72,22 @@ final class MainWindow {
         gtk_notebook_set_show_border(gcast(raw(notebook)), 0)
 
         let box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)!
+        contentBox = box
         gtk_box_pack_start(gcast(raw(box)), buildMenuBar(), 0, 0, 0)
-        gtk_box_pack_start(gcast(raw(box)), notebook, 1, 1, 0)
+        // Documents (between the left and right docks) over the Search results panel.
+        dockSplit = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL)
+        rightSplit = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL)
+        gtk_paned_pack1(gcast(raw(rightSplit)), notebook, 1, 0)
+        gtk_paned_pack2(gcast(raw(dockSplit)), rightSplit, 1, 0)
+        resultsSplit = gtk_paned_new(GTK_ORIENTATION_VERTICAL)
+        gtk_paned_pack1(gcast(raw(resultsSplit)), dockSplit, 1, 0)
+        gtk_paned_pack2(gcast(raw(resultsSplit)), searchResults.widget, 0, 1)
+        gtk_box_pack_start(gcast(raw(box)), resultsSplit, 1, 1, 0)
+        gtk_box_pack_start(gcast(raw(box)), incrementalBar.widget, 0, 0, 0)
         gtk_box_pack_start(gcast(raw(box)), buildStatusBar(), 0, 0, 0)
         gtk_container_add(gcast(raw(window)), box)
+        setUpSearch()
+        observeThemeAndPreferences()
 
         onEvent(raw(window), "delete-event") { [weak self] in
             guard let self else { return false }
@@ -79,6 +124,8 @@ final class MainWindow {
         gtk_widget_show_all(window)
     }
 
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
     var activeDocument: Document? { documents.active }
     var title: String { gtk_window_get_title(gcast(raw(window))).map { String(cString: $0) } ?? "" }
 
@@ -93,6 +140,7 @@ final class MainWindow {
     }
 
     private func add(_ document: Document) {
+        if MacroRecorder.shared.isRecording { MacroRecorder.shared.attach(document.view) }
         document.onChange = { [weak self, weak document] in
             guard let self, let document else { return }
             self.documentChanged(document)
@@ -100,9 +148,14 @@ final class MainWindow {
         document.view.onNotify = { [weak self, weak document] note in
             guard let self, let document, document === self.activeDocument else { return }
             switch Int32(note.nmhdr.code) {
-            case SCN_UPDATEUI, SCN_MODIFIED: self.updateStatus()
+            case SCN_UPDATEUI: self.updateStatus()
+            case SCN_MODIFIED:
+                self.updateStatus()
+                if Int32(note.modificationType) & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT) != 0 { self.incrementalBar.resetCount() }
             case SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT: document.changed()
-            default: break
+            case SCN_MARGINCLICK where Int(note.margin) == Margin.symbol:
+                Marker(editor: document.view).toggleBookmark(document.view.send(SCI_LINEFROMPOSITION, Int(note.position)))
+            default: self.notified(note, in: document)
             }
         }
         let index = documents.append(document)
@@ -300,6 +353,7 @@ final class MainWindow {
             }
             document.bookmarks = entry.bookmarks
             document.restoreViewport(caretPosition: entry.caretPosition, firstVisibleLine: entry.firstVisibleLine)
+            if entry.isMonitoring { try? document.startMonitoring() }
         }
         guard !restored.isEmpty else { return false }
         select(min(max(state.activeIndex, 0), documents.count - 1))
@@ -315,7 +369,7 @@ final class MainWindow {
         if document === activeDocument { refresh() }
     }
 
-    private func refresh() {
+    func refresh() {
         updateTitle()
         updateStatus()
     }
@@ -323,7 +377,8 @@ final class MainWindow {
     /// The full path in the title, as on the Mac (MAC-81), "*" while modified, as upstream.
     func updateTitle() {
         guard let document = activeDocument else { return }
-        let name = document.fileURL?.path ?? document.displayName
+        let name = WindowTitle.text(displayName: document.displayName, fileURL: document.fileURL,
+                                    fullPath: Preferences.current.showFullPathInTitle)
         gtk_window_set_title(gcast(raw(window)), "\(document.isModified ? "*" : "")\(name) - \(AppName.display)")
     }
 
@@ -425,10 +480,11 @@ final class MainWindow {
 
     private func buildMenuBar() -> Widget {
         let bar = gtk_menu_bar_new()!
+        menuBar = bar
         let file = addMenu("_File", to: bar)
         fileMenu = file
-        addItem("_New", to: file, key: GDK_KEY_n) { [weak self] in self?.newDocument() }
-        addItem("_Open…", to: file, key: GDK_KEY_o) { [weak self] in self?.openWithDialog() }
+        addItem("_New", to: file, key: GDK_KEY_n, command: "newDocument:") { [weak self] in self?.newDocument() }
+        addItem("_Open…", to: file, key: GDK_KEY_o, command: "openDocument:") { [weak self] in self?.openWithDialog() }
         addItem("Re_load from Disk", to: file) { [weak self] in
             guard let self, let document = self.activeDocument, document.fileURL != nil else { return }
             if document.isModified,
@@ -439,17 +495,17 @@ final class MainWindow {
         gtk_menu_shell_append(gcast(raw(file)), recentItem)
         refreshRecentFiles()
         gtk_menu_shell_append(gcast(raw(file)), gtk_separator_menu_item_new())
-        addItem("_Save", to: file, key: GDK_KEY_s) { [weak self] in
+        addItem("_Save", to: file, key: GDK_KEY_s, command: "saveDocument:") { [weak self] in
             guard let self, let document = self.activeDocument else { return }
             self.save(document)
         }
-        addItem("Save _As…", to: file, key: GDK_KEY_s, shift: true) { [weak self] in
+        addItem("Save _As…", to: file, key: GDK_KEY_s, shift: true, command: "saveDocumentAs:") { [weak self] in
             guard let self, let document = self.activeDocument else { return }
             self.saveAs(document)
         }
         addItem("Sa_ve All", to: file) { [weak self] in self?.saveAll() }
         gtk_menu_shell_append(gcast(raw(file)), gtk_separator_menu_item_new())
-        addItem("_Close", to: file, key: GDK_KEY_w) { [weak self] in
+        addItem("_Close", to: file, key: GDK_KEY_w, command: "closeTab:") { [weak self] in
             guard let self, let document = self.activeDocument else { return }
             self.close(document)
         }
@@ -459,8 +515,11 @@ final class MainWindow {
             guard let self, self.closeAllForQuit() else { return }
             gtk_main_quit()
         }
+        buildMenus(bar)
         return bar
     }
+
+    private(set) var menuBar: Widget!
 
     /// File › Recent Files, rebuilt whenever the list changes (shared RecentFiles, upstream's order).
     func refreshRecentFiles() {
@@ -506,7 +565,7 @@ final class MainWindow {
         return titles
     }
 
-    private func addMenu(_ title: String, to bar: Widget) -> Widget {
+    func addMenu(_ title: String, to bar: Widget) -> Widget {
         let item = gtk_menu_item_new_with_mnemonic(title)!
         let menu = gtk_menu_new()!
         gtk_menu_set_accel_group(gcast(raw(menu)), accelerators)
@@ -515,15 +574,71 @@ final class MainWindow {
         return menu
     }
 
-    private func addItem(_ title: String, to menu: Widget, key: Int32? = nil, shift: Bool = false, _ action: @escaping () -> Void) {
-        let item = gtk_menu_item_new_with_mnemonic(title)!
+    /// A menu item. `key` with Ctrl unless `plain` (F-keys); `command` names it for macros and the
+    /// Shortcut Mapper ("action#tag", the Mac's selector names).
+    @discardableResult
+    func addItem(_ title: String, to menu: Widget, key: Int32? = nil, shift: Bool = false, alt: Bool = false, plain: Bool = false,
+                 command: String? = nil, tag: Int = 0, check: Bool = false, _ action: @escaping () -> Void) -> Widget {
+        let item = check ? gtk_check_menu_item_new_with_mnemonic(title)! : gtk_menu_item_new_with_mnemonic(title)!
+        var shortcut: KeyShortcut?
         if let key {
-            var mods = GDK_CONTROL_MASK.rawValue
-            if shift { mods |= GDK_SHIFT_MASK.rawValue }
-            gtk_widget_add_accelerator(item, "activate", accelerators, guint(key), GdkModifierType(rawValue: mods), GTK_ACCEL_VISIBLE)
+            shortcut = KeyShortcut(key: key, control: !plain, shift: shift, alt: alt)
         }
-        onSignal(raw(item), "activate", action)
+        let name = command ?? "linux.\(title.replacingOccurrences(of: "_", with: ""))"
+        let entry = MenuCommand(id: MenuCommand.id(name, tag), title: title.replacingOccurrences(of: "_", with: ""),
+                                item: item, defaultShortcut: shortcut, run: action)
+        entry.category = gtk_menu_get_attach_widget(gcast(raw(menu))).flatMap {
+            gtk_menu_item_get_label(gcast(raw($0))).map { String(cString: $0).replacingOccurrences(of: "_", with: "") }
+        } ?? ""
+        commands[entry.id] = entry
+        apply(shortcut: self.shortcut(for: entry.id, default: shortcut), to: entry)
+        onSignal(raw(item), "activate") { [weak self] in
+            guard let self else { return }
+            if check, self.isSyncingChecks { return }
+            self.run(entry)
+        }
         gtk_menu_shell_append(gcast(raw(menu)), item)
+        return item
+    }
+
+    /// Suppresses check items' "activate" while their state is set from the model.
+    var isSyncingChecks = false
+
+    func addSeparator(to menu: Widget) { gtk_menu_shell_append(gcast(raw(menu)), gtk_separator_menu_item_new()) }
+
+    func addSubmenu(_ title: String, to menu: Widget) -> Widget {
+        let item = gtk_menu_item_new_with_mnemonic(title)!
+        let submenu = gtk_menu_new()!
+        gtk_menu_set_accel_group(gcast(raw(submenu)), accelerators)
+        gtk_menu_item_set_submenu(gcast(raw(item)), submenu)
+        gtk_menu_shell_append(gcast(raw(menu)), item)
+        return submenu
+    }
+
+    /// Runs a menu command as the menu would (the macro recorder sees it).
+    func run(_ entry: MenuCommand) {
+        let (action, tag) = entry.actionAndTag
+        MacroRecorder.shared.commandWillRun(action)
+        entry.run()
+        MacroRecorder.shared.commandDidRun(action, tag: tag)
+    }
+
+    /// Runs a command by its action name and tag (tests, macros).
+    @discardableResult
+    func perform(_ action: String, tag: Int = 0) -> Bool {
+        guard let entry = commands[MenuCommand.id(action, tag)] else { return false }
+        run(entry)
+        return true
+    }
+
+    func apply(shortcut: KeyShortcut?, to entry: MenuCommand) {
+        if let old = entry.installed {
+            gtk_widget_remove_accelerator(entry.item, accelerators, guint(old.key), old.modifiers)
+        }
+        entry.installed = shortcut
+        if let shortcut {
+            gtk_widget_add_accelerator(entry.item, "activate", accelerators, guint(shortcut.key), shortcut.modifiers, GTK_ACCEL_VISIBLE)
+        }
     }
 
     private func buildStatusBar() -> Widget {

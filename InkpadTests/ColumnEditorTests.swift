@@ -69,12 +69,18 @@ final class ColumnEditorTests: XCTestCase {
 
     func testAnEmptyColumnPastShortLinesIsPadded() {
         let v = editor("abc\na\nabc")
+#if os(Linux)
+        // A fixed-width font, as the app's themes give: virtual space is measured in space widths.
+        v.send(SCI_STYLESETFONT, Int(STYLE_DEFAULT), string: "Monospace")
+        v.send(SCI_STYLECLEARALL)
+#endif
         v.send(SCI_SETRECTANGULARSELECTIONANCHOR, 2)
         v.send(SCI_SETRECTANGULARSELECTIONCARET, 8)  // column 2 on the first and last line
         ColumnEditor.apply(numbers(1, 1), to: v)
         XCTAssertEqual(text(v).components(separatedBy: "\n").map { $0.count }, [4, 3, 4])
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheDialogValidatesAndRemembers() {
         let suite = "app.inkpad.Inkpad.tests.columneditor"
         let defaults = UserDefaults(suiteName: suite)!
@@ -94,4 +100,5 @@ final class ColumnEditorTests: XCTestCase {
         XCTAssertEqual(ColumnEditorSettings.load(defaults).leading, .zeros)
         defaults.removePersistentDomain(forName: suite)
     }
+#endif
 }

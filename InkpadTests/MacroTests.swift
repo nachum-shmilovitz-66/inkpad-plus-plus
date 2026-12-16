@@ -19,6 +19,7 @@ final class MacroTests: XCTestCase {
         super.tearDown()
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRecordingAnEditorAndPlayingItBack() {
         let tab = EditorTab(untitledNumber: 1)
         let recorder = MacroRecorder.shared
@@ -40,6 +41,7 @@ final class MacroTests: XCTestCase {
         XCTAssertEqual(text(other), "x", "the whole playback is one undo step")
         tab.detach()
     }
+#endif
 
     func testTypedLineBreaksBecomeNewLineOnceForCRLF() {
         let recorder = MacroRecorder.shared
@@ -63,6 +65,7 @@ final class MacroTests: XCTestCase {
         XCTAssertEqual(v.send(SCI_GETREADONLY), 0)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testMenuCommandsAreRecordedOnceWithoutTheirScintillaMessages() {
         let recorder = MacroRecorder.shared
         let v = editor("a")
@@ -79,7 +82,9 @@ final class MacroTests: XCTestCase {
         recorder.stop(editors: [v])
         XCTAssertEqual(recorder.steps, [.command(#selector(MainWindowController.lineOperation(_:)), tag: 1)])
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testFindReplaceOperationsReplay() {
         let v = editor("cat cat cat")
         let defaults = UserDefaults(suiteName: "app.inkpad.Inkpad.tests.macrosearch")!
@@ -93,6 +98,7 @@ final class MacroTests: XCTestCase {
         XCTAssertEqual(text(v), "dog dog dog")
         XCTAssertEqual(dialog.findField.stringValue, "other", "the dialog's own text is put back")
     }
+#endif
 
     func testRunUntilTheEndOfTheFile() {
         let v = editor("a\nb\nc")
@@ -106,6 +112,7 @@ final class MacroTests: XCTestCase {
         XCTAssertEqual(text(v), "- a\n- b\n- c", "every line once, then it stops")
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheAppPlaysOnTheActiveTab() {
         let window = AppDelegate.shared.mainWindow
         let tab = window.newTab()
@@ -120,19 +127,21 @@ final class MacroTests: XCTestCase {
             window.closeTab(at: index)
         }
     }
+#endif
 
     func testSavedMacrosStartWithTrimTrailingSpaceAndSave() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("InkpadMacros-\(UUID().uuidString)/macros.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let store = MacroStore(url: url)
         XCTAssertEqual(store.macros.map(\.name), ["Trim Trailing Space and Save"])
-        store.add(Macro(name: "Mine", steps: [.text(SCI_REPLACESEL, "z")], key: "9", modifiers: NSEvent.ModifierFlags.command.rawValue))
+        store.add(Macro(name: "Mine", steps: [.text(SCI_REPLACESEL, "z")], key: "9", modifiers: MacroKeys.command))
         let reloaded = MacroStore(url: url)
         XCTAssertEqual(reloaded.macros.map(\.name), ["Trim Trailing Space and Save", "Mine"])
         reloaded.remove(at: 0)
         XCTAssertEqual(MacroStore(url: url).macros.map(\.name), ["Mine"])
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheMacroMenuAndItsStates() {
         let menu = NSMenu(title: "Macro")
         MainMenu.fillMacroMenu(menu)
@@ -148,7 +157,9 @@ final class MacroTests: XCTestCase {
         XCTAssertFalse(app.validateMenuItem(menu.items[2]), "no playback while recording")
         MacroRecorder.shared.stop(editors: [])
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testShortcutRules() {
         XCTAssertFalse(ShortcutRules.isValid(key: "a", modifiers: [.shift]))
         XCTAssertTrue(ShortcutRules.isValid(key: "a", modifiers: [.command]))
@@ -156,4 +167,5 @@ final class MacroTests: XCTestCase {
         XCTAssertEqual(ShortcutRules.describe(key: "s", modifiers: [.command, .option, .shift]), "⌥⇧⌘S")
         XCTAssertNotNil(ShortcutRules.conflict(key: "f", modifiers: [.command], in: NSApp.mainMenu), "⌘F is Find…")
     }
+#endif
 }

@@ -250,6 +250,7 @@ final class BookmarkTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(SessionState.self, from: Data(old.utf8)).documents.first?.bookmarks, [])
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testEditorTabExposesBookmarks() {
         let tab = EditorTab(untitledNumber: 1)
         tab.editor.setUTF8Bytes(Data("a\nb\nc".utf8))
@@ -257,8 +258,10 @@ final class BookmarkTests: XCTestCase {
         XCTAssertEqual(tab.bookmarks, [0, 2])
         tab.detach()
     }
+#endif
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 final class MarkTabTests: XCTestCase {
     private let suite = "app.inkpad.Inkpad.tests.mark"
 
@@ -312,3 +315,4 @@ final class MarkTabTests: XCTestCase {
         }
     }
 }
+#endif

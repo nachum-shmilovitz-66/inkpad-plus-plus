@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's Convert Case to (MAC-40): ScintillaEditView::changeCase, per character, on the
 /// selected text only (each piece of a multi-selection on its own).

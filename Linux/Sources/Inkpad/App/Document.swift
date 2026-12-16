@@ -13,6 +13,13 @@ final class Document {
     /// What the file on disk looked like when it was last read or written, for File Status
     /// Auto-Detection.
     private(set) var diskSnapshot: FileSnapshot?
+    /// View › Monitoring (tail -f): the tab follows the file, read-only (MAC-94).
+    private(set) var isMonitoring = false
+    private var monitorSnapshot: FileSnapshot?
+    private var monitorDecoder: IncrementalDecoder?
+    private var monitorTimer: guint = 0
+    /// Edit › Read-Only (MAC-95): the user's own lock, apart from monitoring's.
+    var isReadOnlyByUser = false { didSet { applyReadOnly() } }
 
     /// Called after anything the tab label, the title or the status bar shows has changed.
     var onChange: (() -> Void)?
@@ -58,6 +65,7 @@ final class Document {
         format = FileFormat(encoding: loaded.encoding)
         isMissingOnDisk = false
         diskSnapshot = FileSnapshot.of(path: url.path)
+        refreshFileLock()
         applyLanguage(LanguageCatalog.shared.language(for: url, content: data))
         RecentFilesStore.shared.record(url)
         AppEnvironment.noteRecentDocument(url)
@@ -101,7 +109,7 @@ final class Document {
     /// Looks at the file on disk and says what to do about any change since the last look.
     /// The new state becomes the baseline, so one change is reported once.
     func checkDisk(updateSilently: Bool) -> ExternalChangeAction {
-        guard let fileURL else { return .none }
+        guard let fileURL, !isMonitoring else { return .none }
         let current = FileSnapshot.of(path: fileURL.path)
         let change = FileChange.classify(previous: diskSnapshot, current: current)
         diskSnapshot = current
@@ -161,8 +169,119 @@ final class Document {
     var sessionEntry: SessionState.Document? {
         guard let path = fileURL?.standardizedFileURL.path else { return nil }
         return SessionState.Document(path: path, caretPosition: caretPosition, firstVisibleLine: firstVisibleLine,
-                                     bookmarks: bookmarks, language: language.name)
+                                     isMonitoring: isMonitoring, bookmarks: bookmarks, language: language.name)
     }
 
     func changed() { onChange?() }
+
+    // MARK: - Monitoring (tail -f), as EditorTab's
+
+    enum MonitoringError: LocalizedError {
+        case unsavedChanges
+        var errorDescription: String? { "Save the document before monitoring it." }
+    }
+
+    func startMonitoring(pollMilliseconds: UInt32 = 1000) throws {
+        guard !isMonitoring, let url = fileURL else { return }
+        guard !isModified else { throw MonitoringError.unsavedChanges }
+        isMonitoring = true
+        do {
+            try reloadForMonitoring(url)
+        } catch {
+            isMonitoring = false
+            applyReadOnly()
+            throw error
+        }
+        monitorTimer = every(milliseconds: pollMilliseconds) { [weak self] in
+            guard let self, self.isMonitoring else { return false }
+            self.checkMonitoredFile()
+            return true
+        }
+        changed()
+    }
+
+    func stopMonitoring() {
+        guard isMonitoring else { return }
+        if monitorTimer != 0 { g_source_remove(monitorTimer) }
+        monitorTimer = 0
+        monitorSnapshot = nil
+        monitorDecoder = nil
+        isMonitoring = false
+        applyReadOnly()
+        diskSnapshot = fileURL.flatMap { FileSnapshot.of(path: $0.path) }
+        changed()
+    }
+
+    func checkMonitoredFile() {
+        guard isMonitoring, let url = fileURL else { return }
+        switch FileChange.classify(previous: monitorSnapshot, current: FileSnapshot.of(path: url.path)) {
+        case .unchanged: break
+        case .appended(let from): appendFromDisk(url, from: from)
+        case .replaced: try? reloadForMonitoring(url)
+        case .missing: monitorSnapshot = nil
+        }
+    }
+
+    private func reloadForMonitoring(_ url: URL) throws {
+        let data = try TextFile.read(url)
+        let loaded = TextFile.decode(data)
+        replaceReadOnlyText { view.setUTF8Bytes(loaded.utf8) }
+        if let eol = loaded.lineEnding { view.send(SCI_SETEOLMODE, eol.rawValue) }
+        format = FileFormat(encoding: loaded.encoding)
+        monitorDecoder = IncrementalDecoder(encoding: loaded.encoding)
+        monitorSnapshot = FileSnapshot.of(path: url.path).map { FileSnapshot(inode: $0.inode, size: UInt64(data.count), modified: $0.modified) }
+        view.send(SCI_DOCUMENTEND)
+        changed()
+    }
+
+    static let maximumAppend = 64 * 1024 * 1024
+
+    private func appendFromDisk(_ url: URL, from offset: UInt64) {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: offset)) != nil, let bytes = try? handle.read(upToCount: Self.maximumAppend), !bytes.isEmpty,
+              var decoder = monitorDecoder else { return }
+        let text = decoder.feed(bytes)
+        monitorDecoder = decoder
+        if let current = FileSnapshot.of(path: url.path) {
+            monitorSnapshot = FileSnapshot(inode: current.inode, size: offset + UInt64(bytes.count), modified: current.modified)
+        }
+        guard !text.isEmpty else { return }
+        let following = view.send(SCI_GETCURRENTPOS) == view.send(SCI_GETLENGTH)
+        replaceReadOnlyText {
+            text.withUnsafeBytes { raw in _ = view.send(SCI_APPENDTEXT, raw.count, pointer: raw.baseAddress) }
+        }
+        if following { view.send(SCI_DOCUMENTEND) }
+        changed()
+    }
+
+    private func replaceReadOnlyText(_ change: () -> Void) {
+        view.send(SCI_SETREADONLY, 0)
+        change()
+        view.send(SCI_EMPTYUNDOBUFFER)
+        view.send(SCI_SETSAVEPOINT)
+        applyReadOnly()
+    }
+
+    var isReadOnly: Bool { isMonitoring || isReadOnlyByUser || isFileLocked }
+
+    /// Edit › Read-Only Attribute (MAC-95): on Linux the file's write permission bits.
+    private(set) var isFileLocked = false
+
+    func setFileLocked(_ locked: Bool) throws {
+        guard let url = fileURL else { return }
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        let mode = (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
+        try FileManager.default.setAttributes([.posixPermissions: locked ? mode & ~0o222 : mode | 0o200], ofItemAtPath: url.path)
+        refreshFileLock()
+        changed()
+    }
+
+    func refreshFileLock() {
+        let mode = fileURL.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.posixPermissions] as? NSNumber }?.intValue
+        isFileLocked = mode.map { $0 & 0o200 == 0 } ?? false
+        applyReadOnly()
+    }
+
+    func applyReadOnly() { view.send(SCI_SETREADONLY, isReadOnly ? 1 : 0) }
 }

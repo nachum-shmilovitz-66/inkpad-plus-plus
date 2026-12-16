@@ -187,6 +187,7 @@ final class FileWriterTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: f, encoding: .utf8), "new longer")
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     /// Regression (MAC-62): saving ~/.zshrc -> dotfiles/zshrc replaced the link with a 0755 copy.
     func testSavingADocumentOpenedThroughALink() throws {
         let real = dir.appendingPathComponent("zshrc")
@@ -206,6 +207,7 @@ final class FileWriterTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: real, encoding: .utf8), "export A=1\nexport B=2\n")
         XCTAssertEqual(try mode(real), 0o644)
     }
+#endif
 }
 
 final class FindInFilesJobTests: XCTestCase {
@@ -247,6 +249,8 @@ final class FindInFilesJobTests: XCTestCase {
     }
 
     func testReplaceSkipsReadOnlyFilesAndSavesOpenDocuments() throws {
+        // root writes read-only files anyway (the Linux tests in Docker run as root; CI does not).
+        try XCTSkipIf(getuid() == 0, "running as root")
         let t = Tree()
         let locked = t.file("locked.txt", "cat")
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: locked.path)
@@ -290,6 +294,7 @@ final class FindInFilesJobTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 final class FindInFilesTabTests: XCTestCase {
     private let suite = "app.inkpad.Inkpad.tests.fif"
     override func tearDown() {
@@ -390,3 +395,4 @@ final class FindInFilesTabTests: XCTestCase {
         XCTAssertEqual(c.directoryField.stringValue, "/kept", "an untitled document has no directory")
     }
 }
+#endif

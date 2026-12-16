@@ -152,6 +152,7 @@ final class EditCommandsTests: XCTestCase {
 
     // MARK: Window: copy paths, read-only
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testCopyToClipboardTexts() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("InkpadCopy-\(UUID().uuidString).txt")
         try Data("x".utf8).write(to: url)
@@ -169,7 +170,9 @@ final class EditCommandsTests: XCTestCase {
         XCTAssertEqual(window.clipboardText(for: 2), "")
         window.openTabs.forEach { $0.detach() }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testUserReadOnly() {
         let tab = EditorTab(untitledNumber: 1)
         tab.editor.setUTF8Bytes(Data("abc".utf8))
@@ -183,7 +186,9 @@ final class EditCommandsTests: XCTestCase {
         XCTAssertEqual(tab.editor.send(SCI_GETREADONLY), 0)
         tab.detach()
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testLockedFileIsReadOnly() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("InkpadLock-\(UUID().uuidString).txt")
         try Data("x".utf8).write(to: url)
@@ -202,4 +207,5 @@ final class EditCommandsTests: XCTestCase {
         XCTAssertTrue(again.isFileLocked, "a locked file opens read-only")
         again.detach()
     }
+#endif
 }

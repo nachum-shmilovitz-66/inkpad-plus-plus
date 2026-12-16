@@ -1,14 +1,22 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// The user's changes to menu shortcuts (MAC-43), kept by command and applied over the defaults
 /// every time the menus are built. upstream keeps these in shortcuts.xml.
 final class ShortcutStore {
     static let shared = ShortcutStore()
+    /// Posted after an override changes (the Linux menus re-read them; MAC-95).
+    static let didChange = Notification.Name("InkpadShortcutsDidChange")
 
     struct Shortcut: Codable, Equatable {
         var key: String
         var modifiers: UInt
+#if canImport(AppKit)
         var flags: NSEvent.ModifierFlags { NSEvent.ModifierFlags(rawValue: modifiers) }
+#endif
         static let none = Shortcut(key: "", modifiers: 0)
     }
 
@@ -23,6 +31,7 @@ final class ShortcutStore {
         overrides = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Shortcut].self, from: $0) } ?? [:]
     }
 
+#if canImport(AppKit)
     /// A stable name for a menu command: its action, and its tag or represented value.
     static func identifier(of item: NSMenuItem) -> String? {
         guard let action = item.action else { return nil }
@@ -43,6 +52,7 @@ final class ShortcutStore {
             item.keyEquivalentModifierMask = shortcut.flags
         }
     }
+#endif
 
     func set(_ shortcut: Shortcut, for id: String) {
         overrides[id] = shortcut
@@ -55,12 +65,22 @@ final class ShortcutStore {
         save()
     }
 
+    /// Every command back to its built-in shortcut.
+    func resetAll() {
+        overrides = [:]
+        save()
+    }
+
     private func save() {
         if let data = try? JSONEncoder().encode(overrides) { defaults.set(data, forKey: Self.key) }
+#if canImport(AppKit)
         if let menu = NSApp?.mainMenu { apply(to: menu) }
+#endif
+        NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 }
 
+#if canImport(AppKit)  // AppKit only; Linux has its own (MAC-95)
 /// Settings › Shortcut Mapper… (MAC-43): every menu command and every macro with its shortcut,
 /// a filter, and Modify / Clear / Reset / Delete, with upstream's conflict warning.
 final class ShortcutMapperController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
@@ -302,3 +322,4 @@ final class ShortcutMapperController: NSWindowController, NSTableViewDataSource,
         select(.mainMenu)
     }
 }
+#endif

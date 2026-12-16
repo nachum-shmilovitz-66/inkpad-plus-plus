@@ -70,6 +70,7 @@ final class IncrementalSearchTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 final class IncrementalSearchBarTests: XCTestCase {
     func testTheBarCountsColoursAndCloses() {
         let v = makeEditor("cat dog cat cat")
@@ -144,6 +145,7 @@ final class IncrementalSearchBarTests: XCTestCase {
         window.openTabs.forEach { $0.detach() }
     }
 }
+#endif
 
 final class GoToTests: XCTestCase {
     func testLineMode() {
@@ -180,6 +182,7 @@ final class GoToTests: XCTestCase {
         XCTAssertEqual(GoTo.parse("abc"), 0)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheDialogGoesAndForgetsTheTypedValue() {
         let v = makeEditor("a\nb\nc\nd")
         let dialog = GoToLineController { v }
@@ -197,4 +200,5 @@ final class GoToTests: XCTestCase {
         dialog.go()  // empty: nothing moves
         XCTAssertEqual(v.send(SCI_GETCURRENTPOS), 4)
     }
+#endif
 }

@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// One step of a macro (MAC-42), upstream's MacroStep: a Scintilla message (with an integer or a
 /// string parameter), a menu command, or a Find / Replace operation.
@@ -24,8 +28,15 @@ struct MacroStep: Codable, Equatable {
         MacroStep(kind: .scintillaString, message: Int(message), wParam: wParam, string: string)
     }
 
+    #if canImport(AppKit)
     static func command(_ action: Selector, tag: Int = 0) -> MacroStep {
-        MacroStep(kind: .menuCommand, action: NSStringFromSelector(action), tag: tag)
+        command(named: NSStringFromSelector(action), tag: tag)
+    }
+    #endif
+
+    /// A menu command by its action name ("saveDocument:"), the same on the Mac and on Linux (MAC-95).
+    static func command(named action: String, tag: Int = 0) -> MacroStep {
+        MacroStep(kind: .menuCommand, action: action, tag: tag)
     }
 }
 
@@ -65,8 +76,11 @@ final class MacroRecorder {
     /// While a recordable menu command runs, the Scintilla messages it sends are not recorded too.
     private var suppressScintilla = 0
     private var observers: [NSObjectProtocol] = []
+    /// Linux (MAC-95): plays a recorded menu command by its action name and tag.
+    var runCommand: ((String, Int) -> Void)?
 
     init() {
+        #if canImport(AppKit)
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSMenu.willSendActionNotification, object: nil, queue: nil) { [weak self] note in
             guard let self, self.isRecording, let item = note.userInfo?["MenuItem"] as? NSMenuItem,
@@ -79,6 +93,19 @@ final class MacroRecorder {
             self.suppressScintilla = max(self.suppressScintilla - 1, 0)
             self.steps.append(.command(action, tag: item.tag))
         })
+        #endif
+    }
+
+    /// Linux (MAC-95): a menu command is about to run / has run. The Scintilla messages it sends in
+    /// between are not recorded; the command itself is, when upstream records it.
+    func commandWillRun(_ action: String) {
+        if isRecording, Self.isRecordable(name: action) { suppressScintilla += 1 }
+    }
+
+    func commandDidRun(_ action: String, tag: Int) {
+        guard isRecording, Self.isRecordable(name: action) else { return }
+        suppressScintilla = max(suppressScintilla - 1, 0)
+        steps.append(.command(named: action, tag: tag))
     }
 
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
@@ -148,7 +175,10 @@ final class MacroRecorder {
         "selectNextTab:", "selectPreviousTab:", "toggleWordWrap:",
     ]
 
+    #if canImport(AppKit)
     static func isRecordable(_ action: Selector) -> Bool { recordableActions.contains(NSStringFromSelector(action)) }
+    #endif
+    static func isRecordable(name: String) -> Bool { recordableActions.contains(name) }
 
     // MARK: - Playback
 
@@ -202,10 +232,14 @@ final class MacroRecorder {
             case .menuCommand:
                 // MAC-63: only what can be recorded is played — a hand-edited macros.json cannot send
                 // any other selector through the responder chain.
-                guard let name = step.action, Self.isRecordable(NSSelectorFromString(name)) else { continue }
+                guard let name = step.action, Self.isRecordable(name: name) else { continue }
+                #if canImport(AppKit)
                 let item = NSMenuItem(title: "", action: NSSelectorFromString(name), keyEquivalent: "")
                 item.tag = step.tag
                 NSApp.sendAction(NSSelectorFromString(name), to: nil, from: item)
+                #else
+                runCommand?(name, step.tag)
+                #endif
             case .search:
                 if let s = step.search { search(s) }
             }
@@ -260,8 +294,8 @@ final class MacroStore {
 
     static let defaultMacros = [
         Macro(name: "Trim Trailing Space and Save",
-              steps: [.command(NSSelectorFromString("blankOperation:"), tag: 1), .command(NSSelectorFromString("saveDocument:"))],
-              key: "s", modifiers: NSEvent.ModifierFlags([.command, .option, .shift]).rawValue),
+              steps: [.command(named: "blankOperation:", tag: 1), .command(named: "saveDocument:")],
+              key: "s", modifiers: MacroKeys.commandOptionShift),
     ]
 
     init(url: URL = AppEnvironment.supportDirectory.appendingPathComponent("macros.json")) {
@@ -292,4 +326,14 @@ final class MacroStore {
         if let data = try? JSONEncoder().encode(macros) { try? data.write(to: url, options: .atomic) }
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
+}
+
+/// Macro key modifiers are stored as the Mac's NSEvent.ModifierFlags raw values on both platforms,
+/// so macros.json is the same file; on Linux Command reads as Ctrl and Option as Alt (MAC-95).
+enum MacroKeys {
+    static let shift: UInt = 1 << 17
+    static let control: UInt = 1 << 18
+    static let option: UInt = 1 << 19
+    static let command: UInt = 1 << 20
+    static let commandOptionShift = command | option | shift
 }

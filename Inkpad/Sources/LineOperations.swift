@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's Edit › Line Operations and Edit › Blank Operations (MAC-39), on one Scintilla view.
 /// Each command is one undo step; "blank" means space and tab only, as in upstream.

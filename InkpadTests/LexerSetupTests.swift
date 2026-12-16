@@ -143,6 +143,7 @@ final class LanguageDetectionTests: XCTestCase {
         XCTAssertNil(detect("#!/bin/env\npython"), "the first line only")
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testFileNamesAndOpening() throws {
         XCTAssertEqual(LanguageCatalog.shared.language(for: URL(fileURLWithPath: "/x/SConstruct")).name, "python")
         XCTAssertEqual(LanguageCatalog.shared.language(for: URL(fileURLWithPath: "/x/PKGBUILD")).name, "bash")
@@ -162,4 +163,5 @@ final class LanguageDetectionTests: XCTestCase {
         XCTAssertEqual(EditorTab.language(for: URL(fileURLWithPath: "/x/a.py"), content: Data("<?xml ?>".utf8)).name, "python",
                        "the extension wins over the content")
     }
+#endif
 }

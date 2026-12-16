@@ -8,6 +8,7 @@ final class ScintillaView {
     var onNotify: ((SCNotification) -> Void)?
 
     init() {
+        _ = ScintillaView.gtkReady  // shared tests make editors without a window
         widget = scintilla_new()
         object = UnsafeMutableRawPointer(widget).assumingMemoryBound(to: ScintillaObject.self)
         g_object_ref_sink(UnsafeMutableRawPointer(widget))
@@ -15,11 +16,26 @@ final class ScintillaView {
             guard let note, let data else { return }
             Unmanaged<ScintillaView>.fromOpaque(data).takeUnretainedValue().onNotify?(note.pointee)
         }
-        g_signal_connect_data(UnsafeMutableRawPointer(widget), "sci-notify", unsafeBitCast(notify, to: GCallback.self),
-                              Unmanaged.passUnretained(self).toOpaque(), nil, GConnectFlags(rawValue: 0))
+        notifyHandler = g_signal_connect_data(UnsafeMutableRawPointer(widget), "sci-notify", unsafeBitCast(notify, to: GCallback.self),
+                                              Unmanaged.passUnretained(self).toOpaque(), nil, GConnectFlags(rawValue: 0))
     }
 
-    deinit { g_object_unref(UnsafeMutableRawPointer(widget)) }
+    /// GTK must be up before a widget is made: the app has done it already, a test may not have.
+    static let gtkReady: Bool = gtk_init_check(nil, nil) != 0
+
+    /// The Cocoa class's initializer, for shared code that makes a scratch editor (Find in Files).
+    convenience init(frame: NSRect) { self.init() }
+
+    /// The "sci-notify" connection: it points at this object unretained, so it goes with it (the
+    /// widget may outlive it inside its container).
+    private var notifyHandler: gulong = 0
+
+    deinit {
+        if g_signal_handler_is_connected(UnsafeMutableRawPointer(widget), notifyHandler) != 0 {
+            g_signal_handler_disconnect(UnsafeMutableRawPointer(widget), notifyHandler)
+        }
+        g_object_unref(UnsafeMutableRawPointer(widget))
+    }
 
     func message(_ message: UInt32, wParam: UInt, lParam: Int) -> Int {
         // Mac theme fonts (Menlo, Monaco…) are not on Linux: use the nearest the system has.

@@ -53,12 +53,15 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(p.tabs(for: "c").size, 8)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testEdgeColumnParsing() {
         XCTAssertEqual(PreferencesController.parseColumns("80 120  9999 x 0"), [80, 120])
     }
+#endif
 
     // MARK: Applying
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testNewDocumentsUseTheNewDocumentSettings() {
         Preferences.update {
             $0.newDocLineEnding = .crlf
@@ -71,6 +74,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(tab.language.name, "python")
         tab.detach()
     }
+#endif
 
     func testEditingAndMarginSettingsReachTheEditor() {
         Preferences.update {
@@ -187,13 +191,16 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(value, "0")
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testFontScalingCanBeTurnedOff() throws {
         let size = try XCTUnwrap(StyleTheme.default.global("Default Style")?.fontSize)
         XCTAssertEqual(editor().send(SCI_STYLEGETSIZE, Int(STYLE_DEFAULT)), Int((Double(size) * 4 / 3).rounded()))
         Preferences.update { $0.scaleWindowsFontSizes = false }
         XCTAssertEqual(editor().send(SCI_STYLEGETSIZE, Int(STYLE_DEFAULT)), size, "MAC-12: upstream sizes as they are")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testChangesApplyLiveToOpenTabs() {
         let window = MainWindowController()
         let tab = window.newTab()
@@ -202,6 +209,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(tab.editor.send(SCI_GETCARETSTYLE) & Int(CARETSTYLE_BLOCK), Int(CARETSTYLE_BLOCK))
         window.openTabs.forEach { $0.detach() }
     }
+#endif
 
     func testRecentFilesFollowTheLimit() {
         Preferences.update { $0.maxRecentFiles = 3 }
@@ -212,6 +220,7 @@ final class PreferencesTests: XCTestCase {
 
     // MARK: Searching
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testFindFieldFilling() {
         let v = makeEditor("hello world")
         v.send(SCI_GOTOPOS, 2)
@@ -229,7 +238,9 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(c.findField.stringValue, "")
         c.close()
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testReplaceCanStopAfterReplacing() {
         Preferences.update { $0.replaceStopsWithoutFindingNext = true }
         let v = makeEditor("cat cat")
@@ -242,7 +253,9 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(String(decoding: v.utf8Bytes(), as: UTF8.self), "dog cat")
         XCTAssertEqual(v.send(SCI_GETSELECTIONSTART), v.send(SCI_GETSELECTIONEND), "nothing else selected")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testNoConfirmationWhenTurnedOff() {
         Preferences.update { $0.confirmReplaceInAllOpened = false }
         let v = makeEditor("x")
@@ -256,7 +269,9 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(asked)
         XCTAssertEqual(String(decoding: v.utf8Bytes(), as: UTF8.self), "y")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testInSelectionThresholdZeroNeverTicks() {
         Preferences.update { $0.inSelectionThreshold = 0 }
         let v = makeEditor(String(repeating: "x ", count: 1000))
@@ -266,9 +281,11 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(c.options.inSelection)
         c.close()
     }
+#endif
 
     // MARK: Window
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheWindowSavesWhatTheControlsSay() {
         let c = PreferencesController()
         c.caretWidthPopup.selectItem(at: 5)
@@ -284,7 +301,9 @@ final class PreferencesTests: XCTestCase {
         XCTAssertTrue(c.edgeBackgroundBox.isEnabled, "background mode needs exactly one column")
         XCTAssertEqual(c.tabView.tabViewItems.map(\.label), ["Toolbar", "New Document", "Editing", "Margins", "Indentation", "Searching", "File Association", "Misc."])
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheIndentationPageEditsOneLanguage() throws {
         let c = PreferencesController()
         let index = try XCTUnwrap(c.indentLanguagePopup.itemTitles.firstIndex(of: "SQL"))
@@ -305,6 +324,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertNil(c.indentLanguage)
         XCTAssertTrue(c.useDefaultBox.isHidden)
     }
+#endif
 
     private func makeEditor(_ text: String) -> ScintillaView {
         let v = ScintillaView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))

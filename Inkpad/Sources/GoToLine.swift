@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's Go To dialog (GoToLineDlg, MAC-34): to a line (1-based) or to a byte offset
 /// (0-based), clamped by Scintilla, unfolding the target.
@@ -40,6 +44,7 @@ enum GoTo {
     }
 }
 
+#if canImport(AppKit)  // the dialog is the Mac's; Linux has its own (MAC-93)
 final class GoToLineController: NSWindowController, NSWindowDelegate {
     var editorProvider: () -> ScintillaView?
     /// Kept for the session, as upstream keeps its dialog's mode.
@@ -163,3 +168,4 @@ final class GoToLineController: NSWindowController, NSWindowDelegate {
         window?.setContentSize(content.fittingSize)
     }
 }
+#endif

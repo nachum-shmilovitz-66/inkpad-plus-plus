@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's Column Editor (MAC-41): insert a text, or a number sequence, in every line of a
 /// column selection (or every selection), or from the caret's line to the end at the caret's column.
@@ -185,6 +189,7 @@ enum ColumnEditor {
         """
 }
 
+#if canImport(AppKit)  // AppKit only; Linux has its own (MAC-95)
 /// The Column Editor dialog.
 final class ColumnEditorController: NSWindowController, NSTextFieldDelegate {
     var editorProvider: () -> ScintillaView?
@@ -371,3 +376,4 @@ final class ColumnEditorController: NSWindowController, NSTextFieldDelegate {
         window?.setContentSize(content.fittingSize)
     }
 }
+#endif

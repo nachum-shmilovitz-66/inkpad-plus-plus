@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 // Find in Files / Replace in Files (MAC-33), ported from upstream's getMatchedFileNames,
 // findInFilelist and replaceInFilelist: the filter syntax, the folder walk, and the per-file
@@ -49,8 +53,15 @@ struct FileFilter: Equatable {
     /// PathMatchSpec: `*` and `?`, case-insensitive; "*.*" matches names without a dot too.
     static func wildcard(_ pattern: String, matches name: String) -> Bool {
         if pattern == "*.*" || pattern == "*" { return true }
-        return fnmatch(pattern, name, FNM_CASEFOLD) == 0
+        return fnmatch(pattern, name, caseFold) == 0
     }
+
+    /// glibc declares FNM_CASEFOLD only under _GNU_SOURCE, which Swift does not set (MAC-93).
+    #if os(Linux)
+    private static let caseFold: Int32 = 1 << 4
+    #else
+    private static let caseFold = FNM_CASEFOLD
+    #endif
 }
 
 /// The folder walk: depth-first, entries in name order (Windows' directory order is effectively

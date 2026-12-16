@@ -74,10 +74,12 @@ final class StyleDocumentTests: XCTestCase {
         XCTAssertEqual(saved.lexerStyles["cpp"]?.count, before.lexerStyles["cpp"]?.count)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testHexIsUpstreamRRGGBB() {
         XCTAssertEqual(StyleDocument.hex(scintillaColour(fromHex: "FF8000")!), "FF8000")
         XCTAssertEqual(StyleConfiguratorController.bgr(StyleConfiguratorController.color(0x123456)), 0x123456)
     }
+#endif
 }
 
 final class GlobalOverrideTests: XCTestCase {
@@ -129,6 +131,7 @@ final class GlobalOverrideTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 final class StyleConfiguratorDialogTests: XCTestCase {
     private var root: URL!
     private var themes: ThemeManager!
@@ -232,3 +235,4 @@ final class StyleConfiguratorDialogTests: XCTestCase {
         XCTAssertEqual(LanguageCatalog.shared.language(for: URL(fileURLWithPath: "/x/a.sage")).name, "python")
     }
 }
+#endif

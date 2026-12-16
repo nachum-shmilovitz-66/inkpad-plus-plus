@@ -301,6 +301,7 @@ final class SearchEngineTests: XCTestCase {
     }
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 final class FindReplaceControllerTests: XCTestCase {
     private var defaults: UserDefaults!
     private let suite = "app.inkpad.Inkpad.tests.find"
@@ -454,3 +455,4 @@ final class FindReplaceControllerTests: XCTestCase {
         XCTAssertTrue(c.statusLabel.toolTip?.lowercased().contains("parenthes") == true, c.statusLabel.toolTip ?? "")
     }
 }
+#endif

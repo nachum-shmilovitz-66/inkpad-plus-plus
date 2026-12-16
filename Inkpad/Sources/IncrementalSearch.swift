@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// upstream's incremental search (FindIncrementDlg, MAC-34): literal text, Match case only,
 /// always wrapping. Typing re-searches from the current match; Enter / > go on, Shift-Enter / <
@@ -73,6 +77,7 @@ struct IncrementalSearch {
     }
 }
 
+#if canImport(AppKit)  // the bar is the Mac's; Linux has its own (MAC-93)
 /// The incremental search bar, docked at the bottom of the window above the status bar.
 final class IncrementalSearchBar: NSView, NSTextFieldDelegate {
     var editorProvider: () -> ScintillaView? = { nil }
@@ -251,3 +256,4 @@ final class IncrementalSearchBar: NSView, NSTextFieldDelegate {
         ])
     }
 }
+#endif

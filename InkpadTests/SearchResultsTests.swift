@@ -227,6 +227,7 @@ final class SearchResultsPanelTests: XCTestCase {
         XCTAssertEqual(panel.title, "Search results")
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testPurgeAndWrapSettingsPersist() {
         let defaults = isolatedDefaults("app.inkpad.Inkpad.tests.results5")
         let panel = SearchResultsPanel(defaults: defaults)
@@ -246,7 +247,9 @@ final class SearchResultsPanelTests: XCTestCase {
                                                        "Select all", "Clear all", "Open Selected Pathname(s)", "Word wrap long lines",
                                                        "Purge for every search"])
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testCopySelectedLinesUsesThePrivateClipboard() {
         let panel = SearchResultsPanel(defaults: isolatedDefaults("app.inkpad.Inkpad.tests.results6"))
         search(panel, "x", in: makeEditor("1 x\n2 x"))
@@ -256,8 +259,10 @@ final class SearchResultsPanelTests: XCTestCase {
         panel.copySelectedPathnames(nil)
         XCTAssertEqual(AppEnvironment.pasteboard.string(forType: .string), "/doc.txt")
     }
+#endif
 }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
 final class FindAllDialogTests: XCTestCase {
     func testFindAllInCurrentAndOpenedDocuments() {
         let a = makeEditor("red green red"), b = makeEditor("blue"), c = makeEditor("red")
@@ -297,8 +302,10 @@ final class FindAllDialogTests: XCTestCase {
         XCTAssertEqual(controller.status?.text, "Replace in Opened Files: 3 occurrences were replaced.")
     }
 }
+#endif
 
 final class SearchResultsWindowTests: XCTestCase {
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testOpeningAHitSelectsItInItsTab() {
         let window = MainWindowController()
         let first = window.newTab()
@@ -314,7 +321,9 @@ final class SearchResultsWindowTests: XCTestCase {
         XCTAssertEqual(window.searchDocuments.map(\.path), [first.displayName, second.displayName])
         window.openTabs.forEach { $0.detach() }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheResultsPanelShowsAndHides() {
         let window = MainWindowController()
         window.newTab()
@@ -327,4 +336,5 @@ final class SearchResultsWindowTests: XCTestCase {
         XCTAssertFalse(window.isSearchResultsVisible)
         window.openTabs.forEach { $0.detach() }
     }
+#endif
 }

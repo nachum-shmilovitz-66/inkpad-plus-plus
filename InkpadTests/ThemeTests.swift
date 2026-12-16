@@ -75,6 +75,7 @@ final class ThemeManagerTests: XCTestCase {
         XCTAssertEqual(names.first, ThemeManager.defaultName)
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testChangingTheThemeRepaintsOpenEditors() throws {
         let window = MainWindowController()
         let tab = window.newTab()
@@ -88,7 +89,9 @@ final class ThemeManagerTests: XCTestCase {
         XCTAssertEqual(tab.editor.send(SCI_STYLEGETBACK, Int(STYLE_DEFAULT)), defaultBack)
         window.openTabs.forEach { $0.detach() }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheThemeMenuTicksTheSelection() {
         ThemeManager.shared.select("Obsidian")
         let menu = NSMenu(title: "Theme")
@@ -97,4 +100,5 @@ final class ThemeManagerTests: XCTestCase {
         XCTAssertEqual(menu.items.first { $0.state == .on }?.title, "Obsidian")
         XCTAssertEqual(menu.items.last?.title, "Open Themes Folder…")
     }
+#endif
 }
