@@ -1,4 +1,6 @@
+#if canImport(AppKit)
 import AppKit
+#endif
 import XCTest
 @testable import Inkpad
 
@@ -25,8 +27,14 @@ final class FeedbackTests: XCTestCase {
     private func entries(_ zip: URL) throws -> [String] {
         let out = dir.appendingPathComponent("unzipped-\(UUID().uuidString)")
         let p = Process()
+        #if os(Linux)
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        p.arguments = ["-q", zip.path, "-d", out.path]
+        p.standardOutput = FileHandle.nullDevice
+        #else
         p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         p.arguments = ["-x", "-k", zip.path, out.path]
+        #endif
         try p.run()
         p.waitUntilExit()
         let e = FileManager.default.enumerator(at: out, includingPropertiesForKeys: [.isRegularFileKey])!
@@ -42,9 +50,13 @@ final class FeedbackTests: XCTestCase {
     func testSubjectAndInfoNameTheApplication() {
         XCTAssertEqual(Feedback.address, "shmilovitz.feedback@gmail.com")
         XCTAssertEqual(Feedback.appName, "Inkpad++")  // the name the service's APPS list holds
-        XCTAssertEqual(Feedback.subject(version: "1.1.9"), "Inkpad++ feedback (1.1.9, macOS)")
+        XCTAssertEqual(Feedback.subject(version: "1.1.9"), "Inkpad++ feedback (1.1.9, \(Feedback.platform))")
         let info = Feedback.info(version: "1.1.9", openTabs: 4, system: "Version 26.6")
+        #if os(Linux)
+        XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (Linux, GTK app)\nLinux Version 26.6 ("), info)
+        #else
         XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (macOS, Mac app)\nmacOS Version 26.6 ("), info)
+        #endif
         XCTAssertTrue(info.hasSuffix("Open tabs: 4"))
     }
 
@@ -126,7 +138,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(Set(request.keys), ["key", "app", "subject", "body", "zipName", "zipBase64"])
         XCTAssertEqual(request["key"], "shmilovitz-feedback-v1")
         XCTAssertEqual(request["app"], "Inkpad++")
-        XCTAssertEqual(request["subject"], "Inkpad++ feedback (1.1.9, macOS)")
+        XCTAssertEqual(request["subject"], "Inkpad++ feedback (1.1.9, \(Feedback.platform))")
         XCTAssertTrue(request["body"]!.hasPrefix("Hello\n\nAttached: \(zip.lastPathComponent)\n\n—\nApplication: Inkpad++ 1.1.9"))
         XCTAssertTrue(request["body"]!.hasSuffix("Open tabs: 2"))
         XCTAssertEqual(request["zipName"], zip.lastPathComponent)
@@ -146,7 +158,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(fallback.message, FeedbackText.sentByEmail(zip.lastPathComponent))
         XCTAssertEqual(revealed, [zip])
         let link = try XCTUnwrap(chrome.first).absoluteString
-        XCTAssertTrue(link.hasPrefix("https://mail.google.com/mail/?view=cm&fs=1&to=shmilovitz.feedback%40gmail.com&su=Inkpad%2B%2B%20feedback%20%281.1.9%2C%20macOS%29"), link)
+        XCTAssertTrue(link.hasPrefix("https://mail.google.com/mail/?view=cm&fs=1&to=shmilovitz.feedback%40gmail.com&su=Inkpad%2B%2B%20feedback%20%281.1.9%2C%20\(Feedback.platform)%29"), link)
         XCTAssertTrue(link.removingPercentEncoding!.contains("Hi"))
 
         // No service configured: straight to Gmail.
@@ -302,6 +314,7 @@ final class FeedbackTests: XCTestCase {
                        ["attachments/pasted-1.png", "attachments/settings.xml", "info.txt", "message.txt"])
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testPastedImagesButNotPastedText() throws {
         let board = NSPasteboard(name: NSPasteboard.Name("app.inkpad.Inkpad.tests.feedback-\(UUID().uuidString)"))
         defer { board.releaseGlobally() }
@@ -313,9 +326,11 @@ final class FeedbackTests: XCTestCase {
         board.setString("some text", forType: .string)
         XCTAssertNil(FeedbackWindowController.pastedImage(board))
     }
+#endif
 
     // MARK: - The sheet
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     /// A sender that records what it was given and answers `result`.
     private final class FakeSender {
         var requests: [FeedbackRequest] = []
@@ -343,6 +358,7 @@ final class FeedbackTests: XCTestCase {
             continuation = nil
         }
     }
+#endif
 
     private var sentOutcome: Feedback.Outcome { Feedback.Outcome(zip: URL(fileURLWithPath: "/tmp/f.zip"), message: FeedbackText.sentDirect, sentDirectly: true) }
 
@@ -351,6 +367,7 @@ final class FeedbackTests: XCTestCase {
         while !done() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     private func sendAndWait(_ sheet: FeedbackWindowController) {
         var finished = false
         sheet.onFinish = { _ in finished = true }
@@ -358,7 +375,9 @@ final class FeedbackTests: XCTestCase {
         spin(until: { finished })
         XCTAssertTrue(finished, "the send ended")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSendWaitsForAMessageAndHandsOverWhatWasChosen() throws {
         let fake = FakeSender(sentOutcome)
         let sheet = FeedbackWindowController(screenshot: Data([7]), sendsDirectly: true, sender: fake.send)
@@ -388,7 +407,9 @@ final class FeedbackTests: XCTestCase {
         sendAndWait(unticked)
         XCTAssertNil(fake.requests.last?.screenshot)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testCancelSendsNothing() {
         let fake = FakeSender(sentOutcome)
         let sheet = FeedbackWindowController(screenshot: nil, sendsDirectly: false, sender: fake.send)
@@ -400,6 +421,7 @@ final class FeedbackTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertTrue(fake.requests.isEmpty)
     }
+#endif
 
     /// MAC-88: the size in the upload line.
     func testSizeText() {
@@ -412,6 +434,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(Feedback.sizeText(bytes: 20 * 1024 * 1024 + 512 * 1024), "20.5 MB")
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     /// MAC-88: steps, seconds, the locked form, then a green "Sent" and the sheet closes by itself.
     func testSendingShowsItsStepsAndClosesWhenSent() throws {
         let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
@@ -478,7 +501,9 @@ final class FeedbackTests: XCTestCase {
         spin(until: { parent.attachedSheet == nil })
         XCTAssertNil(parent.attachedSheet)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     /// MAC-88: a send that falls back to Gmail (amber) or fails (red) unlocks the form with the text kept.
     func testAFailedSendShowsWhyAndUnlocksTheForm() {
         for (zip, colour) in [(URL(fileURLWithPath: "/tmp/f.zip") as URL?, NSColor.systemOrange), (nil, .systemRed)] {
@@ -502,6 +527,7 @@ final class FeedbackTests: XCTestCase {
             XCTAssertEqual(sheet.sendButton.title, "Send")
         }
     }
+#endif
 
     /// MAC-88: deliver reports both steps, with the real request size, and packs off the main thread.
     @MainActor func testDeliverReportsItsStepsAndPacksOffTheMainThread() async throws {
@@ -526,6 +552,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(record.steps, [.packing])
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testTheSheetOpensOnAWindowAndCloses() {
         let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
                               backing: .buffered, defer: false)
@@ -540,14 +567,18 @@ final class FeedbackTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertNil(parent.attachedSheet)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testHelpMenuHasSendFeedback() throws {
         let help = try XCTUnwrap(MainMenu.build().items.last?.submenu)
         XCTAssertEqual(help.title, "Help")
         let item = try XCTUnwrap(help.items.first { $0.title == "Send Feedback…" })
         XCTAssertEqual(item.action, #selector(AppDelegate.sendFeedback(_:)))
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     @MainActor func testDeliveringFromTheAppReportsTheOutcome() async throws {
         final class Record { var posted: Data?; var steps: [Feedback.Progress] = [] }
         let record = Record()
@@ -561,7 +592,9 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(fields["app"], "Inkpad++")
         if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     private static func redImage() -> NSImage {
         let image = NSImage(size: NSSize(width: 4, height: 4))
         image.lockFocus()
@@ -570,6 +603,7 @@ final class FeedbackTests: XCTestCase {
         image.unlockFocus()
         return image
     }
+#endif
 }
 
 /// Answers the feedback service's requests in tests; `answer` nil fails like a dropped connection.

@@ -229,7 +229,7 @@ in `scripts/deps/lexer-patches/`). Re-run the fuzzing before moving `scripts/dep
 ## Linux version (MAC-90, started 2026-12-15)
 
 The user's decisions: **Swift + GTK3**, called through C interop, with Scintilla's **GTK backend** + Lexilla
-(the same engine). Ships as **.deb + AppImage, x86_64 + arm64** (GitHub Actions, at L7). Milestones L1–L7
+(the same engine). Ships as **.deb + AppImage, x86_64 + arm64** (GitHub Actions, MAC-97). Milestones L1–L7
 mirror the Mac's 1–7. L1 (MAC-91): one window, open/save, lexer + theme, encodings, status bar. L2 (MAC-92):
 tabs (`Document` = one tab, like EditorTab; `MainWindow` keeps a shared `TabList` in step with a GtkNotebook),
 Ctrl+Tab / Ctrl+W, session restore (`SessionStore`, `-nosession`), File › Recent Files (`RecentFilesStore`),
@@ -260,6 +260,29 @@ tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --tes
   MSVC's implicit includes). `build-linux.sh` copies the upstream data next to the binary, where Bundle.main
   finds it. Look at the running app with Xvfb: `xvfb-run -a … inkpad file & sleep 5; import -window root shot.png`.
 - Every Linux change must keep the Mac build and its full test suite green.
+- L3–L5 (MAC-93…95): Search, Language, View, Settings, Edit and Macro menus are `MenuCommand`s named
+  "action#tag" with the Mac's selector names, so `ShortcutOverrides` and `macros.json` are the same files
+  on both platforms; `ShortcutKeys` converts between GDK keys and the stored Mac form (keyEquivalent +
+  NSEvent modifier bits; Command and Control read as Ctrl, Option as Alt). Linux keys are upstream's
+  Windows ones. Monitoring (tail -f) is a GLib timer; Read-Only Attribute is the file's write bits.
+  `WindowTitle` lives in TabList.swift so both platforms share it.
+- L6 (MAC-96): `Panels` (Function List, Document Map, Folder as Workspace) in GtkPaned docks;
+  `TreeList` wraps GtkTreeView. `WorkspaceNode` (FolderWorkspace.swift) and `ScrollSync`
+  (EditorPane.swift) are shared. Split view: `MainWindow.panes` (two `DocumentPane`s), `documents` is
+  the focused view's list, `allDocuments` every tab, `openDocuments` one per document (no clones). A
+  clone is `Document(cloneOf:)` on the same Scintilla document; the original owns saving and file
+  watching (`twin`, `isClone`, `adoptDocumentState`). `onSignal` connects swapped, so its user data is
+  first whatever the signal's arguments.
+- L7 (MAC-97): Help › Send Feedback… (`FeedbackDialog` over the shared Feedback; `ZipArchive` writes the
+  zip with GIO's zlib; zips in `~/.cache/Inkpad++/feedback`, 0700), Check for Updates… (`UpdateController`
+  over the shared Updater: shows the release and opens its page, never installs: Linux packages carry no
+  signature to check), About, Window menu. `AppVersion` reads `version.txt`, which build-linux.sh writes from
+  project.yml's MARKETING_VERSION. `AppLog` writes `~/.local/state/Inkpad++/logs`. Packaging:
+  `scripts/package-linux.sh` → `dist/inkpad_<v>_<arch>.deb` + `dist/Inkpad++-<v>-<arch>.AppImage` (release
+  build with the Swift runtime static, `dpkg-shlibdeps` for Depends, app id / icon `app.inkpad.Inkpad`,
+  `Linux/packaging/app.inkpad.Inkpad.desktop`). `.github/workflows/linux.yml` builds, tests and packages
+  x86_64 + arm64 and attaches the packages to a published release (the release made by github-release.sh).
+  Shared tests that need AppKit, ditto, pkgutil or CryptoKit are guarded; the rest run on Linux too.
 
 ## Environment
 
@@ -283,7 +306,9 @@ macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for th
   publish **`Inkpad++-<v>.pkg`** as GitHub release `v<version>` with
   `scripts/github-release.sh dist/Inkpad++-<v>.pkg <version>`, which writes the notes from the commits
   since the previous release and deletes every older release so only the newest one stays (MAC-68,
-  user's rule 2026-10-18; tags stay) → ask the user whether to install it.
+  user's rule 2026-10-18; tags stay) → the Linux workflow (MAC-97) then builds and attaches the four Linux
+  packages to that release by itself: check its run (`gh run list --workflow linux.yml`) and that the
+  release lists them → ask the user whether to install it.
 - **Installing** (when the user says yes): it needs their admin password / Touch ID, so open the `.pkg`
   in Installer (`open dist/Inkpad++-<v>.pkg`) for them to confirm — never try `sudo installer`. If
   Inkpad++ is running, **ask the user whether to close it** first (it may hold unsaved work); the

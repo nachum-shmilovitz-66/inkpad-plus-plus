@@ -1,0 +1,1 @@
+../../../../Inkpad/Sources/AppLog.swift

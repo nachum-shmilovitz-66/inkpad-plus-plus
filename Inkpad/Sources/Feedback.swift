@@ -1,4 +1,6 @@
+#if canImport(AppKit)
 import AppKit
+#endif
 import Foundation
 
 /// Send Feedback (MAC-84), as RDPilot does it: the user's message, the app and system info, the
@@ -17,7 +19,13 @@ enum Feedback {
     /// Gmail's new-message link keeps the message short; the whole message is in the zip.
     static let maxBodyInLink = 1500
 
-    static func subject(version: String) -> String { "\(appName) feedback (\(version), macOS)" }
+    #if os(Linux)
+    static let platform = "Linux"
+    #else
+    static let platform = "macOS"
+    #endif
+
+    static func subject(version: String) -> String { "\(appName) feedback (\(version), \(platform))" }
 
     /// The app and system, plus one line of app state; never a file name or other personal data.
     static func info(version: String, openTabs: Int,
@@ -26,7 +34,12 @@ enum Feedback {
         #if arch(arm64)
         arch = "arm64"
         #endif
-        return ["Application: \(appName) \(version) (macOS, Mac app)", "macOS \(system) (\(arch))", "Open tabs: \(openTabs)"]
+        #if os(Linux)
+        let kind = "Linux, GTK app"
+        #else
+        let kind = "macOS, Mac app"
+        #endif
+        return ["Application: \(appName) \(version) (\(kind))", "\(platform) \(system) (\(arch))", "Open tabs: \(openTabs)"]
             .joined(separator: "\n")
     }
 
@@ -51,7 +64,7 @@ enum Feedback {
     static func writeZip(folder: URL, now: Date, message: String, info: String, logDirectory: URL?, screenshot: Data?,
                          attachments: [FeedbackAttachment] = []) throws -> URL {
         let fm = FileManager.default
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd-HHmmss"
@@ -63,7 +76,8 @@ enum Feedback {
             n += 1
         }
         let stage = fm.temporaryDirectory.appendingPathComponent("inkpad-feedback-\(UUID().uuidString)")
-        try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+        // Private to the user: on Linux the temporary folder is shared by every account.
+        try fm.createDirectory(at: stage, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: stage) }
         try Data(message.utf8).write(to: stage.appendingPathComponent("message.txt"))
         try Data(info.utf8).write(to: stage.appendingPathComponent("info.txt"))
@@ -86,12 +100,17 @@ enum Feedback {
                 try a.data.write(to: dest.appendingPathComponent(name))
             }
         }
+        #if os(Linux)
+        // No ditto on Linux, and zip(1) is not always installed: Inkpad writes the archive itself.
+        try ZipArchive.write(folder: stage, to: zip)
+        #else
         let ditto = Process()
         ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         ditto.arguments = ["-c", "-k", "--norsrc", stage.path, zip.path]
         try ditto.run()
         ditto.waitUntilExit()
         guard ditto.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+        #endif
         return zip
     }
 
@@ -167,6 +186,7 @@ enum Feedback {
         return Outcome(zip: zip, message: FeedbackText.sentByEmail(zip.lastPathComponent), sentDirectly: false)
     }
 
+    #if canImport(AppKit)
     /// Chrome when it's installed, else the default browser; Finder for the zip.
     static let systemOpener = Opener(
         openInChrome: { url in
@@ -179,9 +199,20 @@ enum Feedback {
             }
         },
         reveal: { zip in DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([zip]) } })
+    #endif
 
-    /// Where the zips are written.
-    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("\(appName) Feedback") }
+    /// Where the zips are written: the Mac's per-user temporary folder; on Linux, where /tmp is
+    /// shared, $XDG_CACHE_HOME/Inkpad++/feedback (MAC-97).
+    static var folder: URL {
+        #if os(Linux)
+        let env = ProcessInfo.processInfo.environment
+        let cache = env["XDG_CACHE_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache")
+        return cache.appendingPathComponent(appName).appendingPathComponent("feedback")
+        #else
+        return FileManager.default.temporaryDirectory.appendingPathComponent("\(appName) Feedback")
+        #endif
+    }
 }
 
 /// The user's shared feedback service: a Google Apps Script web app owned by the feedback account
@@ -204,8 +235,16 @@ enum FeedbackService {
     /// The service's answer: { "ok": true, … } when it sent the email; anything else is a failure.
     static func isSent(_ answer: Data) -> Bool {
         guard let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
-              let ok = object["ok"] as? NSNumber, CFGetTypeID(ok) == CFBooleanGetTypeID() else { return false }
-        return ok.boolValue
+              let ok = object["ok"] else { return false }
+        #if canImport(Darwin)
+        guard let number = ok as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
+        #else
+        // swift-corelibs-foundation keeps JSON true and false as NSNumber(value: Bool), whose type
+        // code is "c"; a JSON number such as 1 is "q" or "d" and is no answer.
+        guard let number = ok as? NSNumber else { return false }
+        return String(cString: number.objCType) == "c" && number.boolValue
+        #endif
     }
 
     /// Posts a request; true when the service says it sent the email. Google answers with a

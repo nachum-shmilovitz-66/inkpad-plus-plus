@@ -143,9 +143,11 @@ final class LanguageCatalogTests: XCTestCase {
     /// Runs against upstream's own langs.model.xml when vendor/ is present (it is gitignored,
     /// so a fresh clone skips this).
     func testRealLangsModelXML() throws {
-        let repoRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
+        // Upwards from this file: the Linux suite compiles it through a symlink one folder deeper.
+        var repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        while repoRoot.path != "/" && !FileManager.default.fileExists(atPath: repoRoot.appendingPathComponent("vendor").path) {
+            repoRoot.deleteLastPathComponent()
+        }
         let url = repoRoot.appendingPathComponent(
             "vendor/upstream/PowerEditor/src/langs.model.xml")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: url.path),

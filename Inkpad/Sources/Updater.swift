@@ -1,4 +1,6 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import Foundation
 
 /// MAC-75: Check for Updates. The newest GitHub release of the public repository is compared with
@@ -290,10 +292,12 @@ enum PackageVerifier {
         }
     }
 
+    #if canImport(CryptoKit)  // macOS: the .pkg is checked and installed; Linux only notifies (MAC-97)
     static func sha256Hex(of url: URL) throws -> String {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
+    #endif
 }
 
 // MARK: - Injected services
@@ -415,6 +419,7 @@ final class Updater {
         return try UpdateEvaluator.evaluate(release, currentVersion: currentVersion, skippedVersion: skippedVersion)
     }
 
+    #if canImport(CryptoKit)  // macOS: the .pkg is checked and installed; Linux only notifies (MAC-97)
     /// Downloads the update's installer into a new private folder and verifies it; returns the
     /// package only when every check passed (the folder is removed otherwise).
     func downloadAndVerify(_ update: AvailableUpdate) async throws -> URL {
@@ -434,7 +439,9 @@ final class Updater {
             throw error
         }
     }
+    #endif
 
+    #if canImport(CryptoKit)  // macOS: the .pkg is checked and installed; Linux only notifies (MAC-97)
     func verify(_ package: URL, asset: GitHubRelease.Asset, version: String, workFolder: URL) throws {
         let size = (try? FileManager.default.attributesOfItem(atPath: package.path)[.size] as? Int) ?? -1
         guard size == asset.size else { throw UpdateError.sizeMismatch(expected: asset.size, actual: size) }
@@ -453,6 +460,7 @@ final class Updater {
         try PackageVerifier.checkDistribution(distribution, version: version)
         try? FileManager.default.removeItem(at: extracted)
     }
+    #endif
 
     func makePrivateFolder() throws -> URL {
         let folder = temporaryDirectory.appendingPathComponent(Self.downloadFolderPrefix + UUID().uuidString, isDirectory: true)

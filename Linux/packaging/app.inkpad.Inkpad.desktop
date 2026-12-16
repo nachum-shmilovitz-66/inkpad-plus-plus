@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Inkpad++
+GenericName=Text Editor
+Comment=Edit text and source code
+Exec=inkpad %F
+Icon=app.inkpad.Inkpad
+Terminal=false
+Categories=Utility;TextEditor;Development;
+Keywords=text;editor;code;source;notepad;
+MimeType=text/plain;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-java;text/x-python;text/x-script.python;text/x-shellscript;application/x-shellscript;text/x-makefile;text/x-cmake;text/markdown;text/x-markdown;text/html;text/css;text/xml;application/xml;application/json;application/javascript;text/javascript;text/x-sql;text/x-php;application/x-php;text/x-ruby;text/x-perl;text/x-lua;text/x-go;text/rust;text/x-csharp;text/x-pascal;text/x-tex;text/x-log;text/csv;text/x-yaml;application/x-yaml;text/x-ini;text/x-diff;text/x-patch;
+StartupWMClass=inkpad
+StartupNotify=true

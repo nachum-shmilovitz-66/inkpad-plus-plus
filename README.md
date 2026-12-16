@@ -114,12 +114,26 @@ See `CLAUDE.md` for the roadmap and known gaps.
   While it sends, the sheet shows each step (packing, then uploading with the size) and the seconds so far.
 - Security review (MAC-25, 2026-10-14): `docs/security/2026-10-14-MAC-25-security-review.md`.
 
+### Linux
+Inkpad++ also runs on Linux (MAC-90): the same editor in GTK 3, with the same Scintilla engine and
+the Mac app's own logic, so its settings, sessions, macros and shortcut files are the same formats.
+It has the Mac version's features: tabs and sessions, Find / Replace / Find in Files / Mark,
+the Language menu, themes and the Style Configurator, Preferences, the edit commands, the Column
+Editor, macros and the Shortcut Mapper, Function List, Document Map, Folder as Workspace, the split
+view, Send Feedback and Check for Updates. Keys follow upstream's Windows ones (Ctrl, F3, …).
+
+Each release carries `inkpad_<version>_amd64.deb` / `_arm64.deb` (Debian, Ubuntu 24.04 and later)
+and `Inkpad++-<version>-x86_64.AppImage` / `-aarch64.AppImage` (any distribution with GTK 3):
+
+```bash
+sudo apt install ./inkpad_<version>_amd64.deb
+chmod +x Inkpad++-<version>-x86_64.AppImage && ./Inkpad++-<version>-x86_64.AppImage
+```
+
+Settings live in `~/.config/Inkpad++`, logs in `~/.local/state/Inkpad++/logs`. Check for Updates
+shows a new version and opens its release page; it does not install packages itself.
+
 ### Coming next
-- **Linux version** (MAC-90), in progress: Swift + GTK3 with the same Scintilla engine, shipped as
-  .deb and AppImage for x86_64 and arm64. The first milestone (one window: open and save, language
-  by extension, themes, encoding detection, status bar) and the second (tabs, session restore,
-  recent files, encoding and line-ending conversion from the status bar, reloading files changed
-  by other programs) build and run; search, menus, panels and packaging follow.
 - Notarization of the installer (MAC-54).
 - Toolbar buttons still to come with their commands: Save All, Close All, Print, Show Indent Guide,
   Document List.
@@ -149,7 +163,7 @@ Developer ID Application certificate and the package with a Developer ID Install
 those are in the keychain (override with `SIGN_IDENTITY` / `PKG_SIGN_IDENTITY`, or `-` for ad-hoc
 and unsigned); set `NOTARY_PROFILE` to notarize.
 
-## Build (Linux, in progress)
+## Build (Linux)
 
 The Linux app lives in `Linux/` (a Swift package). It compiles the Mac app's platform-neutral
 sources unchanged, through symbolic links in `Linux/Sources/Inkpad/Shared`. It builds on Linux
@@ -162,7 +176,10 @@ docker run --rm -v "$PWD":/src inkpad-linux scripts/build-linux.sh debug --test
 ```
 
 The binary and the data files next to it are in
-`build/linux-swift/<arch>/out/Products/Debug-linux-<arch>/`.
+`build/linux-swift/<arch>/out/Products/Debug-linux-<arch>/`. `scripts/package-linux.sh` builds a
+tested release and packages it into `dist/` (the AppImage needs `appimagetool`; `--no-appimage`
+skips it). `.github/workflows/linux.yml` does both architectures on GitHub and attaches the
+packages to a published release.
 
 ## License
 

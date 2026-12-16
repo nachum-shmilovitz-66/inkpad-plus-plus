@@ -1,0 +1,1 @@
+../../../InkpadTests/AppLogTests.swift

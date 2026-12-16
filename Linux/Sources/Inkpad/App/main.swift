@@ -1,7 +1,13 @@
-// Inkpad++ for Linux (MAC-90): `inkpad [-nosession] [file …]`.
+// Inkpad++ for Linux (MAC-90): `inkpad [-nosession] [--version] [file …]`.
+if CommandLine.arguments.contains("--version") {
+    print("\(AppName.display) \(AppVersion.current)")
+    exit(0)
+}
 setlocale(LC_ALL, "")
+g_set_prgname(LinuxIdentity.programName)
 gtk_init(nil, nil)
 g_set_application_name(AppName.display)
+gtk_window_set_default_icon_name(LinuxIdentity.iconName)
 
 let mainWindow = MainWindow()
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -13,4 +19,6 @@ if files.isEmpty, !arguments.contains("-nosession"), let state = SessionStore.lo
     mainWindow.restore(state)
 }
 if mainWindow.allDocuments.isEmpty { mainWindow.newDocument() }
+AppLog.write("Started: " + Feedback.info(version: AppVersion.current, openTabs: mainWindow.openDocuments.count))
+mainWindow.updates.startAutomaticChecks()
 gtk_main()

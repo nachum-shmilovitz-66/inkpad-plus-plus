@@ -448,7 +448,7 @@ final class WorkspaceView {
     var onFindInFiles: ((URL) -> Void)?
     var currentFile: () -> URL? = { nil }
     /// Runs a program (xdg-open, a terminal); tests replace it.
-    var launch: (_ program: String, _ arguments: [String], _ directory: URL?) -> Bool = WorkspaceView.run
+    var launch: (_ program: String, _ arguments: [String], _ directory: URL?) -> Bool = { Launcher.run($0, $1, directory: $2) }
 
     init(defaults: UserDefaults = AppEnvironment.defaults) {
         self.defaults = defaults
@@ -624,22 +624,5 @@ final class WorkspaceView {
         }
         gtk_widget_show_all(menu)
         gtk_menu_popup_at_pointer(gcast(raw(menu)), nil)
-    }
-
-    /// Starts `program` (found on PATH) with fixed arguments, no shell; false when it is not there.
-    static func run(_ program: String, _ arguments: [String], _ directory: URL?) -> Bool {
-        let paths = (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin").split(separator: ":")
-        guard let executable = program.hasPrefix("/") ? program
-                : paths.map({ "\($0)/\(program)" }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return false }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        if let directory { process.currentDirectoryURL = directory }
-        do {
-            try process.run()
-            return true
-        } catch {
-            return false
-        }
     }
 }

@@ -1,4 +1,6 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import XCTest
 @testable import Inkpad
 
@@ -379,11 +381,13 @@ final class UpdaterTests: XCTestCase {
         }
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSHA256KnownAnswer() throws {
         let url = temp.appendingPathComponent("hello")
         try Data("hello".utf8).write(to: url)
         XCTAssertEqual(try PackageVerifier.sha256Hex(of: url), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
     }
+#endif
 
     // MARK: - Distribution check
 
@@ -453,6 +457,7 @@ final class UpdaterTests: XCTestCase {
         do { _ = try await updater.check(); XCTFail() } catch { XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet) }
     }
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testDownloadsAndVerifiesIntoAPrivateFolder() async throws {
         let network = StubNetwork()
         let runner = StubRunner()
@@ -470,7 +475,9 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Inkpad++-1.2.0.pkg"], "extracted files are removed")
         XCTAssertEqual(network.requested.last, update().asset?.browserDownloadURL)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     private func assertRefused(_ network: StubNetwork, runner: StubRunner = StubRunner(), _ update: AvailableUpdate,
                                file: StaticString = #filePath, line: UInt = #line, _ check: (UpdateError) -> Bool) async {
         do {
@@ -483,34 +490,46 @@ final class UpdaterTests: XCTestCase {
         let left = (try? FileManager.default.contentsOfDirectory(atPath: temp.path)) ?? []
         XCTAssertEqual(left, [], file: file, line: line)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRefusesAWrongSize() async {
         await assertRefused(StubNetwork(), update(size: 6)) { if case .sizeMismatch(6, 5) = $0 { true } else { false } }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRefusesAWrongDigest() async {
         await assertRefused(StubNetwork(), update(digest: "sha256:" + String(repeating: "0", count: 64))) { $0 == .digestMismatch }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRefusesAnUntrustedSignature() async {
         let runner = StubRunner()
         runner.signature = (0, Self.trustedSignature.replacingOccurrences(of: "96Y4LX7FVB", with: "ABCDE12345"))
         await assertRefused(StubNetwork(), runner: runner, update()) { if case .untrustedSignature = $0 { true } else { false } }
         XCTAssertEqual(runner.calls.count, 1, "contents are never read from an untrusted package")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRefusesAPackageForAnotherVersion() async {
         let runner = StubRunner()
         runner.distribution = Self.distribution(version: "1.1.9")
         await assertRefused(StubNetwork(), runner: runner, update()) { if case .packageMismatch = $0 { true } else { false } }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testRefusesUnreadableContents() async {
         let runner = StubRunner()
         runner.distribution = nil
         await assertRefused(StubNetwork(), runner: runner, update()) { if case .packageMismatch = $0 { true } else { false } }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testDownloadFailures() async {
         let failing = StubNetwork()
         failing.downloadStatus = 404
@@ -520,7 +539,9 @@ final class UpdaterTests: XCTestCase {
         await assertRefused(offline, update()) { if case .download = $0 { true } else { false } }
         await assertRefused(StubNetwork(), update(asset: .some(nil))) { $0 == .noInstaller }
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testCleansUpOnlyOldDownloadFolders() throws {
         let updater = updater(StubNetwork())
         let old = try updater.makePrivateFolder()
@@ -534,16 +555,20 @@ final class UpdaterTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: unrelated.path))
     }
+#endif
 
     // MARK: - Menu and Settings
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testAppMenuHasCheckForUpdates() {
         let appMenu = NSApp.mainMenu?.items.first?.submenu
         let item = appMenu?.items.first { $0.action == #selector(AppDelegate.checkForUpdates(_:)) }
         XCTAssertEqual(item?.title, "Check for Updates…")
         XCTAssertEqual(appMenu?.index(of: item!), 1, "right under About")
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testSettingsCheckboxEditsThePreference() {
         let saved = Preferences.current
         defer { Preferences.update { $0 = saved } }
@@ -557,11 +582,14 @@ final class UpdaterTests: XCTestCase {
         controller.controlChanged(controller.autoUpdateBox)
         XCTAssertTrue(Preferences.current.checkForUpdatesAutomatically)
     }
+#endif
 
+#if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
     func testNotesViewShowsTheNotes() {
         let view = UpdateController.notesView("- MAC-75") as? NSScrollView
         XCTAssertEqual((view?.documentView as? NSTextView)?.string, "- MAC-75")
         XCTAssertEqual((view?.documentView as? NSTextView)?.isEditable, false)
         XCTAssertEqual(((UpdateController.notesView("") as? NSScrollView)?.documentView as? NSTextView)?.string, "No release notes.")
     }
+#endif
 }

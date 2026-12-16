@@ -39,6 +39,14 @@ final class MainWindow {
     lazy var preferencesWindow = PreferencesWindow(parent: window)
     lazy var styleConfigurator = StyleConfiguratorWindow(parent: window)
     let panels = Panels()
+    var windowMenu: Widget?
+    lazy var feedbackDialog: FeedbackDialog = {
+        let dialog = FeedbackDialog(parent: window)
+        dialog.screenshot = { [unowned self] in self.screenshot() }
+        dialog.openTabs = { [unowned self] in self.openDocuments.count }
+        return dialog
+    }()
+    lazy var updates = UpdateController(main: self)
     lazy var columnEditor = ColumnEditorDialog(parent: window) { [weak self] in self?.activeDocument?.view }
     lazy var shortcutMapper = ShortcutMapperWindow(main: self)
     var beginSelectPosition: Int?

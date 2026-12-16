@@ -14,6 +14,13 @@ final class AppLog {
 
     static var defaultDirectory: URL {
         if AppEnvironment.isRunningTests { return AppEnvironment.supportDirectory.appendingPathComponent("Logs") }
+        #if os(Linux)
+        // $XDG_STATE_HOME/Inkpad++/logs, normally ~/.local/state/Inkpad++/logs (MAC-97).
+        let env = ProcessInfo.processInfo.environment
+        let state = env["XDG_STATE_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state")
+        return state.appendingPathComponent(AppName.fallback).appendingPathComponent("logs")
+        #endif
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library")
         return library.appendingPathComponent("Logs").appendingPathComponent(AppName.fallback)

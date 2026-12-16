@@ -17,6 +17,8 @@ SCRATCH=$ROOT/build/linux-swift/$ARCH
 
 FLAGS=(-c "$CONFIG" --package-path "$ROOT/Linux" --scratch-path "$SCRATCH"
   -Xcc -I"$DEPS/include" -Xcc -DGTK -Xlinker -L"$DEPS" -Xlinker "$DEPS/BoostRegexLocale.o")
+# A release build carries the Swift runtime inside (MAC-97): the packages need no Swift installed.
+[[ $CONFIG == release ]] && FLAGS+=(--static-swift-stdlib)
 
 if [[ ${2:-} == --test ]]; then
   # The tests run headless: GTK is never initialised by the logic they cover.
@@ -35,6 +37,8 @@ cp "$NPP/src/langs.model.xml" "$NPP/src/stylers.model.xml" "$DEST/"
 cp "$NPP"/installer/themes/*.xml "$DEST/themes/"
 cp "$ROOT"/Themes/*.xml "$DEST/themes/"
 rm -rf "$DEST/functionList"; cp -R "$NPP/installer/functionList" "$DEST/functionList"
+# The version, as the Mac build has it (project.yml's MARKETING_VERSION), read by AppVersion.
+sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\}.*/\1/p' "$ROOT/project.yml" | head -1 > "$BIN/version.txt"
 
 if [[ ${2:-} == --test ]]; then
   # The window tests (MAC-92) need an X display: without one, run them on a virtual one.
