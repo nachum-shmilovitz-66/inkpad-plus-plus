@@ -16,6 +16,9 @@ extension EditorViewController {
         c.register("newDocument:", "New", category: "File", key: "n") { [weak self] in self?.newDocumentCommand() }
         c.register("openDocument:", "Open…", category: "File", key: "o") { [weak self] in self?.showOpenPicker() }
         c.register("openFolderAsWorkspace:", "Open Folder as Workspace…", category: "File") { [weak self] in self?.showWorkspaceFolderPicker() }
+        // Help (MAC-106)
+        c.register("sendFeedback:", FeedbackText.menu, category: "Help") { [weak self] in self?.showFeedback() }
+        c.register("orderFrontStandardAboutPanel:", "About \(AppName.display)", category: "Help") { [weak self] in self?.showAbout() }
         c.register("saveDocument:", "Save", category: "File", key: "s") { [weak self] in self?.save() }
         c.register("saveDocumentAs:", "Save As…", category: "File", key: "s", [.command, .shift]) { [weak self] in self?.showSaveAsPicker() }
         c.register("saveAllDocuments:", "Save All", category: "File", key: "s", [.command, .alternate]) { [weak self] in self?.saveAll() }

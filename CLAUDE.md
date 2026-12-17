@@ -359,6 +359,14 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   Workspace (`WorkspaceModel`: roots bookmarked and security-scoped, key "WorkspaceFolders"). Regular width: workspace
   docks left, map and function list right; compact: workspace and function list dock under the editor, the map is a
   72-pt column on the right.
+- I7 (MAC-106): Help › Send Feedback… and About (`HelpViews.swift`: `FeedbackModel` over the shared `Feedback.deliver`;
+  when the service fails, Gmail opens and the share sheet offers the zip). iPad menu bar: `MenuBar.build` (AppDelegate's
+  `buildMenu`) puts the ⋯ menu's builders into File, Edit, View and Help and adds Search, Encoding, Language, Settings
+  and Macro; items are built when a menu opens, and keys stay the editor's `keyCommands` (no second set in the bar).
+  Icon: `swift scripts/make-icon.swift --ios` writes the opaque full-bleed 1024 px icon (the App Store refuses alpha).
+  TestFlight: `scripts/release-ios.sh` (tests, device deps, archive, export with `iOS/Release/ExportOptions.plist`,
+  `altool` upload with the App Store Connect API key, wait for processing); `iOS/Release/asc.py` checks or sets up the
+  bundle id and the "Inkpad++ App Store" profile. The App Store Connect app record is made by hand (the API cannot).
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

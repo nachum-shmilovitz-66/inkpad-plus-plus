@@ -3,7 +3,11 @@
 // upstream's default-theme colours on a slate tile, with a "++" badge.
 //
 // Usage: swift scripts/make-icon.swift            (writes Inkpad/Resources/Assets.xcassets/AppIcon.appiconset)
+//        swift scripts/make-icon.swift --ios       (writes iOS/Resources/…/AppIcon.appiconset/icon-1024.png)
 //        swift scripts/make-icon.swift <out.png>   (writes only a 1024 px preview)
+//
+// The iOS icon (MAC-106) is the same design full bleed: the tile fills the square, opaque and
+// without its shadow, since iOS draws the rounded corners itself and refuses transparent icons.
 import AppKit
 
 // MARK: - Drawing (in a 1024 × 1024 design space, origin bottom-left)
@@ -27,10 +31,25 @@ func fillGradient(_ ctx: CGContext, _ path: CGPath, _ top: CGColor, _ bottom: CG
 }
 
 /// `small` drops detail for 16/32 px so the shapes stay legible.
-func drawIcon(_ ctx: CGContext, small: Bool) {
+func drawIcon(_ ctx: CGContext, small: Bool, fullBleed: Bool = false) {
     // Tile: Apple's macOS icon grid — 824 pt body centred in 1024, with a soft drop shadow.
     let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
     let tilePath = roundedRect(tile, 185)
+    if fullBleed {
+        // iOS: the tile's gradient edge to edge, the page and badge a little larger than on the
+        // Mac but clear of the corners iOS rounds off.
+        let square = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+        fillGradient(ctx, CGPath(rect: square, transform: nil), rgb(0x3A4560), rgb(0x161B27), square)
+        ctx.translateBy(x: 512, y: 512)
+        ctx.scaleBy(x: 1.06, y: 1.06)
+        ctx.translateBy(x: -512, y: -512)
+    } else {
+        drawTile(ctx, tile, tilePath)
+    }
+    drawPage(ctx, small: small)
+}
+
+func drawTile(_ ctx: CGContext, _ tile: CGRect, _ tilePath: CGPath) {
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: rgb(0x000000, 0.35))
     ctx.addPath(tilePath)
@@ -38,7 +57,9 @@ func drawIcon(_ ctx: CGContext, small: Bool) {
     ctx.fillPath()
     ctx.restoreGState()
     fillGradient(ctx, tilePath, rgb(0x3A4560), rgb(0x161B27), tile)
+}
 
+func drawPage(_ ctx: CGContext, small: Bool) {
     // Page, tilted slightly, with a shadow.
     ctx.saveGState()
     ctx.translateBy(x: 512, y: 520)
@@ -128,15 +149,15 @@ func drawIcon(_ ctx: CGContext, small: Bool) {
     }
 }
 
-func renderPNG(pixels: Int) -> Data {
+func renderPNG(pixels: Int, fullBleed: Bool = false) -> Data {
     let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        bitmapInfo: (fullBleed ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast).rawValue)!
     ctx.interpolationQuality = .high
     ctx.setShouldAntialias(true)
     let scale = CGFloat(pixels) / 1024
     ctx.scaleBy(x: scale, y: scale)
-    drawIcon(ctx, small: pixels <= 32)
+    drawIcon(ctx, small: pixels <= 32, fullBleed: fullBleed)
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
     return rep.representation(using: .png, properties: [:])!
 }
@@ -144,12 +165,18 @@ func renderPNG(pixels: Int) -> Data {
 // MARK: - Output
 
 let args = CommandLine.arguments
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+if args.count > 1 && args[1] == "--ios" {
+    let out = root.appendingPathComponent("iOS/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png")
+    try! renderPNG(pixels: 1024, fullBleed: true).write(to: out)
+    print("wrote \(out.path)")
+    exit(0)
+}
 if args.count > 1 {
     try! renderPNG(pixels: 1024).write(to: URL(fileURLWithPath: args[1]))
     exit(0)
 }
 
-let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 let set = root.appendingPathComponent("Inkpad/Resources/Assets.xcassets/AppIcon.appiconset")
 try! FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
 

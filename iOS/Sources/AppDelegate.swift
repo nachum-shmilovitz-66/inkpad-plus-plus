@@ -8,6 +8,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    /// The iPad menu bar (and the keyboard-shortcut list on iPhone): see MenuBar.
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        MenuBar.build(builder) { SceneDelegate.editor }
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         UISceneConfiguration(name: "Default", sessionRole: connectingSceneSession.role)
@@ -18,11 +24,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var editor: EditorViewController?
+    /// The window's editor, for the menu bar.
+    static weak var editor: EditorViewController?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let editor = EditorViewController(sessionURL: AppEnvironment.isRunningTests ? nil : SessionStore.defaultURL)
         self.editor = editor
+        Self.editor = editor
+        UIMenuSystem.main.setNeedsRebuild()
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UINavigationController(rootViewController: editor)
         window.makeKeyAndVisible()

@@ -454,7 +454,8 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
                                        $0.makeLineEndingMenu(), $0.makeReadOnlyAction()] } ?? [])
             },
             UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self.map { [$0.makeEditMenu(), $0.makeViewMenu(), $0.makeMacroMenu(), $0.makeSettingsMenu()] } ?? [])
+                completion(self.map { [$0.makeEditMenu(), $0.makeViewMenu(), $0.makeMacroMenu(), $0.makeSettingsMenu(),
+                                       $0.makeHelpMenu()] } ?? [])
             },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Close", image: UIImage(systemName: "xmark")) { [weak self] _ in
@@ -584,7 +585,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         })
     }
 
-    private func makeReadOnlyAction() -> UIAction {
+    func makeReadOnlyAction() -> UIAction {
         UIAction(title: "Read-Only", image: UIImage(systemName: "lock"), state: document.isReadOnlyByUser ? .on : .off) { [weak self] _ in
             guard let self else { return }
             self.document.isReadOnlyByUser.toggle()
@@ -592,7 +593,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         }
     }
 
-    private func share() {
+    func share() {
         do {
             let url = try document.exportCopy()
             let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
