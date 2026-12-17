@@ -15,6 +15,7 @@ extension EditorViewController {
         // File
         c.register("newDocument:", "New", category: "File", key: "n") { [weak self] in self?.newDocumentCommand() }
         c.register("openDocument:", "Open…", category: "File", key: "o") { [weak self] in self?.showOpenPicker() }
+        c.register("openFolderAsWorkspace:", "Open Folder as Workspace…", category: "File") { [weak self] in self?.showWorkspaceFolderPicker() }
         c.register("saveDocument:", "Save", category: "File", key: "s") { [weak self] in self?.save() }
         c.register("saveDocumentAs:", "Save As…", category: "File", key: "s", [.command, .shift]) { [weak self] in self?.showSaveAsPicker() }
         c.register("saveAllDocuments:", "Save All", category: "File", key: "s", [.command, .alternate]) { [weak self] in self?.saveAll() }
@@ -192,6 +193,18 @@ extension EditorViewController {
         c.register("zoomInText:", tag: 1, "Zoom In (=)", category: view, key: "=") { [weak self] in self?.zoomInCommand() }
         c.register("zoomOutText:", "Zoom Out", category: view, key: "-") { [weak self] in self?.zoomOutCommand() }
         c.register("restoreTextZoom:", "Restore Default Zoom", category: view, key: "0") { [weak self] in self?.restoreZoomCommand() }
+        c.register("toggleWorkspace:", "Folder as Workspace", category: view) { [weak self] in self?.panels.toggle(.workspace) }
+        c.register("toggleDocumentMap:", "Document Map", category: view) { [weak self] in self?.panels.toggle(.documentMap) }
+        c.register("toggleFunctionList:", "Function List", category: view) { [weak self] in self?.panels.toggle(.functionList) }
+        c.register("moveToOtherView:", "Move to Other View", category: view) { [weak self] in self?.moveToOtherView() }
+        c.register("cloneToOtherView:", "Clone to Other View", category: view) { [weak self] in self?.cloneToOtherView() }
+        c.register("switchToOtherView:", "Switch to Other View", category: view) { [weak self] in self?.switchToOtherView() }
+        c.register("toggleSyncVerticalScrolling:", "Synchronize Vertical Scrolling", category: view) { [weak self] in
+            self?.toggleSyncVerticalScrolling()
+        }
+        c.register("toggleSyncHorizontalScrolling:", "Synchronize Horizontal Scrolling", category: view) { [weak self] in
+            self?.toggleSyncHorizontalScrolling()
+        }
 
         // Macro
         let macro = "Macro"

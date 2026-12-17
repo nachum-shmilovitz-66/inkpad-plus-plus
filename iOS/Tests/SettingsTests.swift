@@ -221,7 +221,10 @@ final class ViewAndSettingsMenuTests: XCTestCase {
     }
 
     func testTheViewMenuTogglesFollowTheEditor() {
-        XCTAssertEqual(titles(editor.makeViewMenu()), ["Show All Characters", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom"])
+        XCTAssertEqual(titles(editor.makeViewMenu()), ["Show All Characters", "Word Wrap", "Zoom In", "Zoom Out", "Restore Default Zoom",
+                                                       "Folder as Workspace", "Document Map", "Function List",
+                                                       "Move to Other View", "Clone to Other View", "Switch to Other View",
+                                                       "Synchronize Vertical Scrolling", "Synchronize Horizontal Scrolling"])
         XCTAssertFalse(editor.showsAllCharacters)
         editor.toggleShowAllCharacters()
         XCTAssertTrue(editor.showsAllCharacters)

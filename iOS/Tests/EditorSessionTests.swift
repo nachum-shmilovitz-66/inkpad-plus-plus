@@ -69,15 +69,24 @@ final class EditorSessionTests: XCTestCase {
         XCTAssertEqual(second.tabs.items.map(\.displayName), ["a.txt"])
     }
 
-    func testAMacSessionsOtherViewJoinsTheTabs() throws {
+    func testTheOtherViewComesBackFromTheSession() throws {
         let a = try file("a.txt", "a"), b = try file("b.txt", "b")
         let state = SessionState(documents: [.init(path: a.path)], activeIndex: 0,
-                                 subDocuments: [.init(path: b.path)], subActiveIndex: 0, activeView: 1)
+                                 subDocuments: [.init(path: b.path), .init(path: a.path)], subActiveIndex: 0, activeView: 1)
         SessionStore.save(state, to: sessionURL)
         let editor = makeEditor()
         editor.loadViewIfNeeded()
-        XCTAssertEqual(editor.tabs.items.map(\.displayName), ["a.txt", "b.txt"])
+        XCTAssertEqual(editor.panes[0].tabs.items.map(\.displayName), ["a.txt"])
+        XCTAssertEqual(editor.panes[1].tabs.items.map(\.displayName), ["b.txt", "a.txt"])
+        XCTAssertTrue(editor.panes[1].tabs[1].isClone, "a document in both views is a clone in the other view")
+        XCTAssertEqual(editor.activeView, 1)
         XCTAssertEqual(editor.title, "b.txt", "the view that had the focus")
+        XCTAssertFalse(editor.panes[1].container.isHidden)
+
+        editor.saveSession()
+        let saved = try XCTUnwrap(SessionStore.load(from: sessionURL))
+        XCTAssertEqual(saved.subDocuments.map { URL(fileURLWithPath: $0.path).lastPathComponent }, ["b.txt", "a.txt"])
+        XCTAssertEqual(saved.activeView, 1)
     }
 
     func testChangedFileReloadsAfterAsking() throws {

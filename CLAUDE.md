@@ -348,6 +348,17 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   The Edit menu's tables and tag dispatch are the shared `EditDispatch` (Linux and iOS). Column Editor, Run a Macro
   Multiple Times and the Shortcut Mapper (with a key-capture field) are SwiftUI. Not ported: Read-Only Attribute
   (file permissions), Column Mode tip.
+- I6 (MAC-105): split view and panels. `panes` are two `DocumentPane`s (a TabStripView over an editor host, each
+  with its own TabList); `tabs` / `tabStrip` are the focused view's, `allDocuments` every tab, `openDocuments` one per
+  document. Side by side in a regular-width window, stacked in a compact one; the inactive view's tabs are dimmed.
+  A clone is `Document(cloneOf:)` on the same Scintilla document; the original owns saving, the security scope and the
+  disk checks (`twin`, `isClone`, `adoptDocumentState`, `detachFromTwin` hands the scope over). Each Document's
+  `relay` sends its editor's notifications with the document as sender, so SCN_FOCUSIN moves the focus. The session
+  keeps the other view (`subDocuments`; a document in both views comes back as a clone). `Panels.swift`: Function
+  List (`FunctionListModel`), Document Map (a second ScintillaView on the doc pointer, zoom -10) and Folder as
+  Workspace (`WorkspaceModel`: roots bookmarked and security-scoped, key "WorkspaceFolders"). Regular width: workspace
+  docks left, map and function list right; compact: workspace and function list dock under the editor, the map is a
+  72-pt column on the right.
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

@@ -19,6 +19,8 @@ final class Document {
 
     /// Called after anything the title or the status bar shows has changed.
     var onChange: (() -> Void)?
+    /// The editor's notifications, with this document as their sender (two views, MAC-105).
+    let relay = NotificationRelay()
 
     /// The URL whose security scope this document holds open.
     private var scopedURL: URL?
@@ -40,6 +42,49 @@ final class Document {
     }
 
     deinit { releaseScope() }
+
+    // MARK: - Clones (MAC-105, as the Mac's EditorTab twins and Linux's Document)
+
+    /// The other view's editor on the same document.
+    private(set) weak var twin: Document?
+    /// The clone; the original owns saving, the file's security scope and the disk checks.
+    private(set) var isClone = false
+
+    /// Clone to Other View: a second editor on `original`'s document. Edits, undo and saving are
+    /// shared; caret and scrolling are each view's own.
+    init(cloneOf original: Document, frame: CGRect = .zero) {
+        untitledNumber = original.untitledNumber
+        view = ScintillaView(frame: frame)
+        EditorStyler.configureEditor(view)
+        view.send(SCI_SETDOCPOINTER, 0, original.view.send(SCI_GETDOCPOINTER))
+        isClone = true
+        twin = original
+        original.twin = self
+        isReadOnlyByUser = original.isReadOnlyByUser
+        applyLanguage(original.language)
+        adoptDocumentState(from: original)
+    }
+
+    /// The twin's path, encoding, language and disk state (after a save, reload or Save As).
+    func adoptDocumentState(from other: Document) {
+        fileURL = other.fileURL
+        format = other.format
+        diskSnapshot = other.diskSnapshot
+        isMissingOnDisk = other.isMissingOnDisk
+        if language.name != other.language.name { applyLanguage(other.language) }
+        changed()
+    }
+
+    /// Closing one of two twins: the one left owns the document, and the file's access with it.
+    func detachFromTwin() {
+        guard let twin else { return }
+        if twin.scopedURL == nil { twin.scopedURL = scopedURL }
+        scopedURL = nil
+        twin.twin = nil
+        twin.isClone = false
+        twin.changed()
+        self.twin = nil
+    }
 
     var isModified: Bool { view.send(SCI_GETMODIFY) != 0 || format.isEncodingChanged || isMissingOnDisk }
     /// An empty, untouched "new N": opening a file replaces it, as upstream.
@@ -125,8 +170,9 @@ final class Document {
         view.send(SCI_SETFIRSTVISIBLELINE, min(max(firstVisibleLine, 0), max(view.send(SCI_GETLINECOUNT) - 1, 0)))
     }
 
-    /// Ends the document's access to its file (closing its tab).
+    /// Ends the document's access to its file (closing its tab); a twin left open keeps it.
     func close() {
+        detachFromTwin()
         releaseScope()
         onChange = nil
     }
@@ -224,6 +270,7 @@ final class Document {
         guard info.name != language.name else { return }
         applyLanguage(info)
         changed()
+        twin?.setLanguage(info)  // both views show the document's language
     }
 
     func applyLanguage(_ info: LanguageInfo) {

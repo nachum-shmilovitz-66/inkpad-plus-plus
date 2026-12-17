@@ -84,7 +84,7 @@ final class EditorViewControllerTests: XCTestCase {
         XCTAssertFalse(first.view.isDescendant(of: editor.view))
         editor.select(0)
         XCTAssertTrue(first.view.isDescendant(of: editor.view))
-        XCTAssertEqual(editor.view.subviews.filter { $0 is ScintillaView }.count, 1)
+        XCTAssertEqual(editor.panes[0].editorHost.subviews.filter { $0 is ScintillaView }.count, 1)
     }
 
     func testClosingAModifiedTabAsksAndCancelKeepsIt() {

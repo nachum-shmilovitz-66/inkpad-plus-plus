@@ -10,8 +10,9 @@ extension EditorViewController {
     /// Every document, the results panel and the status bar repainted with the current theme and
     /// preferences.
     func applyThemeEverywhere() {
-        for document in tabs.items { document.applyLanguage(document.language) }
+        for document in allDocuments { document.applyLanguage(document.language) }
         searchResults.applyCurrentTheme()
+        panels.applyTheme()
         refresh()
     }
 
@@ -48,6 +49,18 @@ extension EditorViewController {
                 menuAction(AppCommand.id("zoomInText:"), image: "plus.magnifyingglass"),
                 menuAction(AppCommand.id("zoomOutText:"), image: "minus.magnifyingglass"),
                 menuAction(AppCommand.id("restoreTextZoom:")),
+            ]),
+            UIMenu(options: .displayInline, children: [
+                menuAction(AppCommand.id("toggleWorkspace:"), image: "folder", on: panels.isVisible(.workspace)),
+                menuAction(AppCommand.id("toggleDocumentMap:"), image: "map", on: panels.isVisible(.documentMap)),
+                menuAction(AppCommand.id("toggleFunctionList:"), image: "list.bullet.indent", on: panels.isVisible(.functionList)),
+            ]),
+            UIMenu(options: .displayInline, children: [
+                menuAction(AppCommand.id("moveToOtherView:"), image: "rectangle.righthalf.inset.filled.arrow.right"),
+                menuAction(AppCommand.id("cloneToOtherView:"), image: "rectangle.split.2x1"),
+                menuAction(AppCommand.id("switchToOtherView:"), enabled: isOtherViewVisible),
+                menuAction(AppCommand.id("toggleSyncVerticalScrolling:"), on: scrollSync.vertical),
+                menuAction(AppCommand.id("toggleSyncHorizontalScrolling:"), on: scrollSync.horizontal),
             ]),
         ])
     }

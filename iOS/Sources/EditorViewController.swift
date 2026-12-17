@@ -6,10 +6,26 @@ import UniformTypeIdentifiers
 /// a hardware keyboard. The session (the open files, where they were left) is saved as it
 /// changes and restored at launch, as upstream does.
 final class EditorViewController: UIViewController, ScintillaNotificationProtocol, UIDocumentPickerDelegate {
-    private(set) var tabs = TabList<Document>()
+    /// The two views (MAC-105): the main one, and the other one while it has documents. Each has
+    /// its own tabs; the active document is the active tab of the view with the focus.
+    let panes = [DocumentPane(), DocumentPane()]
+    var activeView = 0
+    var tabs: TabList<Document> {
+        get { panes[activeView].tabs }
+        set { panes[activeView].tabs = newValue }
+    }
+    var tabStrip: TabStripView { panes[activeView].tabStrip }
     /// The active document; there is always one (closing the last tab opens a new one, as upstream).
     var document: Document { tabs.active! }
-    let tabStrip = TabStripView()
+    /// Left dock (Folder as Workspace) | the views | right dock (Function List, Document Map).
+    let editorArea = UIStackView()
+    let panesStack = UIStackView()
+    let leftDock = UIStackView()
+    let rightDock = UIStackView()
+    private(set) lazy var panels = Panels(controller: self)
+    /// Synchronize Vertical / Horizontal Scrolling (the shared ScrollSync).
+    var scrollSync = ScrollSync()
+    var isSyncingScroll = false
     let statusBar = StatusBarView()
     /// Search (MAC-102): the Find / Replace sheet, the Search results panel and the incremental
     /// search bar, the last two docked under the editor.
@@ -43,7 +59,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     /// What the document picker would do: tests replace it to pick a URL without UI.
     var pickerPresenter: ((UIDocumentPickerViewController) -> Void)?
 
-    private enum PickerPurpose { case open, saveAs, searchFolder }
+    private enum PickerPurpose { case open, saveAs, searchFolder, workspaceFolder }
     private var pickerPurpose: PickerPurpose = .open
 
     init(sessionURL: URL? = nil) {
@@ -68,14 +84,16 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         view.backgroundColor = .systemBackground
         setUpSearch()
         observeThemeAndPreferences()
-        for bar in [tabStrip, statusBar, bottomDock] as [UIView] {
+        for bar in [editorArea, statusBar, bottomDock] as [UIView] {
             bar.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(bar)
         }
+        setUpViews()
         NSLayoutConstraint.activate([
-            tabStrip.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            tabStrip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            tabStrip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            editorArea.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            editorArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            editorArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            editorArea.bottomAnchor.constraint(equalTo: bottomDock.topAnchor),
             statusBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             statusBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             // The keyboard pushes the status bar (and so the editor's bottom) up.
@@ -84,13 +102,6 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             bottomDock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bottomDock.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
         ])
-        tabStrip.onSelect = { [weak self] in self?.select($0) }
-        tabStrip.onClose = { [weak self] index in
-            guard let self else { return }
-            self.close(self.tabs[index])
-        }
-        tabStrip.onMove = { [weak self] in self?.moveTab(from: $0, to: $1) }
-        tabStrip.menuForTab = { [weak self] in self?.makeTabMenu($0) }
         navigationItem.leftBarButtonItems = [
             UIBarButtonItem(image: UIImage(systemName: "doc.badge.plus"), primaryAction: UIAction(title: "New") { [weak self] _ in self?.newDocument() }),
             UIBarButtonItem(image: UIImage(systemName: "folder"), primaryAction: UIAction(title: "Open…") { [weak self] _ in self?.showOpenPicker() },
@@ -107,6 +118,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         ]
         showActiveDocument()
         if let sessionURL, let state = SessionStore.load(from: sessionURL) { restore(state) }
+        panels.restoreVisibility()
         diskTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkActiveDocumentOnDisk() }
     }
 
@@ -118,31 +130,27 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         return document
     }
 
-    private func add(_ document: Document) {
+    /// Adds `document` as a tab of `view` (the focused view by default) and makes it active there.
+    func add(_ document: Document, toView view: Int? = nil) {
         document.onChange = { [weak self, weak document] in
             guard let self, let document else { return }
             if document === self.tabs.active { self.refresh() } else { self.refreshTabs() }
         }
+        document.relay.handler = { [weak self, weak document] note in
+            guard let self, let document else { return }
+            self.notification(note, from: document)
+        }
+        document.view.delegate = document.relay
+        if let view { activeView = view }
         tabs.append(document)
         commands.recorder.attach(document.view)  // a tab opened while recording records too
     }
 
-    /// Puts the active document's editor on screen in place of the one shown.
-    private func showActiveDocument() {
+    /// Puts each view's active editor on screen in place of the one shown.
+    func showActiveDocument() {
         guard isViewLoaded else { return }
-        for case let editor as ScintillaView in view.subviews where editor !== document.view { editor.removeFromSuperview() }
-        let editor = document.view
-        if editor.superview !== view {
-            editor.delegate = self
-            editor.translatesAutoresizingMaskIntoConstraints = false
-            view.insertSubview(editor, belowSubview: bottomDock)
-            NSLayoutConstraint.activate([
-                editor.topAnchor.constraint(equalTo: tabStrip.bottomAnchor),
-                editor.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                editor.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                editor.bottomAnchor.constraint(equalTo: bottomDock.topAnchor),
-            ])
-        }
+        for pane in panes { pane.showActive() }
+        updateViewsLayout()
         incrementalBar.resetCount()
         refresh()
     }
@@ -183,7 +191,11 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             select(index)
             return tabs[index]
         }
-        let reused = document.isPristineUntitled ? document : nil
+        if let shown = allDocuments.first(where: { $0.fileURL?.standardizedFileURL == target }) {
+            focus(shown)  // the other view has it
+            return shown
+        }
+        let reused = tabs.active?.isPristineUntitled == true ? tabs.active : nil
         let opened = reused ?? makeDocument()
         do {
             try opened.load(url)
@@ -201,19 +213,22 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     /// Closes `document`'s tab once its unsaved changes are saved or discarded; `then` learns
     /// whether it closed.
     func close(_ document: Document, force: Bool = false, then: @escaping (Bool) -> Void = { _ in }) {
-        guard let index = tabs.firstIndex(where: { $0 === document }) else { then(true); return }
+        guard locate(document) != nil else { then(true); return }
         let finish = { [weak self] in
-            guard let self, let index = self.tabs.firstIndex(where: { $0 === document }) else { then(true); return }
-            self.tabs.remove(at: index)
+            guard let self, let (view, index) = self.locate(document) else { then(true); return }
+            self.panes[view].tabs.remove(at: index)
             document.view.removeFromSuperview()
-            document.close()
-            if self.tabs.isEmpty { self.add(self.makeDocument()) }
+            document.close()  // a twin in the other view keeps the document
+            if self.panes[view].tabs.isEmpty { self.activeView = 1 - view }
+            self.normalizeViews()
+            if self.allDocuments.isEmpty { self.add(self.makeDocument()) }
             self.showActiveDocument()
             self.saveSession()
             then(true)
         }
-        if force { finish(); return }
-        if index != tabs.activeIndex { select(index) }
+        // The other view's twin keeps the document: closing one of the two asks nothing.
+        if force || document.twin != nil { finish(); return }
+        if document !== tabs.active { focus(document) }
         confirmDiscard(document) { proceed in proceed ? finish() : then(false) }
     }
 
@@ -226,7 +241,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         }
     }
 
-    func closeAll() { close(tabs.items) }
+    func closeAll() { close(allDocuments) }
     func closeOthers(than keep: Document) { close(tabs.items.filter { $0 !== keep }) }
 
     // MARK: - Saving
@@ -235,7 +250,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     /// app's own folder in Files. False when it could not be saved.
     @discardableResult
     func save(_ target: Document? = nil) -> Bool {
-        let document = target ?? self.document
+        let shown = target ?? self.document
+        let document = shown.isClone ? (shown.twin ?? shown) : shown  // the original owns saving
+        defer { document.twin?.adoptDocumentState(from: document) }
         do {
             if document.fileURL == nil {
                 try FileManager.default.createDirectory(at: AppEnvironment.documentsDirectory, withIntermediateDirectories: true)
@@ -252,7 +269,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     }
 
     func saveAll() {
-        for document in tabs.items where document.isModified { save(document) }
+        for document in openDocuments where document.isModified { save(document) }
     }
 
     /// Calls `decide` with true once `document`'s unsaved changes are saved or discarded, false
@@ -273,45 +290,62 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
 
     func saveSession() {
         guard let sessionURL, !isRestoring else { return }
-        var entries: [SessionState.Document] = []
-        var active = 0
-        for (index, document) in tabs.items.enumerated() {
-            guard let entry = document.sessionEntry else { continue }
-            if index == tabs.activeIndex { active = entries.count }
-            entries.append(entry)
+        func entries(_ pane: DocumentPane) -> ([SessionState.Document], Int) {
+            var entries: [SessionState.Document] = []
+            var active = 0
+            for (index, document) in pane.tabs.items.enumerated() {
+                guard let entry = document.sessionEntry else { continue }
+                if index == pane.tabs.activeIndex { active = entries.count }
+                entries.append(entry)
+            }
+            return (entries, active)
         }
-        SessionStore.save(SessionState(documents: entries, activeIndex: active), to: sessionURL)
-        FileBookmarks.shared.prune(keeping: Set(entries.map(\.path) + RecentFilesStore.shared.files.paths))
+        let (main, mainActive) = entries(panes[0]), (other, otherActive) = entries(panes[1])
+        let state = SessionState(documents: main, activeIndex: mainActive, subDocuments: other, subActiveIndex: otherActive,
+                                 activeView: other.isEmpty ? 0 : activeView)
+        SessionStore.save(state, to: sessionURL)
+        FileBookmarks.shared.prune(keeping: Set((main + other).map(\.path) + RecentFilesStore.shared.files.paths))
     }
 
-    /// Reopens a stored session's tabs where they were left. A Mac session's other view joins
-    /// the tabs, as iOS shows one view.
+    /// Reopens a stored session's tabs where they were left, in both views: a document both
+    /// views had comes back as a clone in the other view, as upstream's session.
     func restore(_ state: SessionState) {
         isRestoring = true
         defer { isRestoring = false }
         let errorPresenter = self.errorPresenter
         self.errorPresenter = { _, _ in }  // a file gone since last time is skipped, as on the desktop
         defer { self.errorPresenter = errorPresenter }
-        var activeDocument: Document?
-        let lists = [(state.documents, state.activeIndex, state.activeView == 0), (state.subDocuments, state.subActiveIndex, state.activeView == 1)]
-        for (list, activeIndex, isActiveView) in lists {
+        var actives: [Document?] = [nil, nil]
+        for (view, list, activeIndex) in [(0, state.documents, state.activeIndex), (1, state.subDocuments, state.subActiveIndex)] {
             for (index, entry) in list.enumerated() {
-                guard let opened = open(FileBookmarks.shared.url(forPath: entry.path)) else { continue }
+                let url = FileBookmarks.shared.url(forPath: entry.path)
+                var opened: Document?
+                if view == 1, let original = panes[0].tabs.items.first(where: { $0.fileURL?.standardizedFileURL.path == url.standardizedFileURL.path }) {
+                    opened = clone(original, toView: 1)
+                } else {
+                    activeView = view
+                    opened = open(url)
+                }
+                guard let opened else { continue }
                 if let name = entry.language, let info = LanguageCatalog.shared.language(named: name) { opened.setLanguage(info) }
                 opened.restoreViewport(caretPosition: entry.caretPosition, firstVisibleLine: entry.firstVisibleLine)
-                if index == activeIndex && (activeDocument == nil || isActiveView) { activeDocument = opened }
+                if index == activeIndex { actives[view] = opened }
             }
         }
-        if let activeDocument, let index = tabs.firstIndex(where: { $0 === activeDocument }) {
-            tabs.select(index)
-            showActiveDocument()
+        normalizeViews()
+        for document in actives.compactMap({ $0 }) {
+            guard let (view, index) = locate(document) else { continue }
+            panes[view].tabs.select(index)
         }
+        activeView = state.activeView == 1 && !panes[1].tabs.isEmpty ? 1 : 0
+        showActiveDocument()
     }
 
     // MARK: - File Status Auto-Detection (MAC-20's shared policy)
 
     func checkActiveDocumentOnDisk() {
-        guard !isAskingAboutDisk, FileStatusPreferences.isEnabled, let document = tabs.active,
+        guard !isAskingAboutDisk, FileStatusPreferences.isEnabled, let shown = tabs.active,
+              case let document = shown.isClone ? (shown.twin ?? shown) : shown,  // the original watches the file
               let url = document.fileURL else { return }
         // Where Files shows the file, rather than its sandbox path.
         let path = Self.folderName(of: url) + "/" + url.lastPathComponent
@@ -340,6 +374,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         do { try document.reload() } catch {
             errorPresenter("Cannot reload \(document.displayName).", error.localizedDescription)
         }
+        document.twin?.adoptDocumentState(from: document)
     }
 
     // MARK: - Pickers
@@ -361,6 +396,14 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         }
     }
 
+    /// File › Open Folder as Workspace…: a folder chosen in Files joins the workspace.
+    func showWorkspaceFolderPicker() {
+        pickerPurpose = .workspaceFolder
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+        picker.allowsMultipleSelection = true
+        presentPicker(picker)
+    }
+
     /// Find in Files' folder, chosen in Files.
     func showFolderPicker() {
         pickerPurpose = .searchFolder
@@ -379,6 +422,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             for url in urls { open(url) }
         case .searchFolder:
             if let url = urls.first { findPanel.useDirectory(url) }
+        case .workspaceFolder:
+            panels.workspace.model.add(urls)
+            panels.setVisible(.workspace, true)
         case .saveAs:
             // The exported copy is now at `url`: the document follows it there.
             guard let url = urls.first else { return }
@@ -399,6 +445,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
                 UIAction(title: "Save As…", image: UIImage(systemName: "square.and.arrow.down.on.square")) { [weak self] _ in self?.showSaveAsPicker() },
                 UIAction(title: "Save All", image: UIImage(systemName: "square.and.arrow.down.on.square.fill")) { [weak self] _ in self?.saveAll() },
                 UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.share() },
+                UIAction(title: "Open Folder as Workspace…", image: UIImage(systemName: "folder.badge.plus")) { [weak self] _ in
+                    self?.showWorkspaceFolderPicker()
+                },
             ]),
             UIDeferredMenuElement.uncached { [weak self] completion in
                 completion(self.map { [$0.makeRecentFilesMenu(), $0.makeLanguageMenu(), $0.makeEncodingMenu(),
@@ -449,9 +498,10 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         return folder.lastPathComponent
     }
 
-    func makeTabMenu(_ index: Int) -> UIMenu? {
-        guard tabs.items.indices.contains(index) else { return nil }
-        let target = tabs[index]
+    func makeTabMenu(_ index: Int, in pane: DocumentPane? = nil) -> UIMenu? {
+        let pane = pane ?? panes[activeView]
+        guard pane.tabs.items.indices.contains(index) else { return nil }
+        let target = pane.tabs[index]
         var items: [UIMenuElement] = [
             UIAction(title: "Close", image: UIImage(systemName: "xmark")) { [weak self] _ in self?.close(target) },
             UIAction(title: "Close All but This") { [weak self] _ in self?.closeOthers(than: target) },
@@ -464,6 +514,16 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
                 self.close(Array(self.tabs.items[(i + 1)...]))
             },
             UIAction(title: "Save", image: UIImage(systemName: "square.and.arrow.down")) { [weak self] _ in self?.save(target) },
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Move to Other View", image: UIImage(systemName: "rectangle.righthalf.inset.filled.arrow.right")) { [weak self] _ in
+                    self?.focus(target)
+                    self?.moveToOtherView()
+                },
+                UIAction(title: "Clone to Other View", image: UIImage(systemName: "rectangle.split.2x1")) { [weak self] _ in
+                    self?.focus(target)
+                    self?.cloneToOtherView()
+                },
+            ]),
         ]
         if let url = target.fileURL {
             items.append(UIMenu(options: .displayInline, children: [
@@ -561,26 +621,42 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         statusBar.lineEndingButton.menu = makeLineEndingMenu()
         statusBar.encodingButton.menu = makeEncodingMenu()
         refreshTabs()
+        panels.refresh()
     }
 
     func refreshTabs() {
         guard isViewLoaded else { return }
-        tabStrip.show(tabs.items.map { TabStripView.Tab(label: $0.tabLabel, path: $0.fileURL?.path) }, active: tabs.activeIndex)
+        let split = !panes[1].tabs.isEmpty
+        for (index, pane) in panes.enumerated() {
+            pane.tabStrip.show(pane.tabs.items.map { TabStripView.Tab(label: $0.tabLabel, path: $0.fileURL?.path) }, active: pane.tabs.activeIndex)
+            pane.tabStrip.alpha = split && index != activeView ? 0.55 : 1  // the view with the focus stands out
+        }
     }
 
+    /// The active document's editor (the protocol's sender when there is one view).
     func notification(_ notification: UnsafeMutablePointer<SCNotification>) {
+        self.notification(notification, from: document)
+    }
+
+    /// A notification from `source`'s editor, in either view.
+    func notification(_ notification: UnsafeMutablePointer<SCNotification>, from source: Document) {
         switch Int32(notification.pointee.nmhdr.code) {
+        case SCN_FOCUSIN:
+            editorDidGainFocus(source)
         case SCN_MODIFIED:
-            incrementalBar.resetCount()
+            if source === document { incrementalBar.resetCount() }
             refresh()
-        case SCN_UPDATEUI, SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT:
+        case SCN_UPDATEUI:
+            refresh()
+            if source === document { syncScroll() }
+        case SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT:
             refresh()
         case SCN_MACRORECORD:
             commands.recorder.scintillaMessage(Int(notification.pointee.message), wParam: Int(notification.pointee.wParam),
-                                               lParam: Int(notification.pointee.lParam), eolMode: document.view.send(SCI_GETEOLMODE))
+                                               lParam: Int(notification.pointee.lParam), eolMode: source.view.send(SCI_GETEOLMODE))
         case SCN_MARGINCLICK where Int(notification.pointee.margin) == Margin.symbol && notification.pointee.modifiers == 0:
             // A tap in the bookmark margin toggles the line's bookmark, as a click does upstream.
-            let editor = document.view
+            let editor = source.view
             Marker(editor: editor).toggleBookmark(editor.send(SCI_LINEFROMPOSITION, Int(notification.pointee.position)))
         default:
             break
