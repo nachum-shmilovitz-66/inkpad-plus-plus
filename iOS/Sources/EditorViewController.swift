@@ -33,6 +33,13 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     var asker: (_ title: String, _ message: String, _ buttons: [String], _ handler: @escaping (Int) -> Void) -> Void = { _, _, _, _ in }
     /// Shows an error; tests replace it.
     var errorPresenter: (_ title: String, _ detail: String) -> Void = { _, _ in }
+    /// Asks for a name (Save Current Recorded Macro); tests replace it. nil: cancelled.
+    var namer: (_ title: String, _ label: String, _ done: @escaping (String?) -> Void) -> Void = { _, _, done in done(nil) }
+    /// Every command, its shortcut and its macro name (MAC-104).
+    let commands = CommandRegistry()
+    /// Begin/End Select's start, and whether it selects a column.
+    var beginSelectPosition: Int?
+    var beginSelectColumnMode = false
     /// What the document picker would do: tests replace it to pick a URL without UI.
     var pickerPresenter: ((UIDocumentPickerViewController) -> Void)?
 
@@ -44,6 +51,8 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         super.init(nibName: nil, bundle: nil)
         asker = { [weak self] title, message, buttons, handler in self?.presentAlert(title, message, buttons, handler) }
         errorPresenter = { [weak self] title, detail in self?.presentAlert(title, detail, ["OK"]) { _ in } }
+        namer = { [weak self] title, label, done in self?.presentNamePrompt(title, label, done) }
+        registerCommands()
         add(makeDocument())
     }
 
@@ -115,6 +124,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             if document === self.tabs.active { self.refresh() } else { self.refreshTabs() }
         }
         tabs.append(document)
+        commands.recorder.attach(document.view)  // a tab opened while recording records too
     }
 
     /// Puts the active document's editor on screen in place of the one shown.
@@ -395,7 +405,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
                                        $0.makeLineEndingMenu(), $0.makeReadOnlyAction()] } ?? [])
             },
             UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self.map { [$0.makeViewMenu(), $0.makeSettingsMenu()] } ?? [])
+                completion(self.map { [$0.makeEditMenu(), $0.makeViewMenu(), $0.makeMacroMenu(), $0.makeSettingsMenu()] } ?? [])
             },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Close", image: UIImage(systemName: "xmark")) { [weak self] _ in
@@ -535,34 +545,11 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
 
     // MARK: - Hardware keyboard (upstream's keys, with ⌘ for Ctrl as on the Mac)
 
-    override var keyCommands: [UIKeyCommand]? {
-        func command(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
-            let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: modifiers)
-            command.wantsPriorityOverSystemBehavior = true
-            return command
-        }
-        return [
-            command("New", "n", .command, #selector(newDocumentCommand)),
-            command("Open…", "o", .command, #selector(openCommand)),
-            command("Save", "s", .command, #selector(saveCommand)),
-            command("Save As…", "s", [.command, .shift], #selector(saveAsCommand)),
-            command("Save All", "s", [.command, .alternate], #selector(saveAllCommand)),
-            command("Close", "w", .command, #selector(closeCommand)),
-            command("Close All", "w", [.command, .shift], #selector(closeAllCommand)),
-            command("Next Tab", "\t", .control, #selector(nextTabCommand)),
-            command("Previous Tab", "\t", [.control, .shift], #selector(previousTabCommand)),
-        ] + (searchKeyCommands + viewKeyCommands).map { command($0.title, $0.input, $0.modifiers, $0.action) }
-    }
+    override var keyCommands: [UIKeyCommand]? { registeredKeyCommands }
 
-    @objc private func newDocumentCommand() { newDocument().view.focus() }
-    @objc private func openCommand() { showOpenPicker() }
-    @objc private func saveCommand() { save() }
-    @objc private func saveAsCommand() { showSaveAsPicker() }
-    @objc private func saveAllCommand() { saveAll() }
-    @objc private func closeCommand() { close(document) }
-    @objc private func closeAllCommand() { closeAll() }
-    @objc private func nextTabCommand() { selectNextTab() }
-    @objc private func previousTabCommand() { selectPreviousTab() }
+    @objc func newDocumentCommand() { newDocument().view.focus() }
+    @objc func nextTabCommand() { selectNextTab() }
+    @objc func previousTabCommand() { selectPreviousTab() }
 
     // MARK: - Refresh
 
@@ -588,6 +575,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             refresh()
         case SCN_UPDATEUI, SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT:
             refresh()
+        case SCN_MACRORECORD:
+            commands.recorder.scintillaMessage(Int(notification.pointee.message), wParam: Int(notification.pointee.wParam),
+                                               lParam: Int(notification.pointee.lParam), eolMode: document.view.send(SCI_GETEOLMODE))
         case SCN_MARGINCLICK where Int(notification.pointee.margin) == Margin.symbol && notification.pointee.modifiers == 0:
             // A tap in the bookmark margin toggles the line's bookmark, as a click does upstream.
             let editor = document.view

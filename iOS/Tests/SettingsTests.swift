@@ -247,7 +247,7 @@ final class ViewAndSettingsMenuTests: XCTestCase {
 
     func testTheSettingsMenuListsThemesAndOpensTheScreens() throws {
         let menu = editor.makeSettingsMenu()
-        XCTAssertEqual(menu.children.map(\.title), ["Theme", "Style Configurator…", "Settings…"])
+        XCTAssertEqual(menu.children.map(\.title), ["Theme", "Style Configurator…", "Shortcut Mapper…", "Settings…"])
         let themes = try XCTUnwrap(menu.children.first as? UIMenu)
         XCTAssertEqual(themes.children.map(\.title), ThemeManager.shared.available.map(\.name))
         let checked = themes.children.compactMap { $0 as? UIAction }.filter { $0.state == .on }.map(\.title)

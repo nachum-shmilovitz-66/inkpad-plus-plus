@@ -42,16 +42,12 @@ extension EditorViewController {
 
     func makeViewMenu() -> UIMenu {
         UIMenu(title: "View", image: UIImage(systemName: "eye"), children: [
-            UIAction(title: "Show All Characters", image: UIImage(systemName: "paragraphsign"), state: showsAllCharacters ? .on : .off) { [weak self] _ in
-                self?.toggleShowAllCharacters()
-            },
-            UIAction(title: "Word Wrap", image: UIImage(systemName: "text.word.spacing"), state: wrapsWords ? .on : .off) { [weak self] _ in
-                self?.toggleWordWrap()
-            },
+            menuAction(AppCommand.id("toggleShowAllCharacters:"), image: "paragraphsign", on: showsAllCharacters),
+            menuAction(AppCommand.id("toggleWordWrap:"), image: "text.word.spacing", on: wrapsWords),
             UIMenu(options: .displayInline, children: [
-                UIAction(title: "Zoom In", image: UIImage(systemName: "plus.magnifyingglass")) { [weak self] _ in self?.zoomInCommand() },
-                UIAction(title: "Zoom Out", image: UIImage(systemName: "minus.magnifyingglass")) { [weak self] _ in self?.zoomOutCommand() },
-                UIAction(title: "Restore Default Zoom") { [weak self] _ in self?.restoreZoomCommand() },
+                menuAction(AppCommand.id("zoomInText:"), image: "plus.magnifyingglass"),
+                menuAction(AppCommand.id("zoomOutText:"), image: "minus.magnifyingglass"),
+                menuAction(AppCommand.id("restoreTextZoom:")),
             ]),
         ])
     }
@@ -65,8 +61,9 @@ extension EditorViewController {
         }
         return UIMenu(title: "Settings", image: UIImage(systemName: "gearshape"), children: [
             UIMenu(title: "Theme", image: UIImage(systemName: "paintpalette"), children: themes),
-            UIAction(title: "Style Configurator…", image: UIImage(systemName: "paintbrush")) { [weak self] _ in self?.showStyleConfigurator() },
-            UIAction(title: "Settings…", image: UIImage(systemName: "gearshape")) { [weak self] _ in self?.showSettings() },
+            menuAction(AppCommand.id("showStyleConfigurator:"), image: "paintbrush"),
+            menuAction(AppCommand.id("showShortcutMapper:"), image: "keyboard"),
+            menuAction(AppCommand.id("showPreferences:"), image: "gearshape"),
         ])
     }
 
@@ -96,18 +93,6 @@ extension EditorViewController {
     func showSettings() {
         let host = UIHostingController(rootView: SettingsView(model: preferencesModel) { [weak self] in self?.dismiss(animated: true) })
         present(host, animated: true)
-    }
-
-    // MARK: - Keys
-
-    var viewKeyCommands: [(title: String, input: String, modifiers: UIKeyModifierFlags, action: Selector)] {
-        [
-            ("Zoom In", "+", .command, #selector(zoomInCommand)),
-            ("Zoom In", "=", .command, #selector(zoomInCommand)),
-            ("Zoom Out", "-", .command, #selector(zoomOutCommand)),
-            ("Restore Default Zoom", "0", .command, #selector(restoreZoomCommand)),
-            ("Settings…", ",", .command, #selector(settingsCommand)),
-        ]
     }
 
     @objc func zoomInCommand() { document.view.send(SCI_ZOOMIN) }

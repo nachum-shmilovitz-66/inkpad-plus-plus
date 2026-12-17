@@ -105,9 +105,11 @@ targets:
         group: Shared
       - path: ../Inkpad/Sources/StyleConfiguratorCore.swift
         group: Shared
-      - path: ../Inkpad/Sources/Session.swift
+      - path: ../Inkpad/Sources/EditDispatch.swift
         group: Shared
       - path: ../Inkpad/Sources/ShortcutMapper.swift
+        group: Shared
+      - path: ../Inkpad/Sources/Session.swift
         group: Shared
       - path: ../Inkpad/Sources/StyleDocument.swift
         group: Shared

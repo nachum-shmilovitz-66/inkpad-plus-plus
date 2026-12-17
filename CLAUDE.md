@@ -340,6 +340,14 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   ⋯ › Settings (Theme, Style Configurator…, Settings…); ⌘+ ⌘- ⌘0 ⌘,. Themes and preferences repaint every tab
   (`applyThemeEverywhere`). Fonts iOS lacks (DejaVu Sans Mono, Consolas…) become Menlo in SCI_STYLESETFONT
   (`ScintillaView.availableFontFamily`).
+- I5 (MAC-104): every command is an `AppCommand` in the controller's `CommandRegistry` (iOS/Sources/
+  CommandRegistry.swift), named "action#tag" with the Mac's action names and the Mac's keys (a hardware keyboard
+  works as on a Mac; `KeyInput` converts the stored form to UIKeyCommand inputs). Menus (⋯ › Edit, Macro, View,
+  Settings; the Search button) and `keyCommands` are built from it, so `ShortcutStore` overrides and macro
+  recording (`commandWillRun`/`commandDidRun`, playback through `MacroRecorder.runCommand`) reach every command.
+  The Edit menu's tables and tag dispatch are the shared `EditDispatch` (Linux and iOS). Column Editor, Run a Macro
+  Multiple Times and the Shortcut Mapper (with a key-capture field) are SwiftUI. Not ported: Read-Only Attribute
+  (file permissions), Column Mode tip.
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

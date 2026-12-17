@@ -114,95 +114,37 @@ extension EditorViewController {
 
     var marker: Marker { Marker(editor: document.view) }
 
-    private func styleIndicator(_ tag: Int) -> Int { tag < 5 ? MarkIndicator.styles[tag] : MarkIndicator.findMark }
-
     func makeSearchMenu() -> UIMenu {
-        let styles = ["Using 1st Style", "Using 2nd Style", "Using 3rd Style", "Using 4th Style", "Using 5th Style"]
-        func styleMenu(_ title: String, _ entries: [String], _ action: @escaping (EditorViewController, Int) -> Void) -> UIMenu {
-            UIMenu(title: title, children: entries.enumerated().map { tag, entry in
-                UIAction(title: entry) { [weak self] _ in if let self { action(self, tag) } }
-            })
+        func action(_ name: String, tag: Int = 0, _ image: String? = nil, on: Bool? = nil) -> UIAction {
+            menuAction(AppCommand.id(name, tag), image: image, on: on)
         }
-        func item(_ title: String, _ image: String? = nil, _ action: @escaping (EditorViewController) -> Void) -> UIAction {
-            UIAction(title: title, image: image.flatMap { UIImage(systemName: $0) }) { [weak self] _ in if let self { action(self) } }
+        func styleMenu(_ title: String, _ name: String, count: Int) -> UIMenu {
+            UIMenu(title: title, children: (0..<count).map { action(name, tag: $0) })
         }
         let find = UIMenu(options: .displayInline, children: [
-            item("Find…", "magnifyingglass") { $0.showFind(.find) },
-            item("Find in Files…", "doc.text.magnifyingglass") { $0.showFind(.findInFiles) },
-            item("Find Next", "chevron.down") { $0.findPanel.findNext() },
-            item("Find Previous", "chevron.up") { $0.findPanel.findNext(reversed: true) },
-            item("Select and Find Next") { $0.findPanel.selectAndFindNext(reversed: false) },
-            item("Select and Find Previous") { $0.findPanel.selectAndFindNext(reversed: true) },
-            item("Use Selection for Find") { $0.findPanel.useSelectionForFind() },
+            action("showFindPanel:", "magnifyingglass"), action("showFindInFilesPanel:", "doc.text.magnifyingglass"),
+            action("findNextMatch:", "chevron.down"), action("findPreviousMatch:", "chevron.up"), action("selectAndFindNext:"),
+            action("selectAndFindPrevious:"), action("useSelectionForFind:"),
         ])
         let replace = UIMenu(options: .displayInline, children: [
-            item("Replace…", "arrow.left.arrow.right") { $0.showFind(.replace) },
-            item("Incremental Search", "text.magnifyingglass") { $0.incrementalBar.open() },
-            UIAction(title: "Search Results Window", image: UIImage(systemName: "list.bullet.rectangle"),
-                     state: isSearchResultsVisible ? .on : .off) { [weak self] _ in
-                guard let self else { return }
-                self.setSearchResultsVisible(!self.isSearchResultsVisible)
-            },
-            item("Next Search Result") { $0.searchResults.step(forward: true) },
-            item("Previous Search Result") { $0.searchResults.step(forward: false) },
-            item("Go To…", "arrow.right.to.line") { $0.showGoTo() },
+            action("showReplacePanel:", "arrow.left.arrow.right"), action("showIncrementalSearch:", "text.magnifyingglass"),
+            action("toggleSearchResultsWindow:", "list.bullet.rectangle", on: isSearchResultsVisible),
+            action("nextSearchResult:"), action("previousSearchResult:"), action("showGoTo:", "arrow.right.to.line"),
         ])
         let mark = UIMenu(options: .displayInline, children: [
-            item("Mark…", "highlighter") { $0.showFind(.mark) },
-            styleMenu("Style All Occurrences of Token", styles) { $0.marker.styleAllOccurrences(style: $1) },
-            styleMenu("Style One Token", styles) { $0.marker.styleOneToken(style: $1) },
-            styleMenu("Clear Style", styles + ["Clear all Styles"]) {
-                $1 < 5 ? $0.marker.clearStyle(MarkIndicator.styles[$1]) : $0.marker.clearAllStyles()
-            },
-            styleMenu("Jump Up", styles + ["Find Mark Style"]) {
-                if !$0.marker.jump(to: $0.styleIndicator($1), down: false) { $0.findPanel.beep() }
-            },
-            styleMenu("Jump Down", styles + ["Find Mark Style"]) {
-                if !$0.marker.jump(to: $0.styleIndicator($1), down: true) { $0.findPanel.beep() }
-            },
-            styleMenu("Copy Styled Text", styles + ["All Styles", "Find Mark Style"]) {
-                let indicators = $1 < 5 ? [MarkIndicator.styles[$1]] : ($1 == 5 ? MarkIndicator.styles : [MarkIndicator.findMark])
-                if let text = $0.marker.markedText(indicators) { AppEnvironment.pasteboard.string = text }
-            },
+            action("showMarkPanel:", "highlighter"),
+            styleMenu("Style All Occurrences of Token", "styleAllOccurrences:", count: 5),
+            styleMenu("Style One Token", "styleOneToken:", count: 5),
+            styleMenu("Clear Style", "clearStyle:", count: 6),
+            styleMenu("Jump Up", "jumpUp:", count: 6),
+            styleMenu("Jump Down", "jumpDown:", count: 6),
+            styleMenu("Copy Styled Text", "copyStyledText:", count: 7),
         ])
         let bookmark = UIMenu(title: "Bookmark", image: UIImage(systemName: "bookmark"), children: [
-            item("Toggle Bookmark") { $0.marker.toggleBookmark() },
-            item("Next Bookmark") { _ = $0.marker.gotoBookmark(next: true) },
-            item("Previous Bookmark") { _ = $0.marker.gotoBookmark(next: false) },
-            item("Clear All Bookmarks") { $0.marker.clearAllBookmarks() },
-            item("Cut Bookmarked Lines") { AppEnvironment.pasteboard.string = $0.marker.cutBookmarkedLines() },
-            item("Copy Bookmarked Lines") { AppEnvironment.pasteboard.string = $0.marker.bookmarkedLinesText() },
-            item("Paste to (Replace) Bookmarked Lines") {
-                guard let text = AppEnvironment.pasteboard.string else { return }
-                $0.marker.replaceBookmarkedLines(with: text)
-            },
-            item("Remove Bookmarked Lines") { $0.marker.removeBookmarkedLines() },
-            item("Remove Non-Bookmarked Lines") { $0.marker.removeUnbookmarkedLines() },
-            item("Inverse Bookmark") { $0.marker.inverseBookmarks() },
-        ])
+            "toggleBookmark:", "nextBookmark:", "previousBookmark:", "clearAllBookmarks:", "cutBookmarkedLines:", "copyBookmarkedLines:",
+            "pasteToBookmarkedLines:", "removeBookmarkedLines:", "removeUnbookmarkedLines:", "inverseBookmarks:",
+        ].map { action($0) })
         return UIMenu(title: "Search", children: [find, replace, mark, UIMenu(options: .displayInline, children: [bookmark])])
-    }
-
-    // MARK: - Keys
-
-    var searchKeyCommands: [(title: String, input: String, modifiers: UIKeyModifierFlags, action: Selector)] {
-        [
-            ("Find…", "f", .command, #selector(findCommand)),
-            ("Replace…", "f", [.command, .alternate], #selector(replaceCommand)),
-            ("Find in Files…", "f", [.command, .shift], #selector(findInFilesCommand)),
-            ("Mark…", "m", [.command, .shift], #selector(markCommand)),
-            ("Find Next", "g", .command, #selector(findNextCommand)),
-            ("Find Previous", "g", [.command, .shift], #selector(findPreviousCommand)),
-            ("Use Selection for Find", "e", .command, #selector(useSelectionCommand)),
-            ("Incremental Search", "i", [.command, .alternate], #selector(incrementalCommand)),
-            ("Go To…", "l", .command, #selector(goToCommand)),
-            ("Toggle Bookmark", UIKeyCommand.f2, .command, #selector(toggleBookmarkCommand)),
-            ("Next Bookmark", UIKeyCommand.f2, [], #selector(nextBookmarkCommand)),
-            ("Previous Bookmark", UIKeyCommand.f2, .shift, #selector(previousBookmarkCommand)),
-            ("Next Search Result", UIKeyCommand.f4, [], #selector(nextResultCommand)),
-            ("Previous Search Result", UIKeyCommand.f4, .shift, #selector(previousResultCommand)),
-            ("Search Results Window", UIKeyCommand.f7, [], #selector(searchResultsCommand)),
-        ]
     }
 
     @objc func findCommand() { showFind(.find) }

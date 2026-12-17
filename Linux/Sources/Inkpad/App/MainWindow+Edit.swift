@@ -131,78 +131,26 @@ extension MainWindow {
 
     func lineOperation(_ tag: Int) {
         guard let document = activeDocument, !document.isReadOnly else { beep(); return }
-        let ops = LineOperations(editor: document.view)
-        func sort(_ kind: LineOperations.SortKind, descending: Bool = false) {
-            do {
-                try ops.sortLines(kind, descending: descending)
-            } catch let error as LineOperations.SortError {
-                showError("Sort Error", detail: error.message)
-            } catch {}
-        }
-        switch tag {
-        case 1: ops.duplicateLine()
-        case 2: ops.removeDuplicateLines()
-        case 3: ops.removeConsecutiveDuplicateLines()
-        case 4: ops.splitLines()
-        case 5: ops.joinLines()
-        case 6: ops.moveLines(up: true)
-        case 7: ops.moveLines(up: false)
-        case 8: ops.removeEmptyLines(includingBlank: false)
-        case 9: ops.removeEmptyLines(includingBlank: true)
-        case 10: ops.insertBlankLine(above: true)
-        case 11: ops.insertBlankLine(above: false)
-        case 20: sort(.reverse)
-        case 21: sort(.randomize)
-        case 30...46:
-            let kinds: [LineOperations.SortKind] = [.lexicographic, .ignoringCase, .locale, .integers, .decimalsComma, .decimalsDot, .length]
-            sort(kinds[(tag - 30) % 10], descending: tag >= 40)
-        default: break
-        }
+        do {
+            try EditDispatch.lineOperation(tag, editor: document.view)
+        } catch let error as LineOperations.SortError {
+            showError("Sort Error", detail: error.message)
+        } catch {}
     }
 
     func blankOperation(_ tag: Int) {
-        editable { editor in
-            let ops = LineOperations(editor: editor)
-            switch tag {
-            case 1: ops.trim(.trailing)
-            case 2: ops.trim(.leading)
-            case 3: ops.trim(.both)
-            case 4: ops.eolToSpace()
-            case 5: ops.trimAndEolToSpace()
-            case 6: ops.convertTabs(.tabToSpace)
-            case 7: ops.convertTabs(.spaceToTabAll)
-            case 8: ops.convertTabs(.spaceToTabLeading)
-            default: break
-            }
-        }
+        editable { EditDispatch.blankOperation(tag, editor: $0) }
     }
 
     func comment(_ tag: Int) {
         guard let document = activeDocument, !document.isReadOnly else { beep(); return }
-        let commands = EditCommands(editor: document.view)
-        let tokens = EditCommands.tokens(for: document.language)
-        let name = document.language.name
-        switch tag {
-        case 0: _ = commands.lineComment(.toggle, tokens: tokens, language: name)
-        case 1: _ = commands.lineComment(.comment, tokens: tokens, language: name)
-        case 2: _ = commands.lineComment(.uncomment, tokens: tokens, language: name)
-        case 3: commands.blockComment(tokens: tokens, language: name)
-        default: _ = commands.blockUncomment(tokens: tokens, language: name)
-        }
+        EditDispatch.comment(tag, editor: document.view, language: document.language)
     }
 
     /// Copy Current Full File path / Filename / Dir. Path, Copy All Filenames / File Paths.
     func clipboardText(for tag: Int) -> String? {
-        func path(_ d: Document) -> String { d.fileURL?.path ?? d.displayName }
-        func name(_ d: Document) -> String { d.fileURL?.lastPathComponent ?? d.displayName }
-        switch tag {
-        case 0: return activeDocument.map(path)
-        case 1: return activeDocument.map(name)
-        case 2: return activeDocument.map { $0.fileURL?.deletingLastPathComponent().path ?? "" }
-        case 3: return openDocuments.map { name($0) + "\n" }.joined()
-        case 4: return openDocuments.map { path($0) + "\n" }.joined()
-        default: return nil
-        }
+        func named(_ d: Document) -> EditDispatch.Named { EditDispatch.Named(url: d.fileURL, displayName: d.displayName) }
+        return EditDispatch.clipboardText(tag, active: activeDocument.map(named), all: openDocuments.map(named))
     }
 
     func readOnlyCommand(_ tag: Int) {
