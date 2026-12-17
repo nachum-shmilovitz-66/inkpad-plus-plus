@@ -103,6 +103,8 @@ targets:
         group: Shared
       - path: ../Inkpad/Sources/FindReplaceCore.swift
         group: Shared
+      - path: ../Inkpad/Sources/StyleConfiguratorCore.swift
+        group: Shared
       - path: ../Inkpad/Sources/Session.swift
         group: Shared
       - path: ../Inkpad/Sources/ShortcutMapper.swift

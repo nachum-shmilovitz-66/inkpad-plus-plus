@@ -60,10 +60,12 @@ enum FileStatusPreferences {
     static let updateSilentlyKey = "FileStatusUpdateSilently"
 
     static var isEnabled: Bool {
-        AppEnvironment.defaults.object(forKey: enabledKey) as? Bool ?? true
+        get { AppEnvironment.defaults.object(forKey: enabledKey) as? Bool ?? true }
+        set { AppEnvironment.defaults.set(newValue, forKey: enabledKey) }
     }
 
     static var updateSilently: Bool {
-        AppEnvironment.defaults.bool(forKey: updateSilentlyKey)
+        get { AppEnvironment.defaults.bool(forKey: updateSilentlyKey) }
+        set { AppEnvironment.defaults.set(newValue, forKey: updateSilentlyKey) }
     }
 }

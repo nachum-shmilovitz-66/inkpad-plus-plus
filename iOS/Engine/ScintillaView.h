@@ -27,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Sends a message to Scintilla, as SendMessage would on Windows.
 - (sptr_t) message: (unsigned int) message wParam: (uptr_t) wParam lParam: (sptr_t) lParam;
+/// `name` if iOS has that font family, else Menlo (SCI_STYLESETFONT goes through this).
++ (NSString *) availableFontFamily: (NSString *) name;
 
 /// The whole text as UTF-8 (the documents are always UTF-8 inside Scintilla).
 @property(nonatomic, copy) NSString *string;

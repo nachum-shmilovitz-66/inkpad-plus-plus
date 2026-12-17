@@ -333,6 +333,13 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   (`bottomDock`); Search menu = the magnifying-glass button; Go To is an alert; a tap in the bookmark margin
   toggles a bookmark. `ScintillaView.showsKeyboard = NO` lets the read-only results pane take hardware keys
   without the software keyboard.
+- I4 (MAC-103): the Style Configurator's logic is the shared `StyleConfiguratorCore` (`#if os(Linux) || os(iOS)`);
+  Linux's `StyleConfiguratorWindow` and iOS's `StyleConfiguratorModel` (SwiftUI `StyleConfiguratorView`, a medium
+  sheet so the preview shows above it) subclass it. Settings is SwiftUI (`SettingsView` over `PreferencesModel`,
+  bound to the shared `Preferences`; pages as Linux's). ⋯ › View (Show All Characters, Word Wrap, zoom) and
+  ⋯ › Settings (Theme, Style Configurator…, Settings…); ⌘+ ⌘- ⌘0 ⌘,. Themes and preferences repaint every tab
+  (`applyThemeEverywhere`). Fonts iOS lacks (DejaVu Sans Mono, Consolas…) become Menlo in SCI_STYLESETFONT
+  (`ScintillaView.availableFontFamily`).
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

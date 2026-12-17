@@ -750,7 +750,19 @@ CGPoint ScintillaIOS::CaretPoint() {
 }
 
 - (sptr_t) message: (unsigned int) message wParam: (uptr_t) wParam lParam: (sptr_t) lParam {
+	// Theme fonts iOS does not have (DejaVu Sans Mono, Consolas, Courier New's Windows
+	// cousins…) would fall back to a proportional font: code fonts become Menlo instead.
+	if (message == SCI_STYLESETFONT && lParam) {
+		NSString *name = [ScintillaView availableFontFamily: @(reinterpret_cast<const char *>(lParam))];
+		return sci->WndProc(Message::StyleSetFont, wParam, reinterpret_cast<sptr_t>(name.UTF8String));
+	}
 	return sci->WndProc(static_cast<Message>(message), wParam, lParam);
+}
+
++ (NSString *) availableFontFamily: (NSString *) name {
+	if (name.length == 0 || [UIFont fontNamesForFamilyName: name].count > 0 || [UIFont fontWithName: name size: 12])
+		return name;
+	return @"Menlo";
 }
 
 

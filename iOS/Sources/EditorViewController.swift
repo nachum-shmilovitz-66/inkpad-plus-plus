@@ -17,6 +17,10 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     let searchResults = SearchResultsPanel()
     let incrementalBar = IncrementalSearchBar()
     let bottomDock = UIStackView()
+    /// Settings and the Style Configurator (MAC-103).
+    private(set) lazy var styleConfigurator = makeStyleConfigurator()
+    let preferencesModel = PreferencesModel()
+    var observers: [NSObjectProtocol] = []
     private var nextUntitledNumber = 1
 
     /// Where the session is kept; nil keeps none (tests).
@@ -45,12 +49,16 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    deinit { diskTimer?.invalidate() }
+    deinit {
+        diskTimer?.invalidate()
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         setUpSearch()
+        observeThemeAndPreferences()
         for bar in [tabStrip, statusBar, bottomDock] as [UIView] {
             bar.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(bar)
@@ -386,6 +394,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
                 completion(self.map { [$0.makeRecentFilesMenu(), $0.makeLanguageMenu(), $0.makeEncodingMenu(),
                                        $0.makeLineEndingMenu(), $0.makeReadOnlyAction()] } ?? [])
             },
+            UIDeferredMenuElement.uncached { [weak self] completion in
+                completion(self.map { [$0.makeViewMenu(), $0.makeSettingsMenu()] } ?? [])
+            },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Close", image: UIImage(systemName: "xmark")) { [weak self] _ in
                     guard let self else { return }
@@ -540,7 +551,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             command("Close All", "w", [.command, .shift], #selector(closeAllCommand)),
             command("Next Tab", "\t", .control, #selector(nextTabCommand)),
             command("Previous Tab", "\t", [.control, .shift], #selector(previousTabCommand)),
-        ] + searchKeyCommands.map { command($0.title, $0.input, $0.modifiers, $0.action) }
+        ] + (searchKeyCommands + viewKeyCommands).map { command($0.title, $0.input, $0.modifiers, $0.action) }
     }
 
     @objc private func newDocumentCommand() { newDocument().view.focus() }
