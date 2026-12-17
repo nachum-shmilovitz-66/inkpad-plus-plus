@@ -1,0 +1,1 @@
+../../../../Inkpad/Sources/FindReplaceCore.swift

@@ -322,6 +322,17 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   (…/Data/Application/<UUID>/) on every reinstall and update: `FileBookmarks.rebased` moves stored paths
   into the current one. File Status Auto-Detection uses the shared policy, checked every 2 s and on return
   to the foreground. Not ported: tail -f monitoring.
+- I3 (MAC-102): search. The Find / Replace dialog's logic is the shared `FindReplaceCore` and the Search
+  results pane's is `SearchResultsPane` (both `#if os(Linux) || os(iOS)`; the Mac keeps its AppKit
+  controllers). Linux's `FindReplaceDialog` / `SearchResultsPanel` and iOS's `FindReplacePanel` /
+  `SearchResultsPanel` subclass them and supply the controls through the overridable hooks (`text(of:)`,
+  `present`, `statusDidChange`, `runFindInFiles`…). iOS: a short sheet (one detent, so the keyboard does not
+  take it to the top) leaves the editor usable above it; the core's yes/no questions are asked first with an
+  alert (`ask`); Find in Files searches a folder picked in Files (kept security-scoped, bookmarked) and
+  defaults to the app's folder. Results panel and incremental search bar dock under the editor
+  (`bottomDock`); Search menu = the magnifying-glass button; Go To is an alert; a tap in the bookmark margin
+  toggles a bookmark. `ScintillaView.showsKeyboard = NO` lets the read-only results pane take hardware keys
+  without the software keyboard.
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

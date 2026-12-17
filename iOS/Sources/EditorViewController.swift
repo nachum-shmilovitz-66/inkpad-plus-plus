@@ -11,6 +11,12 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     var document: Document { tabs.active! }
     let tabStrip = TabStripView()
     let statusBar = StatusBarView()
+    /// Search (MAC-102): the Find / Replace sheet, the Search results panel and the incremental
+    /// search bar, the last two docked under the editor.
+    private(set) lazy var findPanel = makeFindPanel()
+    let searchResults = SearchResultsPanel()
+    let incrementalBar = IncrementalSearchBar()
+    let bottomDock = UIStackView()
     private var nextUntitledNumber = 1
 
     /// Where the session is kept; nil keeps none (tests).
@@ -26,7 +32,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     /// What the document picker would do: tests replace it to pick a URL without UI.
     var pickerPresenter: ((UIDocumentPickerViewController) -> Void)?
 
-    private enum PickerPurpose { case open, saveAs }
+    private enum PickerPurpose { case open, saveAs, searchFolder }
     private var pickerPurpose: PickerPurpose = .open
 
     init(sessionURL: URL? = nil) {
@@ -44,7 +50,8 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        for bar in [tabStrip, statusBar] as [UIView] {
+        setUpSearch()
+        for bar in [tabStrip, statusBar, bottomDock] as [UIView] {
             bar.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(bar)
         }
@@ -56,6 +63,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             statusBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             // The keyboard pushes the status bar (and so the editor's bottom) up.
             statusBar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            bottomDock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomDock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomDock.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
         ])
         tabStrip.onSelect = { [weak self] in self?.select($0) }
         tabStrip.onClose = { [weak self] index in
@@ -74,6 +84,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: makeMoreMenu()),
             UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.down"), primaryAction: UIAction(title: "Save") { [weak self] _ in self?.save() }),
+            UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+                completion(self?.makeSearchMenu().children ?? [])
+            }])),
         ]
         showActiveDocument()
         if let sessionURL, let state = SessionStore.load(from: sessionURL) { restore(state) }
@@ -104,14 +117,15 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         if editor.superview !== view {
             editor.delegate = self
             editor.translatesAutoresizingMaskIntoConstraints = false
-            view.insertSubview(editor, belowSubview: statusBar)
+            view.insertSubview(editor, belowSubview: bottomDock)
             NSLayoutConstraint.activate([
                 editor.topAnchor.constraint(equalTo: tabStrip.bottomAnchor),
                 editor.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 editor.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                editor.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+                editor.bottomAnchor.constraint(equalTo: bottomDock.topAnchor),
             ])
         }
+        incrementalBar.resetCount()
         refresh()
     }
 
@@ -329,16 +343,24 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         }
     }
 
+    /// Find in Files' folder, chosen in Files.
+    func showFolderPicker() {
+        pickerPurpose = .searchFolder
+        presentPicker(UIDocumentPickerViewController(forOpeningContentTypes: [.folder]))
+    }
+
     private func presentPicker(_ picker: UIDocumentPickerViewController) {
         picker.delegate = self
         if let pickerPresenter { pickerPresenter(picker); return }
-        present(picker, animated: true)
+        (presentedViewController ?? self).present(picker, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         switch pickerPurpose {
         case .open:
             for url in urls { open(url) }
+        case .searchFolder:
+            if let url = urls.first { findPanel.useDirectory(url) }
         case .saveAs:
             // The exported copy is now at `url`: the document follows it there.
             guard let url = urls.first else { return }
@@ -518,7 +540,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             command("Close All", "w", [.command, .shift], #selector(closeAllCommand)),
             command("Next Tab", "\t", .control, #selector(nextTabCommand)),
             command("Previous Tab", "\t", [.control, .shift], #selector(previousTabCommand)),
-        ]
+        ] + searchKeyCommands.map { command($0.title, $0.input, $0.modifiers, $0.action) }
     }
 
     @objc private func newDocumentCommand() { newDocument().view.focus() }
@@ -550,8 +572,15 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
 
     func notification(_ notification: UnsafeMutablePointer<SCNotification>) {
         switch Int32(notification.pointee.nmhdr.code) {
-        case SCN_UPDATEUI, SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT, SCN_MODIFIED:
+        case SCN_MODIFIED:
+            incrementalBar.resetCount()
             refresh()
+        case SCN_UPDATEUI, SCN_SAVEPOINTREACHED, SCN_SAVEPOINTLEFT:
+            refresh()
+        case SCN_MARGINCLICK where Int(notification.pointee.margin) == Margin.symbol && notification.pointee.modifiers == 0:
+            // A tap in the bookmark margin toggles the line's bookmark, as a click does upstream.
+            let editor = document.view
+            Marker(editor: editor).toggleBookmark(editor.send(SCI_LINEFROMPOSITION, Int(notification.pointee.position)))
         default:
             break
         }

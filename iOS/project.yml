@@ -99,6 +99,10 @@ targets:
         group: Shared
       - path: ../Inkpad/Sources/SearchResults.swift
         group: Shared
+      - path: ../Inkpad/Sources/SearchResultsPane.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FindReplaceCore.swift
+        group: Shared
       - path: ../Inkpad/Sources/Session.swift
         group: Shared
       - path: ../Inkpad/Sources/ShortcutMapper.swift
@@ -206,6 +210,8 @@ targets:
       - path: ../InkpadTests/RecentFilesTests.swift
         group: SharedTests
       - path: ../InkpadTests/SafeXMLTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/SearchResultsTests.swift
         group: SharedTests
       - path: ../InkpadTests/SessionTests.swift
         group: SharedTests

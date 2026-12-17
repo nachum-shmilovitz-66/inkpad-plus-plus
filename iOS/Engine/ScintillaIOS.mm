@@ -718,6 +718,7 @@ CGPoint ScintillaIOS::CaretPoint() {
 		editMenu = [[UIEditMenuInteraction alloc] initWithDelegate: self];
 		[self addInteraction: editMenu];
 		_editable = YES;
+		_showsKeyboard = YES;
 	}
 	return self;
 }
@@ -778,6 +779,16 @@ CGPoint ScintillaIOS::CaretPoint() {
 
 - (BOOL) canBecomeFirstResponder {
 	return YES;
+}
+
+// An empty input view keeps the software keyboard away when showsKeyboard is NO.
+- (UIView *) inputView {
+	if (_showsKeyboard)
+		return nil;
+	static UIView *none;
+	if (!none)
+		none = [[UIView alloc] initWithFrame: CGRectZero];
+	return none;
 }
 
 - (BOOL) becomeFirstResponder {

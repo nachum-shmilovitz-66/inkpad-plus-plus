@@ -34,6 +34,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Whether typing reaches the document (SCI_SETREADONLY's inverse).
 @property(nonatomic, getter=isEditable) BOOL editable;
 
+/// Whether becoming first responder brings up the software keyboard (default YES). A read-only
+/// pane such as Search results sets NO: it still takes focus, so hardware keys reach it.
+@property(nonatomic) BOOL showsKeyboard;
+
 /// Shows the keyboard: the editor becomes first responder.
 - (void) focus;
 

@@ -1,37 +1,11 @@
 /// upstream's Find / Replace dialog on Linux (MAC-93): one modeless window with Find, Replace,
-/// Find in Files and Mark tabs, the same options, search modes and status line as the Mac's
-/// FindReplaceController, driving the shared SearchEngine, Marker and FindInFilesJob. The menu's
-/// Find Next / Find Previous (F3 / Shift+F3) use the dialog's text and options even while it is hidden.
-final class FindReplaceDialog {
-    enum Tab: Int, CaseIterable { case find, replace, findInFiles, mark }
-
-    /// The editor the dialog acts on: the main window's active document.
-    var editorProvider: () -> ScintillaView?
-    /// Find All's documents: the active one and every open one.
-    var documentsProvider: () -> (current: SearchDocument?, all: [SearchDocument]) = { (nil, []) }
-    /// Where Find All's results go: the Search results panel.
-    var resultsSink: (SearchResultsBlock) -> Void = { _ in }
-    /// Yes/no questions (Replace in Files, Replace All in All Opened Documents). Tests replace it.
-    var confirm: (_ text: String, _ detail: String, _ yes: String) -> Bool = { _, _, _ in false }
+/// Find in Files and Mark tabs over the shared FindReplaceCore (the same options, search modes and
+/// status line as the Mac's FindReplaceController). The menu's Find Next / Find Previous (F3 /
+/// Shift+F3) use the dialog's text and options even while it is hidden.
+final class FindReplaceDialog: FindReplaceCore {
     /// Chooses Find in Files' directory. Tests replace it.
     var chooseDirectory: (_ current: String) -> String? = { _ in nil }
-    /// Find in Files runs a slice of files per main-loop turn behind a progress window; the tests
-    /// and macros run it in one go.
-    var runsFindInFilesSynchronously = false
-    /// A search the macro recorder should see (MAC-95).
-    var onRecord: ((SearchMacroStep) -> Void)?
-    private(set) var runningJob: FindInFilesJob?
     private var progress: FindInFilesProgressWindow?
-
-    private let defaults: UserDefaults
-    private(set) var options: SearchOptions { didSet { syncControls(); saveState() } }
-    private(set) var findHistory: FindHistory
-    private(set) var replaceHistory: FindHistory
-    private(set) var filterHistory: FindHistory
-    private(set) var directoryHistory: FindHistory
-    private(set) var status: SearchStatus?
-    private(set) var statusHint: String?
-    private(set) var tab: Tab = .find
     private var isSyncing = false
 
     let window: Widget
@@ -59,368 +33,127 @@ final class FindReplaceDialog {
     private var buttons: [String: Widget] = [:]
     let statusLabel = gtkLabel("")
 
-    private static let optionsKey = "FindOptions"
-    private static let findHistoryKey = "FindHistory"
-    private static let replaceHistoryKey = "ReplaceHistory"
-    private static let filterHistoryKey = "FindInFilesFilterHistory"
-    private static let directoryHistoryKey = "FindInFilesDirectoryHistory"
-
     init(parent: Widget?, defaults: UserDefaults = AppEnvironment.defaults, editorProvider: @escaping () -> ScintillaView?) {
         self.parent = parent
-        self.defaults = defaults
-        self.editorProvider = editorProvider
-        options = defaults.data(forKey: Self.optionsKey).flatMap { try? JSONDecoder().decode(SearchOptions.self, from: $0) }
-            ?? SearchOptions()
-        options.inSelection = false
-        findHistory = FindHistory(defaults.stringArray(forKey: Self.findHistoryKey) ?? [])
-        replaceHistory = FindHistory(defaults.stringArray(forKey: Self.replaceHistoryKey) ?? [])
-        filterHistory = FindHistory(defaults.stringArray(forKey: Self.filterHistoryKey) ?? [])
-        directoryHistory = FindHistory(defaults.stringArray(forKey: Self.directoryHistoryKey) ?? [])
         window = gtkToolWindow("Find", parent: parent)
+        super.init(defaults: defaults, editorProvider: editorProvider)
+        copyToClipboard = { Clipboard.copy($0) }
         build()
-        reloadHistoryLists()
-        syncControls()
+        historiesDidChange()
+        optionsDidChange()
         setTab(.find)
     }
 
-    // MARK: - Text
-
-    var findText: String {
-        get { entryText(findField) }
-        set { setEntryText(findField, newValue) }
-    }
-    var replaceText: String {
-        get { entryText(replaceField) }
-        set { setEntryText(replaceField, newValue) }
-    }
-    var directory: String {
-        get { entryText(directoryField) }
-        set { setEntryText(directoryField, newValue) }
-    }
-    var filters: String {
-        get { entryText(filtersField) }
-        set { setEntryText(filtersField, newValue) }
-    }
-    var isShown: Bool { isVisible(window) }
     var statusText: String { labelText(statusLabel) }
 
     func button(_ title: String) -> Widget? { buttons[title] }
 
-    // MARK: - Opening
+    // MARK: - Hooks
 
-    /// Search › Find… / Replace… / Find in Files… / Mark…: seeds Find what from the selection or
-    /// the word at the caret and focuses it.
-    func show(_ tab: Tab) {
-        seedFromSelection()
-        setTab(tab)
-        updateSelectionDependentControls(autoCheck: true)
+    private func combo(_ field: Field) -> Widget {
+        switch field {
+        case .find: return findField
+        case .replace: return replaceField
+        case .filters: return filtersField
+        case .directory: return directoryField
+        }
+    }
+
+    override func text(of field: Field) -> String { entryText(combo(field)) }
+    override func setText(_ text: String, of field: Field) { setEntryText(combo(field), text) }
+
+    override var isShown: Bool { isVisible(window) }
+
+    override func present() {
         if !isShown { gtk_window_set_position(gcast(raw(window)), GTK_WIN_POS_CENTER_ON_PARENT) }
         gtk_widget_show(window)
         gtk_window_present(gcast(raw(window)))
         gtk_widget_grab_focus(entryOf(findField))
     }
 
-    func close() { gtk_widget_hide(window) }
+    override func close() { gtk_widget_hide(window) }
 
-    private func seedFromSelection() {
-        let prefs = Preferences.current
-        guard prefs.fillFindWithSelection, let editor = editorProvider(),
-              let text = Self.seedText(from: editor, maxCharacters: prefs.fillFindMaxCharacters,
-                                       selectWord: prefs.selectWordUnderCaret) else { return }
-        findText = text
+    override func beep() { Inkpad.beep() }
+
+    override func directoryIsMissing() {
+        beep()
+        gtk_widget_grab_focus(entryOf(directoryField))
     }
 
-    static let seedLengthLimit = 1024
-
-    /// upstream's setSearchTextWithSettings: 1 to 1024 characters of selection; with no selection
-    /// the word at the caret is selected and used.
-    static func seedText(from editor: ScintillaView, maxCharacters: Int = seedLengthLimit, selectWord: Bool = true) -> String? {
-        var start = editor.send(SCI_GETSELECTIONSTART), end = editor.send(SCI_GETSELECTIONEND)
-        if start == end {
-            guard selectWord else { return nil }
-            start = editor.send(SCI_WORDSTARTPOSITION, start, 1)
-            end = editor.send(SCI_WORDENDPOSITION, end, 1)
-            guard end > start else { return nil }
-            editor.send(SCI_SETSEL, start, end)
-        }
-        let text = String(decoding: editor.utf8Bytes()[start..<end], as: UTF8.self)
-        return (1...max(maxCharacters, 1)).contains(text.count) ? text : nil
-    }
-
-    // MARK: - Commands
-
-    func findNext(reversed: Bool = false) {
-        guard let editor = editorProvider() else { return }
-        let text = findText
-        guard !text.isEmpty else { show(.find); return }
-        var opts = options
-        if reversed {
-            guard opts.mode != .regex else { report(SearchMessages.regexBackward); return }
-            opts.backward.toggle()
-        }
-        let outcome = SearchEngine(editor: editor).findNext(text, options: opts)
-        remember(find: text)
-        switch outcome {
-        case .found(_, let wrapped):
-            report(wrapped ? (opts.effectiveBackward ? SearchMessages.topReached : SearchMessages.endReached) : nil)
-        case .notFound:
-            report(SearchMessages.cantFind(text, scope: findScope(opts)), hint: SearchMessages.hint(for: opts))
-        case .invalidRegex:
-            report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+    static func color(_ kind: SearchStatusKind) -> String {
+        switch kind {
+        case .notFound: return "#c01c28"
+        case .message: return "#1c71d8"
+        case .wrapped: return "#26a269"
+        case .warning: return "#e66100"
         }
     }
 
-    func replace() {
-        guard let editor = editorProvider() else { return }
-        let text = findText, replacement = replaceText
-        guard !text.isEmpty else { return }
-        remember(find: text, replace: replacement)
-        switch SearchEngine(editor: editor).replace(text, with: replacement, options: options,
-                                                    stopAfterReplacing: Preferences.current.replaceStopsWithoutFindingNext) {
-        case .replacedOnly: report(SearchMessages.replacedOnly)
-        case .readOnly: report(SearchMessages.replaceReadOnly)
-        case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-        case .notFound: report(SearchMessages.replaceNotFound(scope: findScope(options)), hint: SearchMessages.hint(for: options))
-        case .foundOnly: report(nil)
-        case .replaced(let next):
-            switch next {
-            case .found(_, wrapped: true):
-                report(options.effectiveBackward ? SearchMessages.replaceTopReached : SearchMessages.replaceEndReached)
-            case .found: report(SearchMessages.replacedNextFound)
-            case .notFound: report(SearchMessages.replacedNoMore)
-            case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-            }
+    override func statusDidChange() {
+        if let status {
+            let escaped = takeString(g_markup_escape_text(status.text, -1)) ?? status.text
+            gtk_label_set_markup(gcast(raw(statusLabel)), "<span foreground=\"\(Self.color(status.kind))\">\(escaped)</span>")
+        } else {
+            gtk_label_set_text(gcast(raw(statusLabel)), "")
+        }
+        gtk_widget_set_tooltip_text(statusLabel, statusHint)
+    }
+
+    override func historiesDidChange() {
+        for (field, history) in [(findField, findHistory), (replaceField, replaceHistory),
+                                 (filtersField, filterHistory), (directoryField, directoryHistory)] {
+            setComboItems(field, history.items)
         }
     }
 
-    func replaceAll() {
-        guard let editor = editorProvider() else { return }
-        let text = findText, replacement = replaceText
-        guard !text.isEmpty else { return }
-        remember(find: text, replace: replacement)
-        switch SearchEngine(editor: editor).replaceAll(text, with: replacement, options: options) {
-        case .readOnly: report(SearchMessages.replaceAllReadOnly)
-        case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-        case .done(let n, let scope): report(SearchMessages.replacedAll(n, scope: scope))
-        }
-        updateSelectionDependentControls(autoCheck: false)
+    override func tabDidChange() {
+        isSyncing = true
+        setOn(tabButtons[tab.rawValue], true)
+        isSyncing = false
+        let replacing = tab == .replace, marking = tab == .mark, inFiles = tab == .findInFiles
+        gtk_window_set_title(gcast(raw(window)), Self.tabTitles[tab.rawValue])
+        replaceRow.forEach { setVisible($0, replacing || inFiles) }
+        filesRows.forEach { setVisible($0, inFiles) }
+        setVisible(bookmarkLineBox, marking)
+        setVisible(purgeBox, marking)
+        setVisible(backwardBox, !inFiles && !marking)
+        setVisible(wrapBox, !inFiles)
+        setVisible(inSelectionBox, !inFiles)
+        setVisible(subfoldersBox, inFiles)
+        setVisible(hiddenFoldersBox, inFiles)
+        let shown = Self.commands[tab]!.map(\.title)
+        for (title, widget) in buttons where title != "Close" { setVisible(widget, shown.contains(title)) }
+        gtk_window_resize(gcast(raw(window)), 1, 1)
     }
 
-    func count() {
-        guard let editor = editorProvider() else { return }
-        let text = findText
-        guard !text.isEmpty else { return }
-        remember(find: text)
-        switch SearchEngine(editor: editor).count(text, options: options) {
-        case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-        case .readOnly: break
-        case .done(let n, let scope):
-            report(SearchMessages.count(n, scope: scope), hint: n == 0 ? SearchMessages.hint(for: options) : nil)
-        }
+    override func inSelectionUsabilityDidChange() { setEnabled(inSelectionBox, isInSelectionUsable) }
+
+    override func optionsDidChange() {
+        guard inSelectionBox != nil else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        setOn(inSelectionBox, options.inSelection)
+        setOn(backwardBox, options.effectiveBackward)
+        setEnabled(backwardBox, options.mode != .regex)
+        setOn(wholeWordBox, options.effectiveWholeWord)
+        setEnabled(wholeWordBox, options.mode != .regex)
+        setOn(matchCaseBox, options.matchCase)
+        setOn(wrapBox, options.wrapAround)
+        setOn(normalRadio, options.mode == .normal)
+        setOn(extendedRadio, options.mode == .extended)
+        setOn(regexRadio, options.mode == .regex)
+        setOn(dotNewlineBox, options.effectiveDotMatchesNewline)
+        setEnabled(dotNewlineBox, options.mode == .regex)
+        setOn(subfoldersBox, options.inAllSubfolders)
+        setOn(hiddenFoldersBox, options.inHiddenFolders)
+        setOn(bookmarkLineBox, options.bookmarkLine)
+        setOn(purgeBox, options.purge)
     }
 
-    /// Find All in Current Document / in All Opened Documents: the hits go to the Search results
-    /// panel. With hits the dialog steps aside, as upstream's does.
-    func findAll(inOpenedDocuments: Bool) {
-        let text = findText
-        guard !text.isEmpty else { return }
-        let (current, all) = documentsProvider()
-        let documents = inOpenedDocuments ? all : current.map { [$0] } ?? []
-        guard !documents.isEmpty else { return }
-        remember(find: text)
-        var opts = options
-        if inOpenedDocuments { opts.inSelection = false }
-        var files: [SearchResultsFile] = []
-        var total = 0
-        for document in documents {
-            switch SearchEngine(editor: document.editor).findAll(text, options: opts, path: document.path) {
-            case .invalidRegex:
-                report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-                return
-            case .found(let hits) where !hits.isEmpty:
-                let count = hits.reduce(0) { $0 + $1.ranges.count }
-                files.append(SearchResultsFile(path: document.path, header: SearchResultsFormat.fileHeader(path: document.path, hits: count), hits: hits))
-                total += count
-            case .found:
-                break
-            }
-        }
-        let limited = !inOpenedDocuments && isLimitedToSelection(documents[0].editor, opts)
-        let header = SearchResultsFormat.searchHeader(term: text, hits: total, files: files.count, searched: documents.count,
-                                                      inSelection: limited, options: opts)
-        report(nil)
-        resultsSink(SearchResultsBlock(header: header, files: files, hitCount: total))
-        if total > 0 && !Preferences.current.findDialogStaysOpen { close() }
-    }
-
-    private func isLimitedToSelection(_ editor: ScintillaView, _ opts: SearchOptions) -> Bool {
-        guard opts.inSelection, SearchEngine(editor: editor).hasUsableSelection else { return false }
-        return !(editor.send(SCI_GETSELECTIONSTART) == 0 && editor.send(SCI_GETSELECTIONEND) == editor.send(SCI_GETLENGTH))
-    }
-
-    func replaceAllInOpenedDocuments() {
-        let text = findText, replacement = replaceText
-        guard !text.isEmpty else { return }
-        if Preferences.current.confirmReplaceInAllOpened,
-           !confirm("Are you sure?", "Are you sure you want to replace all occurrences in all open documents?", "Replace All") { return }
-        remember(find: text, replace: replacement)
-        var opts = options
-        opts.inSelection = false
-        opts.wrapAround = true
-        var total = 0
-        for document in documentsProvider().all where document.editor.send(SCI_GETREADONLY) == 0 {
-            switch SearchEngine(editor: document.editor).replaceAll(text, with: replacement, options: opts) {
-            case .invalidRegex:
-                report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-                return
-            case .done(let n, _): total += n
-            case .readOnly: break
-            }
-        }
-        report(SearchMessages.replacedInOpenedFiles(total))
-    }
-
-    func markAll() {
-        guard let editor = editorProvider() else { return }
-        let text = findText
-        guard !text.isEmpty else { return }
-        remember(find: text)
-        switch Marker(editor: editor).markAll(text, options: options, bookmarkLine: options.bookmarkLine, purge: options.purge) {
-        case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-        case .readOnly: break
-        case .done(let n, let scope):
-            report(SearchMessages.marked(n, scope: scope), hint: n == 0 ? SearchMessages.hint(for: options) : nil)
-        }
-    }
-
-    func clearMarks() {
-        guard let editor = editorProvider() else { return }
-        Marker(editor: editor).clearMarks(inSelection: options.inSelection && SearchEngine(editor: editor).hasUsableSelection,
-                                          bookmarkLine: options.bookmarkLine)
-        report(nil)
-    }
-
-    func copyMarkedText() {
-        guard let editor = editorProvider(), let text = Marker(editor: editor).markedText([MarkIndicator.findMark]) else { return }
-        Clipboard.copy(text)
-    }
-
-    /// Use Selection for Find (Ctrl+E on the Mac's ⌘E): the selection becomes Find what.
-    func useSelectionForFind() {
-        guard let editor = editorProvider(), let text = Self.seedText(from: editor) else { beep(); return }
-        findText = text
-    }
-
-    /// Select and Find Next / Previous (Ctrl+F3 / Ctrl+Shift+F3): the selection or the word at
-    /// the caret, searched in Normal mode with the dialog's case, word and wrap options.
-    func selectAndFindNext(reversed: Bool) {
-        guard let editor = editorProvider(), let text = Self.seedText(from: editor) else { beep(); return }
-        findText = text
-        var opts = options
-        opts.mode = .normal
-        opts.backward = reversed
-        let outcome = SearchEngine(editor: editor).findNext(text, options: opts)
-        remember(find: text)
-        switch outcome {
-        case .found(_, let wrapped):
-            report(wrapped ? (reversed ? SearchMessages.topReached : SearchMessages.endReached) : nil)
-        case .notFound, .invalidRegex:
-            report(SearchMessages.cantFind(text, scope: findScope(opts)))
-        }
-    }
-
-    // MARK: - Macros (MAC-95)
-
-    func currentSearchStep(_ operation: SearchMacroStep.Operation) -> SearchMacroStep {
-        SearchMacroStep(operation: operation, findText: findText, replaceText: replaceText,
-                        options: options, directory: directory, filters: filters)
-    }
-
-    private func record(_ operation: SearchMacroStep.Operation) { onRecord?(currentSearchStep(operation)) }
-
-    /// Playback of a recorded dialog operation; the dialog's own state is put back afterwards.
-    func perform(_ step: SearchMacroStep) {
-        let saved = (findText, replaceText, options, directory, filters)
-        findText = step.findText
-        replaceText = step.replaceText
-        options = step.options
-        directory = step.directory
-        filters = step.filters
-        let synchronous = runsFindInFilesSynchronously
-        runsFindInFilesSynchronously = true
-        switch step.operation {
-        case .findNext: findNext()
-        case .findPrevious: findNext(reversed: true)
-        case .replace: replace()
-        case .replaceAll: replaceAll()
-        case .count: count()
-        case .markAll: markAll()
-        case .clearMarks: clearMarks()
-        case .findAllInCurrent: findAll(inOpenedDocuments: false)
-        case .findAllInOpened: findAll(inOpenedDocuments: true)
-        case .replaceAllInOpened: replaceAllInOpenedDocuments()
-        case .findInFiles: findInFiles(replacing: false)
-        case .replaceInFiles: findInFiles(replacing: true)
-        }
-        runsFindInFilesSynchronously = synchronous
-        (findText, replaceText, options, directory, filters) = saved
-    }
-
-    // MARK: - Find in Files
-
-    /// "<<": the folder of the active document.
-    func fillDirectoryFromActiveDocument() {
-        guard let path = documentsProvider().current?.path, path.hasPrefix("/") else { return }
-        let folder = (path as NSString).deletingLastPathComponent
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue {
-            directory = folder
-        }
-    }
-
-    /// Find All / Replace in Files: every file under Directory matching Filters. Open documents
-    /// are searched in their editor (unsaved edits included) and saved after a replace.
-    func findInFiles(replacing: Bool) {
-        guard runningJob == nil else { return }
-        let text = findText, replacement = replaceText
-        let folder = (directory as NSString).expandingTildeInPath.trimmingCharacters(in: .whitespaces)
-        var isDirectory: ObjCBool = false
-        guard !folder.isEmpty, FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else {
-            beep()
-            gtk_widget_grab_focus(entryOf(directoryField))
-            return
-        }
-        let filter = FileFilter(filters)
-        filters = filter.text
-        if replacing && !confirm("Are you sure?", "Are you sure you want to replace all occurrences in:\n\n\(directory)\n\nFor file type:\n\n\(filter.text)", "Replace") {
-            return
-        }
-        remember(find: text, replace: replacing ? replacement : nil)
-        filterHistory.add(filter.text)
-        directoryHistory.add(directory)
-        reloadHistoryLists()
-        saveState()
-
-        let opts = options
-        let open = Dictionary(documentsProvider().all.compactMap { document -> (String, FindInFilesJob.OpenDocument)? in
-            guard document.path.hasPrefix("/") else { return nil }
-            let key = URL(fileURLWithPath: document.path).resolvingSymlinksInPath().path
-            return (key, FindInFilesJob.OpenDocument(editor: document.editor, save: document.save ?? {}))
-        }, uniquingKeysWith: { first, _ in first })
-        let makeJob: ([URL]) -> FindInFilesJob = { files in
-            FindInFilesJob(text: text, kind: replacing ? .replace(replacement) : .findAll, options: opts, files: files) {
-                open[$0.resolvingSymlinksInPath().path]
-            }
-        }
-        let root = URL(fileURLWithPath: folder, isDirectory: true)
-
-        if runsFindInFilesSynchronously {
-            let files = FileCollector.files(in: root, filter: filter, recursive: opts.inAllSubfolders,
-                                            includeHiddenFolders: opts.inHiddenFolders) ?? []
-            finish(makeJob(files).runToCompletion())
-            return
-        }
-
+    /// The folder walk runs on a background thread; the search itself on the main loop, a slice
+    /// per turn, so the progress window keeps drawing and Cancel is heard.
+    override func runFindInFiles(root: URL, filter: FileFilter, options opts: SearchOptions, replacing: Bool,
+                                 makeJob: @escaping ([URL]) -> FindInFilesJob) {
         let progress = FindInFilesProgressWindow(title: replacing ? "Replace In Files progress..." : "Find In Files progress...", parent: parent)
         self.progress = progress
         let cancelled = CancelFlag()
@@ -428,9 +161,7 @@ final class FindReplaceDialog {
             cancelled.set()
             self?.runningJob?.cancel()
         }
-        progress.showDiscovering(folder)
-        // The folder walk runs on a background thread; the search itself on the main loop, a
-        // slice per turn, so the window keeps drawing and Cancel is heard.
+        progress.showDiscovering(root.path)
         Thread.detachNewThread {
             let files = FileCollector.files(in: root, filter: filter, recursive: opts.inAllSubfolders,
                                             includeHiddenFolders: opts.inHiddenFolders, isCancelled: { cancelled.isSet })
@@ -457,140 +188,6 @@ final class FindReplaceDialog {
     private func endProgress() {
         progress?.close()
         progress = nil
-    }
-
-    private func finish(_ outcome: FindInFilesJob.Outcome) {
-        switch outcome {
-        case .invalidRegex:
-            report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-        case .found(let block):
-            report(nil)
-            resultsSink(block)
-            if block.hitCount > 0 && !Preferences.current.findDialogStaysOpen { close() }
-        case .replaced(let n, let failed):
-            report(SearchMessages.replacedInFiles(n), hint: failed.isEmpty ? nil : "Could not write:\n" + failed.joined(separator: "\n"))
-        case .cancelled:
-            report(nil)
-        }
-    }
-
-    // MARK: - State
-
-    /// Boost's own explanation of the last invalid regex, shown as the status line's tooltip.
-    static var regexErrorDetail: String? {
-        let message = String(cString: InkpadRegexErrorMessage())
-        return message.isEmpty ? nil : message
-    }
-
-    private func findScope(_ opts: SearchOptions) -> SearchScope {
-        opts.wrapAround ? .entireFile : (opts.effectiveBackward ? .startToCaret : .caretToEnd)
-    }
-
-    static func color(_ kind: SearchStatusKind) -> String {
-        switch kind {
-        case .notFound: return "#c01c28"
-        case .message: return "#1c71d8"
-        case .wrapped: return "#26a269"
-        case .warning: return "#e66100"
-        }
-    }
-
-    private func report(_ newStatus: SearchStatus?, hint: String? = nil) {
-        status = newStatus
-        statusHint = hint
-        if let newStatus {
-            let escaped = takeString(g_markup_escape_text(newStatus.text, -1)) ?? newStatus.text
-            gtk_label_set_markup(gcast(raw(statusLabel)), "<span foreground=\"\(Self.color(newStatus.kind))\">\(escaped)</span>")
-        } else {
-            gtk_label_set_text(gcast(raw(statusLabel)), "")
-        }
-        gtk_widget_set_tooltip_text(statusLabel, hint)
-        if newStatus?.kind == .notFound { beep() }
-    }
-
-    private func remember(find: String, replace: String? = nil) {
-        findHistory.add(find)
-        if let replace { replaceHistory.add(replace) }
-        reloadHistoryLists()
-        saveState()
-    }
-
-    private func reloadHistoryLists() {
-        for (field, history) in [(findField, findHistory), (replaceField, replaceHistory),
-                                 (filtersField, filterHistory), (directoryField, directoryHistory)] {
-            setComboItems(field, history.items)
-        }
-    }
-
-    private func saveState() {
-        if let data = try? JSONEncoder().encode(options) { defaults.set(data, forKey: Self.optionsKey) }
-        defaults.set(findHistory.saved, forKey: Self.findHistoryKey)
-        defaults.set(replaceHistory.saved, forKey: Self.replaceHistoryKey)
-        defaults.set(filterHistory.saved, forKey: Self.filterHistoryKey)
-        defaults.set(directoryHistory.saved, forKey: Self.directoryHistoryKey)
-    }
-
-    func setOptions(_ change: (inout SearchOptions) -> Void) { change(&options) }
-
-    func setTab(_ newTab: Tab) {
-        tab = newTab
-        isSyncing = true
-        setOn(tabButtons[newTab.rawValue], true)
-        isSyncing = false
-        let replacing = newTab == .replace, marking = newTab == .mark, inFiles = newTab == .findInFiles
-        gtk_window_set_title(gcast(raw(window)), ["Find", "Replace", "Find in Files", "Mark"][newTab.rawValue])
-        replaceRow.forEach { setVisible($0, replacing || inFiles) }
-        filesRows.forEach { setVisible($0, inFiles) }
-        setVisible(bookmarkLineBox, marking)
-        setVisible(purgeBox, marking)
-        setVisible(backwardBox, !inFiles && !marking)
-        setVisible(wrapBox, !inFiles)
-        setVisible(inSelectionBox, !inFiles)
-        setVisible(subfoldersBox, inFiles)
-        setVisible(hiddenFoldersBox, inFiles)
-        let shown: [Tab: [String]] = [
-            .find: ["Find Next", "Count", "Find All in Current Document", "Find All in All Opened Documents"],
-            .replace: ["Find Next", "Replace", "Replace All", "Replace All in All Opened Documents"],
-            .findInFiles: ["Find All", "Replace in Files"],
-            .mark: ["Mark All", "Clear all marks", "Copy Marked Text"],
-        ]
-        for (title, widget) in buttons where title != "Close" { setVisible(widget, shown[newTab]!.contains(title)) }
-        gtk_window_resize(gcast(raw(window)), 1, 1)
-    }
-
-    func updateSelectionDependentControls(autoCheck: Bool) {
-        guard let editor = editorProvider() else { return }
-        let usable = SearchEngine(editor: editor).hasUsableSelection
-        setEnabled(inSelectionBox, usable)
-        if !usable {
-            options.inSelection = false
-        } else if autoCheck {
-            let length = editor.send(SCI_GETSELECTIONEND) - editor.send(SCI_GETSELECTIONSTART)
-            let threshold = Preferences.current.inSelectionThreshold
-            if threshold > 0 && length >= threshold { options.inSelection = true }
-        }
-    }
-
-    private func syncControls() {
-        guard inSelectionBox != nil else { return }
-        isSyncing = true
-        defer { isSyncing = false }
-        setOn(inSelectionBox, options.inSelection)
-        setOn(backwardBox, options.effectiveBackward)
-        setEnabled(backwardBox, options.mode != .regex)
-        setOn(wholeWordBox, options.effectiveWholeWord)
-        setEnabled(wholeWordBox, options.mode != .regex)
-        setOn(matchCaseBox, options.matchCase)
-        setOn(wrapBox, options.wrapAround)
-        setOn(normalRadio, options.mode == .normal)
-        setOn(extendedRadio, options.mode == .extended)
-        setOn(regexRadio, options.mode == .regex)
-        setOn(dotNewlineBox, options.effectiveDotMatchesNewline)
-        setEnabled(dotNewlineBox, options.mode == .regex)
-        setOn(subfoldersBox, options.inAllSubfolders)
-        setOn(hiddenFoldersBox, options.inHiddenFolders)
-        setOn(bookmarkLineBox, options.bookmarkLine)
-        setOn(purgeBox, options.purge)
     }
 
     private func optionChanged(_ widget: Widget) {
@@ -624,7 +221,7 @@ final class FindReplaceDialog {
         gtk_style_context_add_class(gtk_widget_get_style_context(tabsBox), "linked")
         var group: UnsafeMutablePointer<GSList>? = nil
         for tab in Tab.allCases {
-            let title = ["Find", "Replace", "Find in Files", "Mark"][tab.rawValue]
+            let title = Self.tabTitles[tab.rawValue]
             let button = gtk_radio_button_new_with_label(group, title)!
             group = gtk_radio_button_get_group(gcast(raw(button)))
             gtk_toggle_button_set_mode(gcast(raw(button)), 0)
@@ -716,21 +313,17 @@ final class FindReplaceDialog {
         pack(columns, left, expand: true)
 
         let buttonColumn = gtkBox(true, spacing: 4)
-        let actions: [(String, () -> Void)] = [
-            ("Find Next", { [weak self] in self?.record(.findNext); self?.findNext() }),
-            ("Count", { [weak self] in self?.record(.count); self?.count() }),
-            ("Replace", { [weak self] in self?.record(.replace); self?.replace() }),
-            ("Replace All", { [weak self] in self?.record(.replaceAll); self?.replaceAll() }),
-            ("Replace All in All Opened Documents", { [weak self] in self?.record(.replaceAllInOpened); self?.replaceAllInOpenedDocuments() }),
-            ("Find All in Current Document", { [weak self] in self?.record(.findAllInCurrent); self?.findAll(inOpenedDocuments: false) }),
-            ("Find All in All Opened Documents", { [weak self] in self?.record(.findAllInOpened); self?.findAll(inOpenedDocuments: true) }),
-            ("Find All", { [weak self] in self?.record(.findInFiles); self?.findInFiles(replacing: false) }),
-            ("Replace in Files", { [weak self] in self?.record(.replaceInFiles); self?.findInFiles(replacing: true) }),
-            ("Mark All", { [weak self] in self?.record(.markAll); self?.markAll() }),
-            ("Clear all marks", { [weak self] in self?.record(.clearMarks); self?.clearMarks() }),
-            ("Copy Marked Text", { [weak self] in self?.copyMarkedText() }),
-            ("Close", { [weak self] in self?.close() }),
-        ]
+        var actions: [(String, () -> Void)] = []
+        for (title, operation) in Self.commands.values.joined() where !actions.contains(where: { $0.0 == title }) {
+            actions.append((title, { [weak self] in
+                if let operation { self?.run(operation) } else { self?.copyMarkedText() }
+            }))
+        }
+        let order = ["Find Next", "Count", "Replace", "Replace All", "Replace All in All Opened Documents",
+                     "Find All in Current Document", "Find All in All Opened Documents", "Find All", "Replace in Files",
+                     "Mark All", "Clear all marks", "Copy Marked Text"]
+        actions.sort { order.firstIndex(of: $0.0)! < order.firstIndex(of: $1.0)! }
+        actions.append(("Close", { [weak self] in self?.close() }))
         for (title, action) in actions {
             let button = gtk_button_new_with_label(title)!
             onSignal(raw(button), "clicked", action)
@@ -746,22 +339,6 @@ final class FindReplaceDialog {
         gtk_container_add(gcast(raw(window)), outer)
         gtk_widget_show_all(outer)
     }
-
-    private func enterPressed(reversed: Bool) {
-        switch tab {
-        case .findInFiles: record(.findInFiles); findInFiles(replacing: false)
-        case .mark: record(.markAll); markAll()
-        default: record(reversed ? .findPrevious : .findNext); findNext(reversed: reversed)
-        }
-    }
-}
-
-/// Cancel, as seen from the folder walk on its background thread.
-final class CancelFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
-    func set() { lock.lock(); value = true; lock.unlock() }
 }
 
 /// Find / Replace in Files' progress window: the folder being read, then the file being searched,
