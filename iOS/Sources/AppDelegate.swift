@@ -14,25 +14,33 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-/// One window (a scene: iPad can show several side by side), holding one editor.
+/// The app's one window (MAC-101: one window with tabs, as upstream; the session belongs to it).
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var editor: EditorViewController?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        let editor = EditorViewController()
+        let editor = EditorViewController(sessionURL: AppEnvironment.isRunningTests ? nil : SessionStore.defaultURL)
         self.editor = editor
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UINavigationController(rootViewController: editor)
         window.makeKeyAndVisible()
         self.window = window
         // Files' "Open in Inkpad++" or a document dropped on the app icon.
-        if let url = connectionOptions.urlContexts.first?.url { editor.open(url) }
+        for context in connectionOptions.urlContexts { editor.open(context.url) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        guard let url = URLContexts.first?.url else { return }
-        editor?.open(url)
+        for context in URLContexts { editor?.open(context.url) }
+    }
+
+    /// Back in front: other apps may have changed the open files meanwhile.
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        editor?.checkActiveDocumentOnDisk()
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        editor?.saveSession()
     }
 }

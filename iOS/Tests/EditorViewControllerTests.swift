@@ -58,20 +58,100 @@ final class EditorViewControllerTests: XCTestCase {
         XCTAssertEqual(editor.statusBar.text(.position), "Ln : 1    Col : 4    Pos : 4")
     }
 
-    func testOpeningOverUnsavedChangesAsksAndCancelKeepsTheDocument() throws {
-        editor.document.view.send(SCI_ADDTEXT, 1, string: "x")
-        let before = editor.document
-        answer = 2  // Cancel
+    func testOpeningReusesAPristineUntitledTabElseAddsOne() throws {
         editor.open(try file("a.txt", "a"))
-        XCTAssertEqual(asked, ["Save changes to \"new 1\"?"])
-        XCTAssertTrue(editor.document === before)
+        XCTAssertEqual(editor.tabs.count, 1, "the untouched new 1 is replaced")
+        editor.open(try file("b.txt", "b"))
+        XCTAssertEqual(editor.tabs.count, 2)
+        XCTAssertEqual(editor.tabs.activeIndex, 1)
+        XCTAssertEqual(editor.tabStrip.tabs.map(\.label), ["a.txt", "b.txt"])
+        XCTAssertTrue(asked.isEmpty)
     }
 
-    func testDontSaveDiscardsAndOpens() throws {
-        editor.document.view.send(SCI_ADDTEXT, 1, string: "x")
-        answer = 1
-        editor.open(try file("a.txt", "a"))
+    func testOpeningAnOpenFileShowsItsTab() throws {
+        let a = try file("a.txt", "a")
+        editor.open(a)
+        editor.open(try file("b.txt", "b"))
+        editor.open(a)
+        XCTAssertEqual(editor.tabs.count, 2)
         XCTAssertEqual(editor.title, "a.txt")
+    }
+
+    func testOnlyTheActiveEditorIsOnScreen() throws {
+        editor.open(try file("a.txt", "a"))
+        let first = editor.document
+        editor.newDocument()
+        XCTAssertFalse(first.view.isDescendant(of: editor.view))
+        editor.select(0)
+        XCTAssertTrue(first.view.isDescendant(of: editor.view))
+        XCTAssertEqual(editor.view.subviews.filter { $0 is ScintillaView }.count, 1)
+    }
+
+    func testClosingAModifiedTabAsksAndCancelKeepsIt() {
+        editor.document.view.send(SCI_ADDTEXT, 1, string: "x")
+        answer = 2  // Cancel
+        var closed: Bool?
+        editor.close(editor.document) { closed = $0 }
+        XCTAssertEqual(asked, ["Save changes to \"new 1\"?"])
+        XCTAssertEqual(closed, false)
+        XCTAssertEqual(editor.tabs.count, 1)
+        XCTAssertEqual(editor.document.view.send(SCI_GETLENGTH), 1)
+    }
+
+    func testClosingTheLastTabLeavesANewOne() {
+        editor.document.view.send(SCI_ADDTEXT, 1, string: "x")
+        answer = 1  // Don't Save
+        editor.close(editor.document)
+        XCTAssertEqual(editor.tabs.count, 1)
+        XCTAssertEqual(editor.title, "new 2")
+    }
+
+    func testCloseAllStopsAtTheFirstCancel() throws {
+        editor.open(try file("a.txt", "a"))
+        editor.newDocument().view.send(SCI_ADDTEXT, 1, string: "x")
+        editor.open(try file("c.txt", "c"))
+        answer = 2
+        editor.closeAll()
+        XCTAssertEqual(editor.tabs.items.map(\.displayName), ["new 2", "c.txt"], "a closed, new 2 kept, c not reached")
+    }
+
+    func testCloseOthersKeepsOnlyTheTab() throws {
+        editor.open(try file("a.txt", "a"))
+        let b = try XCTUnwrap(editor.open(try file("b.txt", "b")))
+        editor.open(try file("c.txt", "c"))
+        editor.closeOthers(than: b)
+        XCTAssertEqual(editor.tabs.items.map(\.displayName), ["b.txt"])
+    }
+
+    func testNextAndPreviousTabWrap() throws {
+        editor.open(try file("a.txt", "a"))
+        editor.open(try file("b.txt", "b"))
+        editor.selectNextTab()
+        XCTAssertEqual(editor.title, "a.txt")
+        editor.selectPreviousTab()
+        XCTAssertEqual(editor.title, "b.txt")
+    }
+
+    func testMovingATabKeepsTheActiveDocument() throws {
+        editor.open(try file("a.txt", "a"))
+        editor.open(try file("b.txt", "b"))
+        editor.moveTab(from: 1, to: 0)
+        XCTAssertEqual(editor.tabStrip.tabs.map(\.label), ["b.txt", "a.txt"])
+        XCTAssertEqual(editor.title, "b.txt")
+        XCTAssertEqual(editor.tabStrip.activeIndex, 0)
+    }
+
+    func testTabLabelShowsModified() {
+        editor.document.view.send(SCI_ADDTEXT, 1, string: "x")
+        editor.refresh()
+        XCTAssertEqual(editor.tabStrip.tabs.first?.label, "• new 1")
+    }
+
+    func testTabMenuOffersUpstreamsCloseCommands() throws {
+        editor.open(try file("a.txt", "a"))
+        let titles = Self.actions(in: try XCTUnwrap(editor.makeTabMenu(0))).map(\.title)
+        XCTAssertEqual(Array(titles.prefix(4)), ["Close", "Close All but This", "Close All to the Left", "Close All to the Right"])
+        XCTAssertTrue(titles.contains("Copy Full File Path"))
     }
 
     func testSaveWritesAnUntitledDocumentIntoTheAppFolder() throws {
@@ -99,9 +179,10 @@ final class EditorViewControllerTests: XCTestCase {
         XCTAssertEqual(editor.title, "new 1")
     }
 
-    func testNewReplacesWithTheNextUntitledNumber() {
+    func testNewAddsATabWithTheNextUntitledNumber() {
         editor.newDocument()
         XCTAssertEqual(editor.title, "new 2")
+        XCTAssertEqual(editor.tabStrip.tabs.map(\.label), ["new 1", "new 2"])
     }
 
     func testLanguageMenuMarksTheCurrentLanguageAndSwitchesIt() throws {

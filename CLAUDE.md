@@ -315,6 +315,13 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   `ZipArchive` (Compression on Apple platforms, GLib on Linux).
 - Files: documents open in place from the Files picker or "Open in" (security-scoped, NSFileCoordinator);
   a new document saves into the app's own folder (On My iPhone › Inkpad++); Save As exports.
+- I2 (MAC-101): one window (single scene) with tabs (`TabStripView`, a UICollectionView: tap, ×, long-press
+  menu with upstream's Close commands, drag to reorder) over the shared `TabList`; ⌘N/O/S/W, ⌃Tab as key
+  commands. Session and Recent Files are the shared stores (paths); `FileBookmarks` keeps a security-scoped
+  bookmark per path, so files outside the app's folder reopen. iOS moves the app's container
+  (…/Data/Application/<UUID>/) on every reinstall and update: `FileBookmarks.rebased` moves stored paths
+  into the current one. File Status Auto-Detection uses the shared policy, checked every 2 s and on return
+  to the foreground. Not ported: tail -f monitoring.
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

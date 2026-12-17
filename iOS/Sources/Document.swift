@@ -22,6 +22,10 @@ final class Document {
 
     /// The URL whose security scope this document holds open.
     private var scopedURL: URL?
+    /// The file as last read or written: File Status Auto-Detection compares against it (MAC-101).
+    private(set) var diskSnapshot: FileSnapshot?
+    /// The file was deleted and the user chose to keep it: unsaved until written back.
+    private(set) var isMissingOnDisk = false
 
     init(untitledNumber: Int, frame: CGRect = .zero) {
         self.untitledNumber = untitledNumber
@@ -37,7 +41,7 @@ final class Document {
 
     deinit { releaseScope() }
 
-    var isModified: Bool { view.send(SCI_GETMODIFY) != 0 || format.isEncodingChanged }
+    var isModified: Bool { view.send(SCI_GETMODIFY) != 0 || format.isEncodingChanged || isMissingOnDisk }
     /// An empty, untouched "new N": opening a file replaces it, as upstream.
     var isPristineUntitled: Bool { fileURL == nil && !isModified && view.send(SCI_GETLENGTH) == 0 }
     var displayName: String { TabTitle.displayName(url: fileURL, untitledNumber: untitledNumber) }
@@ -73,6 +77,9 @@ final class Document {
         fileURL = url
         format = FileFormat(encoding: loaded.encoding)
         applyLanguage(LanguageCatalog.shared.language(for: url, content: data))
+        isMissingOnDisk = false
+        diskSnapshot = FileSnapshot.of(path: url.path)
+        FileBookmarks.shared.remember(url)
         RecentFilesStore.shared.record(url)
         if wasReadOnly { applyReadOnly() }
         changed()
@@ -90,14 +97,64 @@ final class Document {
         }
         format.markSaved()
         view.send(SCI_SETSAVEPOINT)
+        isMissingOnDisk = false
+        diskSnapshot = FileSnapshot.of(path: url.path)  // our own write is the new baseline
         if url != fileURL {
             releaseScope()
             if scoped { scopedURL = url }
             fileURL = url
             applyLanguage(LanguageCatalog.shared.language(for: url, content: view.utf8Bytes()))
+            FileBookmarks.shared.remember(url)
             RecentFilesStore.shared.record(url)
         }
         changed()
+    }
+
+    /// Reads the file again after another program changed it, keeping the caret and the scroll
+    /// position where the new text still has them, and the language the user chose.
+    func reload() throws {
+        guard let fileURL else { return }
+        let caret = caretPosition, firstVisible = firstVisibleLine, language = language
+        try load(fileURL)
+        applyLanguage(language)
+        restoreViewport(caretPosition: caret, firstVisibleLine: firstVisible)
+    }
+
+    func restoreViewport(caretPosition: Int, firstVisibleLine: Int) {
+        view.send(SCI_GOTOPOS, min(max(caretPosition, 0), view.send(SCI_GETLENGTH)))
+        view.send(SCI_SETFIRSTVISIBLELINE, min(max(firstVisibleLine, 0), max(view.send(SCI_GETLINECOUNT) - 1, 0)))
+    }
+
+    /// Ends the document's access to its file (closing its tab).
+    func close() {
+        releaseScope()
+        onChange = nil
+    }
+
+    // MARK: - File Status Auto-Detection (MAC-20's shared policy)
+
+    /// Looks at the file and says what to do about any change since the last look. The new state
+    /// becomes the baseline, so one change is reported once.
+    func checkDisk(updateSilently: Bool) -> ExternalChangeAction {
+        guard let fileURL else { return .none }
+        let current = FileSnapshot.of(path: fileURL.path)
+        let change = FileChange.classify(previous: diskSnapshot, current: current)
+        diskSnapshot = current
+        if case .missing = change, isMissingOnDisk { return .none }
+        return ExternalChangePolicy.action(for: change, isModified: isModified, updateSilently: updateSilently)
+    }
+
+    /// The user kept a deleted file: it stays open, marked unsaved, so saving writes it back.
+    func keepDeleted() {
+        isMissingOnDisk = true
+        changed()
+    }
+
+    /// The document's entry in the session; nil for one without a file.
+    var sessionEntry: SessionState.Document? {
+        guard let fileURL else { return nil }
+        return SessionState.Document(path: fileURL.standardizedFileURL.path, caretPosition: caretPosition,
+                                     firstVisibleLine: firstVisibleLine, language: language.name)
     }
 
     /// Saves to the document's own file.
