@@ -273,7 +273,7 @@ tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --tes
   clone is `Document(cloneOf:)` on the same Scintilla document; the original owns saving and file
   watching (`twin`, `isClone`, `adoptDocumentState`). `onSignal` connects swapped, so its user data is
   first whatever the signal's arguments.
-- L7 (MAC-97): Help › Send Feedback… (`FeedbackDialog` over the shared Feedback; `ZipArchive` writes the
+- L7 (MAC-97): Help › Send Feedback… (`FeedbackDialog` over the shared Feedback; `ZipArchive` (shared since MAC-100) writes the
   zip with GIO's zlib; zips in `~/.cache/Inkpad++/feedback`, 0700), Check for Updates… (`UpdateController`
   over the shared Updater: shows the release and opens its page, never installs: Linux packages carry no
   signature to check), About, Window menu. `AppVersion` reads `version.txt`, which build-linux.sh writes from
@@ -284,6 +284,42 @@ tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --tes
   arm64 + x86_64 on the Mac in Docker, one container at a time (it replaced `.github/workflows/linux.yml` on
   2026-12-20); the packages are attached to the release by hand (`gh release upload`).
   Shared tests that need AppKit, ditto, pkgutil or CryptoKit are guarded; the rest run on Linux too.
+
+## iOS version (MAC-98, started 2026-12-17)
+
+The user's decisions: native **Swift + UIKit** for **iPhone and iPad**, the same Scintilla + Lexilla engine,
+shipped through **TestFlight**, with full desktop parity in milestones I1–I7 (MAC-100…106) that mirror the
+Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with Scintilla in the NDK.
+
+- Scintilla has no iOS backend. `scripts/build-deps-ios.sh [iphoneos|iphonesimulator]` builds
+  `build/ios-deps/<sdk>/` (libscintilla with boostregex, liblexilla with the MAC-65 patches, libuchardet,
+  BoostRegexLocale.o; arm64 only, iOS 17) and headers in `build/ios-deps/include`. It generates, in
+  `build/ios-gen`, iOS copies of the Cocoa backend's portable drawing half (`PlatIOSSurface.mm` = PlatCocoa.mm
+  before its Window section; Core Text + Core Graphics), with `<Cocoa/Cocoa.h>` swapped for
+  `iOS/Engine/IOSCocoaShim.h`. vendor/ stays untouched.
+- `iOS/Engine/`: the UIKit half, written new. `ScintillaView` (UIView, the same `message:wParam:lParam:` API
+  as the Cocoa class, so `ScintillaView+Messages`, `EditorStyler`, search and marking run unchanged),
+  `ScintillaIOS` (the ScintillaBase subclass), `PlatIOS.mm` (Window, ListBox on UITableView, Platform).
+  Scrolling works as on GTK: Scintilla scrolls itself by top line and xOffset, and a UIScrollView only
+  supplies the gestures and inertia; the canvas (`SCIContentView`) follows the scroll view at the top line.
+  Input: UIKeyInput for text, `pressesBegan` for hardware command keys (Command→Ctrl, Option→Alt as on the
+  Mac), tap = click (Scintilla counts double and triple taps), long press selects a word and shows the edit
+  menu. Not yet: UITextInput (IME marked text, system selection handles).
+- `iOS/project.yml` (XcodeGen; the generated `iOS/InkpadIOS.xcodeproj` is gitignored). Module `Inkpad`, as on
+  the Mac and Linux. Shared Mac sources are referenced in place (`../Inkpad/Sources/X.swift`), the same set
+  Linux links minus Updater (iOS updates come from TestFlight); shared tests likewise (`../InkpadTests/`),
+  minus SearchResultsTests until I3 brings the panel. Guard platform code with `#if os(iOS)` /
+  `canImport(UIKit)`; never copy a Mac file.
+- iOS has no `XMLDocument`: `iOS/Sources/XMLShim.swift` implements the part the shared code uses on libxml2
+  (no network, no entities; SafeXML still refuses DTDs). No `Process` either: Feedback zips with the shared
+  `ZipArchive` (Compression on Apple platforms, GLib on Linux).
+- Files: documents open in place from the Files picker or "Open in" (security-scoped, NSFileCoordinator);
+  a new document saves into the app's own folder (On My iPhone › Inkpad++); Save As exports.
+- Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
+  -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
+  `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;
+  shut the Simulator down when done.
+- Every iOS change keeps the Mac and Linux builds and their full test suites green.
 
 ## Environment
 

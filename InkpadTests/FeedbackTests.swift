@@ -25,6 +25,24 @@ final class FeedbackTests: XCTestCase {
     }
 
     private func entries(_ zip: URL) throws -> [String] {
+        #if os(iOS)
+        // No unzip tool on iOS: read the names from the zip's central directory.
+        let bytes = [UInt8](try Data(contentsOf: zip))
+        func u16(_ i: Int) -> Int { Int(bytes[i]) | Int(bytes[i + 1]) << 8 }
+        var names: [String] = []
+        var i = 0
+        while i + 46 <= bytes.count {
+            if bytes[i] == 0x50, bytes[i + 1] == 0x4B, bytes[i + 2] == 0x01, bytes[i + 3] == 0x02 {
+                let nameLength = u16(i + 28), extra = u16(i + 30), comment = u16(i + 32)
+                let name = String(decoding: bytes[(i + 46)..<(i + 46 + nameLength)], as: UTF8.self)
+                if !name.hasSuffix("/") { names.append(name) }
+                i += 46 + nameLength + extra + comment
+            } else {
+                i += 1
+            }
+        }
+        return names.sorted()
+        #else
         let out = dir.appendingPathComponent("unzipped-\(UUID().uuidString)")
         let p = Process()
         #if os(Linux)
@@ -41,6 +59,7 @@ final class FeedbackTests: XCTestCase {
         return e.compactMap { ($0 as? URL).flatMap { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true ? $0 : nil } }
             .map { String($0.standardizedFileURL.path.dropFirst(out.standardizedFileURL.path.count + 1)) }
             .sorted()
+        #endif
     }
 
     private var noOpener: Feedback.Opener { Feedback.Opener(openInChrome: { _ in }, reveal: { _ in }) }
@@ -54,6 +73,8 @@ final class FeedbackTests: XCTestCase {
         let info = Feedback.info(version: "1.1.9", openTabs: 4, system: "Version 26.6")
         #if os(Linux)
         XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (Linux, GTK app)\nLinux Version 26.6 ("), info)
+        #elseif os(iOS)
+        XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (iOS, iPhone and iPad app)\niOS Version 26.6 ("), info)
         #else
         XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (macOS, Mac app)\nmacOS Version 26.6 ("), info)
         #endif

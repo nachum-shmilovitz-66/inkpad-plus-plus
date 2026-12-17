@@ -1,7 +1,13 @@
+#if canImport(Compression)
+import Compression
+#endif
+import Foundation
+
 /// A zip writer for Send Feedback on Linux (MAC-97), where the Mac's ditto does not exist and
-/// zip(1) is not always installed. Every regular file under a folder goes in, by its path relative
-/// to the folder, deflated with GLib's zlib (GZlibCompressor) and stored when that would not be
-/// smaller. No ZIP64: the feedback zip stays far under 4 GB (its logs are capped at 50 MB).
+/// zip(1) is not always installed, and on iOS (MAC-100), which runs no tools at all. Every regular
+/// file under a folder goes in, by its path relative to the folder, deflated (GLib's zlib on Linux,
+/// Apple's Compression elsewhere) and stored when that would not be smaller. No ZIP64: the feedback
+/// zip stays far under 4 GB (its logs are capped at 50 MB).
 enum ZipArchive {
     struct Entry {
         var name: String
@@ -74,6 +80,7 @@ enum ZipArchive {
     }
 
     /// Raw deflate (no zlib header), as a zip entry stores it.
+    #if os(Linux)
     static func deflate(_ data: Data) throws -> Data {
         guard let compressor = g_zlib_compressor_new(G_ZLIB_COMPRESSOR_FORMAT_RAW, -1) else { throw ZipError.compression }
         defer { g_object_unref(UnsafeMutableRawPointer(compressor)) }
@@ -99,6 +106,23 @@ enum ZipArchive {
             if result == G_CONVERTER_FINISHED { return out }
         }
     }
+    #else
+    static func deflate(_ data: Data) throws -> Data {
+        // COMPRESSION_ZLIB is raw deflate (RFC 1951), which is what a zip entry stores.
+        guard !data.isEmpty else { return Data([0x03, 0x00]) }  // an empty final block
+        let capacity = data.count + data.count / 10 + 64
+        var out = Data(count: capacity)
+        let written = out.withUnsafeMutableBytes { target in
+            data.withUnsafeBytes { source in
+                compression_encode_buffer(target.bindMemory(to: UInt8.self).baseAddress!, capacity,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, data.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        // 0 means it did not fit: storing is never larger, so say "not smaller" with the input.
+        guard written > 0 else { return data }
+        return out.prefix(written)
+    }
+    #endif
 
     private static let crcTable: [UInt32] = (0..<256).map { n -> UInt32 in
         var c = UInt32(n)

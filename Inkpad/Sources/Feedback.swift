@@ -21,6 +21,8 @@ enum Feedback {
 
     #if os(Linux)
     static let platform = "Linux"
+    #elseif os(iOS)
+    static let platform = "iOS"
     #else
     static let platform = "macOS"
     #endif
@@ -36,6 +38,8 @@ enum Feedback {
         #endif
         #if os(Linux)
         let kind = "Linux, GTK app"
+        #elseif os(iOS)
+        let kind = "iOS, iPhone and iPad app"
         #else
         let kind = "macOS, Mac app"
         #endif
@@ -100,8 +104,9 @@ enum Feedback {
                 try a.data.write(to: dest.appendingPathComponent(name))
             }
         }
-        #if os(Linux)
-        // No ditto on Linux, and zip(1) is not always installed: Inkpad writes the archive itself.
+        #if os(Linux) || os(iOS)
+        // No ditto on Linux, and zip(1) is not always installed; iOS runs no tools: Inkpad writes the
+        // archive itself.
         try ZipArchive.write(folder: stage, to: zip)
         #else
         let ditto = Process()

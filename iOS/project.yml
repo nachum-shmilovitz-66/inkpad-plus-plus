@@ -1,0 +1,238 @@
+# XcodeGen spec for the iOS version of Inkpad++ (MAC-98): run `xcodegen` in iOS/ to (re)generate
+# InkpadIOS.xcodeproj (not checked in). Prerequisite: scripts/build-deps-ios.sh, which builds the
+# engine for the device and the Simulator into build/ios-deps/<sdk>.
+#
+# The app's module is `Inkpad`, as the Mac and Linux apps': the Mac's Foundation-only sources (the
+# same set Linux links in Linux/Sources/Inkpad/Shared, minus Updater: iOS updates come from TestFlight)
+# compile here unchanged, and the Mac's shared unit tests run on the Simulator. iOS/Sources is the UIKit side, iOS/Engine Scintilla's UIKit backend.
+name: InkpadIOS
+options:
+  bundleIdPrefix: app.inkpad
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.1.10"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: 96Y4LX7FVB
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # The engine libraries are built for arm64 only (Apple Silicon simulators and devices).
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    CLANG_ENABLE_OBJC_ARC: YES
+targets:
+  Inkpad++ iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Engine
+      - path: Resources
+      - path: ../Inkpad/Sources/AppLog.swift
+        group: Shared
+      - path: ../Inkpad/Sources/AppName.swift
+        group: Shared
+      - path: ../Inkpad/Sources/CodePageCoding.swift
+        group: Shared
+      - path: ../Inkpad/Sources/CodePageTable.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ColumnEditor.swift
+        group: Shared
+      - path: ../Inkpad/Sources/EditCommands.swift
+        group: Shared
+      - path: ../Inkpad/Sources/EditorPane.swift
+        group: Shared
+      - path: ../Inkpad/Sources/EditorStyler.swift
+        group: Shared
+      - path: ../Inkpad/Sources/EncodingDetector.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ExternalChange.swift
+        group: Shared
+      - path: ../Inkpad/Sources/Feedback.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ZipArchive.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FileFormat.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FileMonitor.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FileWriter.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FindInFiles.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FolderWorkspace.swift
+        group: Shared
+      - path: ../Inkpad/Sources/FunctionList.swift
+        group: Shared
+      - path: ../Inkpad/Sources/GoToLine.swift
+        group: Shared
+      - path: ../Inkpad/Sources/IncrementalSearch.swift
+        group: Shared
+      - path: ../Inkpad/Sources/LanguageCatalog.swift
+        group: Shared
+      - path: ../Inkpad/Sources/LanguageMenuTable.swift
+        group: Shared
+      - path: ../Inkpad/Sources/LanguageTable.swift
+        group: Shared
+      - path: ../Inkpad/Sources/LexerRecipes.swift
+        group: Shared
+      - path: ../Inkpad/Sources/LineOperations.swift
+        group: Shared
+      - path: ../Inkpad/Sources/Macros.swift
+        group: Shared
+      - path: ../Inkpad/Sources/Marking.swift
+        group: Shared
+      - path: ../Inkpad/Sources/Preferences.swift
+        group: Shared
+      - path: ../Inkpad/Sources/RecentFiles.swift
+        group: Shared
+      - path: ../Inkpad/Sources/SafeXML.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ScintillaView+Messages.swift
+        group: Shared
+      - path: ../Inkpad/Sources/SearchEngine.swift
+        group: Shared
+      - path: ../Inkpad/Sources/SearchOptions.swift
+        group: Shared
+      - path: ../Inkpad/Sources/SearchResults.swift
+        group: Shared
+      - path: ../Inkpad/Sources/Session.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ShortcutMapper.swift
+        group: Shared
+      - path: ../Inkpad/Sources/StyleDocument.swift
+        group: Shared
+      - path: ../Inkpad/Sources/StyleTheme.swift
+        group: Shared
+      - path: ../Inkpad/Sources/TabList.swift
+        group: Shared
+      - path: ../Inkpad/Sources/TextFile.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ThemeManager.swift
+        group: Shared
+    settings:
+      base:
+        PRODUCT_NAME: Inkpad++
+        PRODUCT_MODULE_NAME: Inkpad
+        PRODUCT_BUNDLE_IDENTIFIER: app.inkpad.Inkpad
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/BridgingHeader.h
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) INKPAD_IOS
+        HEADER_SEARCH_PATHS:
+          - $(PROJECT_DIR)/../build/ios-deps/include
+          - $(PROJECT_DIR)/../build/ios-gen
+          - $(PROJECT_DIR)/Engine
+          - $(PROJECT_DIR)/../vendor/upstream/scintilla/include
+          - $(PROJECT_DIR)/../vendor/upstream/scintilla/src
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../build/ios-deps/$(PLATFORM_NAME)
+        # BoostRegexLocale.o only runs a static initializer (Unicode letters for Boost's \w), so it is
+        # linked as an object of its own: the linker keeps it (see scripts/build-deps.sh).
+        OTHER_LDFLAGS: [-lscintilla, -llexilla, -luchardet, -lc++, $(PROJECT_DIR)/../build/ios-deps/$(PLATFORM_NAME)/BoostRegexLocale.o]
+        # Scintilla's vendor code keeps its own warnings to itself.
+        GCC_WARN_INHIBIT_ALL_WARNINGS: NO
+      configs:
+        # A Debug build has its own bundle id, so it never replaces the TestFlight app on a device.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.inkpad.Inkpad.debug
+    scheme:
+      testTargets:
+        - Inkpad++ iOS Tests
+      gatherCoverageData: true
+    preBuildScripts:
+      - name: Copy upstream data files
+        basedOnDependencyAnalysis: false
+        script: |
+          # The same data files as the Mac app (vendor/ is gitignored, read-only).
+          set -e
+          NPP="$PROJECT_DIR/../vendor/upstream/PowerEditor"
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/upstream"
+          mkdir -p "$DEST"
+          cp "$NPP/src/langs.model.xml" "$NPP/src/stylers.model.xml" "$DEST/"
+          rsync -a --delete "$NPP/installer/themes/" "$DEST/themes/"
+          cp "$PROJECT_DIR/../Themes/"*.xml "$DEST/themes/"
+          rsync -a --delete "$NPP/installer/functionList/" "$DEST/functionList/"
+
+  Inkpad++ iOS Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: ../InkpadTests/AppLogTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/AppearanceTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/BoostRegexTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/CodePageCodingTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ColumnEditorTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/EditCommandsTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ExternalChangeTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FeedbackTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FileMonitorTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FindInFilesTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FindReplaceTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FolderWorkspaceTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FunctionListTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/IncrementalSearchTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/LanguageCatalogTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/LexerSetupTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/LineEndingTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/LineOperationsTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/MacroTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/MarkingTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/PreferencesTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/RecentFilesTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/SafeXMLTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/SessionTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/SplitViewTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/StyleConfiguratorTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/TabListTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/TextFileTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ThemeTests.swift
+        group: SharedTests
+    dependencies:
+      - target: Inkpad++ iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.inkpad.Inkpad.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Inkpad++.app/Inkpad++
+        BUNDLE_LOADER: $(TEST_HOST)
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) INKPAD_IOS
+        GENERATE_INFOPLIST_FILE: YES
+        # The tests use the engine's types and SCI_ constants as the app does.
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/BridgingHeader.h
+        HEADER_SEARCH_PATHS:
+          - $(PROJECT_DIR)/../build/ios-deps/include
+          - $(PROJECT_DIR)/../build/ios-gen
+          - $(PROJECT_DIR)/Engine
+          - $(PROJECT_DIR)/../vendor/upstream/scintilla/include
+          - $(PROJECT_DIR)/../vendor/upstream/scintilla/src

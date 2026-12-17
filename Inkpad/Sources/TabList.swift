@@ -104,7 +104,7 @@ enum TabTitle {
 /// MAC-81: the window title — the file name, or its full path with ~ for the home folder.
 enum WindowTitle {
     static func text(displayName: String, fileURL: URL?, fullPath: Bool,
-                     home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String {
+                     home: String = NSHomeDirectory()) -> String {
         guard fullPath, let path = fileURL?.path else { return displayName }
         if path == home { return "~" }
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
