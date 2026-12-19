@@ -2,12 +2,9 @@
 # arm64, packages a .deb and an AppImage for each, and attaches them to a published release.
 name: Linux
 
+# Started only on demand (gh workflow run, or the Actions tab): tests and builds run on the Mac; GitHub Actions
+# only for what needs Windows (see ~/claude/wisdom/ci-on-the-mac.md, 2026-12-19).
 on:
-  push:
-    branches: [main]
-    paths: ["Linux/**", "Inkpad/Sources/**", "InkpadTests/**", "Themes/**", "scripts/**", "project.yml", ".github/workflows/linux.yml"]
-  pull_request:
-    paths: ["Linux/**", "Inkpad/Sources/**", "InkpadTests/**", "Themes/**", "scripts/**", "project.yml", ".github/workflows/linux.yml"]
   release:
     types: [published]
   workflow_dispatch:

@@ -313,3 +313,9 @@ macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for th
   in Installer (`open dist/Inkpad++-<v>.pkg`) for them to confirm — never try `sudo installer`. If
   Inkpad++ is running, **ask the user whether to close it** first (it may hold unsaved work); the
   package's must-close prompt asks again in Installer. Never quit it unasked.
+
+## CI: build and test on the Mac (2026-12-19)
+
+The Actions budget ran out. Tests and builds run on this Mac; no workflow runs on push or pull request. GitHub
+Actions only for what needs Windows or a release artifact, started by hand (`gh workflow run <file>`), by a `v*` tag
+or by a published release. See `~/claude/wisdom/ci-on-the-mac.md`.
