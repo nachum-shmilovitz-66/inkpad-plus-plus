@@ -7,7 +7,7 @@
 #   include/         Scintilla.h (C++ block guarded, as on the Mac), ScintillaWidget.h, Sci_Position.h,
 #                    Lexilla.h, SciLexer.h, BoostRegexSearch.h, uchardet.h
 #
-# Runs on Linux (the Docker image in Linux/Dockerfile, or GitHub Actions) with g++, make,
+# Runs on Linux (the Docker image in Linux/Dockerfile) with g++, make,
 # pkg-config and libgtk-3-dev. The vendor tree must already be fetched (scripts/fetch-vendor.sh on
 # the host; it is mounted into the container).
 #

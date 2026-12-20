@@ -8,7 +8,7 @@
 #
 # Usage: scripts/package-linux.sh [--skip-tests] [--no-appimage]
 #   In Docker from the Mac: docker run --rm -v "$PWD":/src inkpad-linux scripts/package-linux.sh --no-appimage
-#   The AppImage needs appimagetool on PATH (or $APPIMAGETOOL); the GitHub workflow provides it.
+#   The AppImage needs appimagetool on PATH (or $APPIMAGETOOL); scripts/build-linux-packages.sh provides it.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

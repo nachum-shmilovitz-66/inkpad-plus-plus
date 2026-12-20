@@ -178,8 +178,9 @@ docker run --rm -v "$PWD":/src inkpad-linux scripts/build-linux.sh debug --test
 The binary and the data files next to it are in
 `build/linux-swift/<arch>/out/Products/Debug-linux-<arch>/`. `scripts/package-linux.sh` builds a
 tested release and packages it into `dist/` (the AppImage needs `appimagetool`; `--no-appimage`
-skips it). `.github/workflows/linux.yml` does both architectures on GitHub and attaches the
-packages to a published release.
+skips it). `scripts/build-linux-packages.sh` does both architectures on the Mac in Docker (arm64
+natively, x86_64 under Rosetta): it builds and tests each, packages it and checks that the `.deb`
+installs and runs. The packages are then attached to the release by hand with `gh release upload`.
 
 ## License
 

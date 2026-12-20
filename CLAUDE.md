@@ -229,7 +229,7 @@ in `scripts/deps/lexer-patches/`). Re-run the fuzzing before moving `scripts/dep
 ## Linux version (MAC-90, started 2026-12-15)
 
 The user's decisions: **Swift + GTK3**, called through C interop, with Scintilla's **GTK backend** + Lexilla
-(the same engine). Ships as **.deb + AppImage, x86_64 + arm64** (GitHub Actions, MAC-97). Milestones L1–L7
+(the same engine). Ships as **.deb + AppImage, x86_64 + arm64** (built on the Mac in Docker, MAC-97). Milestones L1–L7
 mirror the Mac's 1–7. L1 (MAC-91): one window, open/save, lexer + theme, encodings, status bar. L2 (MAC-92):
 tabs (`Document` = one tab, like EditorTab; `MainWindow` keeps a shared `TabList` in step with a GtkNotebook),
 Ctrl+Tab / Ctrl+W, session restore (`SessionStore`, `-nosession`), File › Recent Files (`RecentFilesStore`),
@@ -280,8 +280,9 @@ tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --tes
   project.yml's MARKETING_VERSION. `AppLog` writes `~/.local/state/Inkpad++/logs`. Packaging:
   `scripts/package-linux.sh` → `dist/inkpad_<v>_<arch>.deb` + `dist/Inkpad++-<v>-<arch>.AppImage` (release
   build with the Swift runtime static, `dpkg-shlibdeps` for Depends, app id / icon `app.inkpad.Inkpad`,
-  `Linux/packaging/app.inkpad.Inkpad.desktop`). `.github/workflows/linux.yml` builds, tests and packages
-  x86_64 + arm64 and attaches the packages to a published release (the release made by github-release.sh).
+  `Linux/packaging/app.inkpad.Inkpad.desktop`). `scripts/build-linux-packages.sh` builds, tests and packages
+  arm64 + x86_64 on the Mac in Docker, one container at a time (it replaced `.github/workflows/linux.yml` on
+  2026-12-20); the packages are attached to the release by hand (`gh release upload`).
   Shared tests that need AppKit, ditto, pkgutil or CryptoKit are guarded; the rest run on Linux too.
 
 ## Environment
@@ -306,9 +307,10 @@ macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for th
   publish **`Inkpad++-<v>.pkg`** as GitHub release `v<version>` with
   `scripts/github-release.sh dist/Inkpad++-<v>.pkg <version>`, which writes the notes from the commits
   since the previous release and deletes every older release so only the newest one stays (MAC-68,
-  user's rule 2026-10-18; tags stay) → the Linux workflow (MAC-97) then builds and attaches the four Linux
-  packages to that release by itself: check its run (`gh run list --workflow linux.yml`) and that the
-  release lists them → ask the user whether to install it.
+  user's rule 2026-10-18; tags stay) → build the four Linux packages (MAC-97) on the Mac with
+  `scripts/build-linux-packages.sh` (Docker, arm64 + x86_64: tests, packages, install check) and attach them
+  to that release by hand: `gh release upload v<v> dist/inkpad_<v>_*.deb dist/Inkpad++-<v>-*.AppImage
+  --clobber`; check that the release lists them → ask the user whether to install it.
 - **Installing** (when the user says yes): it needs their admin password / Touch ID, so open the `.pkg`
   in Installer (`open dist/Inkpad++-<v>.pkg`) for them to confirm — never try `sudo installer`. If
   Inkpad++ is running, **ask the user whether to close it** first (it may hold unsaved work); the
@@ -317,5 +319,6 @@ macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for th
 ## CI: build and test on the Mac (2026-12-19)
 
 The Actions budget ran out. Tests and builds run on this Mac; no workflow runs on push or pull request. GitHub
-Actions only for what needs Windows or a release artifact, started by hand (`gh workflow run <file>`), by a `v*` tag
-or by a published release. See `~/claude/wisdom/ci-on-the-mac.md`.
+Actions only for what needs Windows, started by hand (`gh workflow run <file>`) or by a `v*` tag. Inkpad++ has no
+Windows build, so it has no workflow: the Linux packages are built on the Mac (`scripts/build-linux-packages.sh`,
+2026-12-20). See `~/claude/wisdom/ci-on-the-mac.md`.
