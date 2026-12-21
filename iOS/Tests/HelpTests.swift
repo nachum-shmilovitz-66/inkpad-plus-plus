@@ -5,18 +5,23 @@ import XCTest
 @MainActor
 final class IOSHelpTests: XCTestCase {
     private var folder: URL!
+    private var suite = ""
+    private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("Help-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        suite = "app.inkpad.Inkpad.tests.help-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: folder)
+        defaults.removePersistentDomain(forName: suite)
     }
 
     private func model(upload: ((Data) async -> Bool)?) -> FeedbackModel {
-        let model = FeedbackModel(openTabs: 2, screenshot: Data([1, 2, 3]))
+        let model = FeedbackModel(openTabs: 2, screenshot: Data([1, 2, 3]), defaults: defaults)
         model.upload = upload
         model.folder = folder.appendingPathComponent("zips")
         model.logDirectory = folder.appendingPathComponent("logs")
@@ -48,6 +53,31 @@ final class IOSHelpTests: XCTestCase {
         let request = try XCTUnwrap(posted.flatMap { String(data: $0, encoding: .utf8) })
         XCTAssertTrue(request.contains("Inkpad++ feedback"), "the subject names the app")
         XCTAssertTrue(request.contains("iOS"), "and the platform")
+    }
+
+    /// #1: the contact starts as the one sent last time, goes to the service with the device's
+    /// name, and is remembered; an empty field forgets it.
+    func testContactAndMachineAreSentAndTheContactRemembered() async throws {
+        Feedback.saveContact("old@example.com", in: defaults)
+        var posted: Data?
+        let first = model(upload: { posted = $0; return true })
+        XCTAssertEqual(first.contact, "old@example.com")
+        XCTAssertFalse(first.machine.isEmpty, "UIDevice's name")
+        first.machine = "Dana's iPad"
+        first.contact = " new@example.com "
+        first.message = "Hi"
+        await first.send()
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(fields["contact"], "new@example.com")
+        XCTAssertTrue(try XCTUnwrap(fields["body"]).hasSuffix("\nMachine: Dana's iPad"))
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "new@example.com")
+        XCTAssertEqual(FeedbackModel(openTabs: 0, screenshot: nil, defaults: defaults).contact, "new@example.com")
+
+        let again = model(upload: { _ in true })
+        again.contact = ""
+        again.message = "Again"
+        await again.send()
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "")
     }
 
     func testWithoutTheServiceGmailOpensAndTheZipIsShared() async throws {

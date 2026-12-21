@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.restoreWorkspace()
         NSApp.activate(ignoringOtherApps: true)
         UpdateController.shared.startAutomaticChecks()  // MAC-75
-        AppLog.write("Started: " + Feedback.info(version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count))
+        AppLog.write("Started: " + Feedback.info(version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count, machine: nil))
     }
 
     @IBAction func checkForUpdates(_ sender: Any?) {
@@ -55,7 +55,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.showWindow(nil)
         let parent = mainWindow.window
         let controller = FeedbackWindowController(screenshot: FeedbackWindowController.screenshot(of: parent),
-                                                  sendsDirectly: FeedbackService.uploader() != nil) { [weak self] request, progress in
+                                                  sendsDirectly: FeedbackService.uploader() != nil,
+                                                  contact: Feedback.savedContact(in: AppEnvironment.defaults)) { [weak self] request, progress in
             guard let self else { return Feedback.Outcome(zip: nil, message: FeedbackText.failed("closed"), sentDirectly: false) }
             return await self.deliverFeedback(request, progress: progress)
         }
@@ -67,13 +68,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @MainActor
     func deliverFeedback(_ request: FeedbackRequest, upload: ((Data) async -> Bool)? = FeedbackService.uploader(),
                          opener: Feedback.Opener = Feedback.systemOpener,
+                         defaults: UserDefaults = AppEnvironment.defaults,
                          progress: @escaping (Feedback.Progress) -> Void = { _ in }) async -> Feedback.Outcome {
-        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count))")
+        // The contact is remembered for next time (an empty field forgets it); the log says only whether there was one.
+        Feedback.saveContact(request.contact, in: defaults)
+        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count), contact: \(Feedback.rememberedContact(request.contact) == nil ? "no" : "yes"))")
         let outcome = await Feedback.deliver(message: request.message, includeLogs: request.includeLogs,
                                              screenshot: request.screenshot, attachments: request.attachments,
                                              version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count,
                                              folder: Feedback.folder, logDirectory: AppLog.shared.directory,
-                                             opener: opener, upload: upload, progress: progress)
+                                             opener: opener, upload: upload, contact: request.contact, progress: progress)
         AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service"
                      : outcome.zip == nil ? "Feedback could not be prepared" : "Feedback service unavailable; opened Gmail")
         return outcome

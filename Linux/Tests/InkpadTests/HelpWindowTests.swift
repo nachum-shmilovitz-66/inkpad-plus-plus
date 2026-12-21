@@ -164,6 +164,37 @@ final class FeedbackDialogTests: WindowTestCase {
         XCTAssertEqual(received?.attachments.map(\.name), ["note.txt"])
     }
 
+    /// #1: the contact field starts with the one sent last time; Send hands it over and remembers
+    /// it, and an empty field forgets it.
+    func testTheContactIsHandedOverAndRemembered() throws {
+        let suite = "app.inkpad.Inkpad.tests.feedback-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        Feedback.saveContact("old@example.com", in: defaults)
+        window.showFeedback()
+        dialog.defaults = defaults
+        XCTAssertEqual(dialog.contact, "old@example.com")
+        var received: FeedbackDialog.Request?
+        dialog.deliver = { request, _ in
+            received = request
+            return Feedback.Outcome(zip: nil, message: "failed", sentDirectly: false)
+        }
+        dialog.message = "Hi"
+        dialog.contact = " new@example.com "
+        dialog.send()
+        waitUntil { !dialog.isSending }
+        XCTAssertEqual(received?.contact, " new@example.com ")
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "new@example.com")
+        dialog.contact = "typed, not sent"
+        dialog.reset()
+        XCTAssertEqual(dialog.contact, "new@example.com", "a fresh form starts with the remembered one")
+        dialog.message = "Again"  // the fresh form has no message
+        dialog.contact = ""
+        dialog.send()
+        waitUntil { !dialog.isSending }
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "")
+    }
+
     func testSendingShowsItsStepsAndClosesWhenSent() throws {
         window.showFeedback()
         dialog.message = "Thanks"

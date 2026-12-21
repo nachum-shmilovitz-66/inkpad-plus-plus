@@ -219,7 +219,11 @@ and shows the zip in Finder. `AppLog.swift` writes `~/Library/Logs/Inkpad++/inkp
 100 MB in all; never file names, paths, text or secrets). The real-send test is opt-in:
 `TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1` (it mails the feedback inbox). MAC-88: Send keeps the sheet open with a
 status area (step 1 of 2 packing, step 2 uploading <size>, seconds so far), the form locked; success shows a
-green "Sent" and closes after 1.6 s, failure shows the Gmail fallback (amber) or error (red) and unlocks.
+green "Sent" and closes after 1.6 s, failure shows the Gmail fallback (amber) or error (red) and unlocks. GitHub #1
+(2026-12-21, RDPilot's handover section 2b): the info block ends with "Machine: <name>" (`Feedback.defaultMachine`;
+iOS passes `UIDevice.current.name`; the log's startup line passes `machine: nil`), and an optional "Your name or email"
+field on all three platforms is sent as `contact` (never in the Gmail fallback) and remembered under `FeedbackContact`
+in `AppEnvironment.defaults` (an empty field forgets it; the log says only whether there was one).
 
 MAC-25 security review: **done** (2026-10-15) — report in `docs/security/`; fixes MAC-55…MAC-65
 (helper authorizes each write itself, helper outside the bundle, descriptor-based root writes,

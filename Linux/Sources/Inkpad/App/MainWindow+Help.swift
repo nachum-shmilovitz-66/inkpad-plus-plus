@@ -206,9 +206,17 @@ final class FeedbackDialog {
         var includeLogs: Bool
         var screenshot: Data?
         var attachments: [FeedbackAttachment]
+        /// The sender's name or email, optional (#1).
+        var contact: String = ""
     }
 
     let window: Widget
+    /// The sender's name or email, optional (#1); starts with the one sent last time.
+    let contactEntry = gtk_entry_new()!
+    /// Where the contact is remembered; tests use a throwaway store.
+    var defaults: UserDefaults = AppEnvironment.defaults {
+        didSet { contact = Feedback.savedContact(in: defaults) }
+    }
     let messageView = gtk_text_view_new()!
     let logsCheck: Widget
     let screenshotCheck: Widget
@@ -252,7 +260,8 @@ final class FeedbackDialog {
             return await Feedback.deliver(message: request.message, includeLogs: request.includeLogs, screenshot: request.screenshot,
                                           attachments: request.attachments, version: AppVersion.current, openTabs: tabs,
                                           folder: Feedback.folder, logDirectory: AppLog.shared.directory,
-                                          opener: Feedback.systemOpener, upload: FeedbackService.uploader(), progress: progress)
+                                          opener: Feedback.systemOpener, upload: FeedbackService.uploader(),
+                                          contact: request.contact, progress: progress)
         }
 
         let box = gtkBox(true, spacing: 8)
@@ -279,6 +288,14 @@ final class FeedbackDialog {
         gtk_label_set_xalign(gcast(raw(noteLabel)), 0)
         gtk_label_set_line_wrap(gcast(raw(noteLabel)), 1)
         pack(box, noteLabel)
+        gtk_entry_set_placeholder_text(gcast(raw(contactEntry)), FeedbackText.contact)
+        gtk_entry_set_text(gcast(raw(contactEntry)), Feedback.savedContact(in: defaults))
+        pack(box, contactEntry)
+        let contactHint = gtkLabel(FeedbackText.contactHint)
+        gtk_label_set_line_wrap(gcast(raw(contactHint)), 1)
+        gtk_label_set_xalign(gcast(raw(contactHint)), 0)
+        gtk_style_context_add_class(gtk_widget_get_style_context(contactHint), "dim-label")
+        pack(box, contactHint)
         pack(box, logsCheck)
         pack(box, screenshotCheck)
         let how = gtkLabel(FeedbackText.how(sendsDirectly: FeedbackService.uploader() != nil))
@@ -328,6 +345,7 @@ final class FeedbackDialog {
     /// A fresh form: empty message, no attachments, logs and screenshot ticked, no status.
     func reset() {
         guard !isSending else { return }
+        contact = Feedback.savedContact(in: defaults)
         message = ""
         attachments = FeedbackAttachments()
         gtk_toggle_button_set_active(gcast(raw(logsCheck)), 1)
@@ -412,6 +430,12 @@ final class FeedbackDialog {
 
     // MARK: Sending
 
+    /// The contact field's text (#1).
+    var contact: String {
+        get { String(cString: gtk_entry_get_text(gcast(raw(contactEntry)))) }
+        set { gtk_entry_set_text(gcast(raw(contactEntry)), newValue) }
+    }
+
     var canSend: Bool { !isSending && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func send() {
@@ -422,8 +446,10 @@ final class FeedbackDialog {
         show(.packing)
         let request = Request(message: message, includeLogs: gtk_toggle_button_get_active(gcast(raw(logsCheck))) != 0,
                               screenshot: gtk_toggle_button_get_active(gcast(raw(screenshotCheck))) != 0 ? screenshot() : nil,
-                              attachments: attachments.items)
-        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count))")
+                              attachments: attachments.items, contact: contact)
+        // Remembered for next time (an empty field forgets it); the log says only whether there was one.
+        Feedback.saveContact(request.contact, in: defaults)
+        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count), contact: \(Feedback.rememberedContact(request.contact) == nil ? "no" : "yes"))")
         elapsedTimer = every(milliseconds: 1000) { [weak self] in
             guard let self, self.isSending else { return false }
             self.setStatus(self.stepText + "\n" + FeedbackText.elapsed(Int(Date().timeIntervalSince(self.started))), colour: nil)
@@ -465,7 +491,7 @@ final class FeedbackDialog {
     }
 
     private func setLocked(_ locked: Bool) {
-        for widget in [messageView, logsCheck, screenshotCheck, addButton, sendButton, attachmentsList] {
+        for widget in [messageView, contactEntry, logsCheck, screenshotCheck, addButton, sendButton, attachmentsList] {
             gtk_widget_set_sensitive(widget, locked ? 0 : 1)
         }
         gtk_widget_set_sensitive(cancelButton, locked ? 0 : 1)

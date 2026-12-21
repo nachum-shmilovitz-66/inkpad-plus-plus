@@ -29,9 +29,48 @@ enum Feedback {
 
     static func subject(version: String) -> String { "\(appName) feedback (\(version), \(platform))" }
 
+    /// The machine's name for the info block's Machine line (#1): the Mac's name, else the host
+    /// name. iOS callers pass UIDevice.current.name, which only the main actor may read.
+    static var defaultMachine: String {
+        #if canImport(AppKit)
+        return Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+        #else
+        return ProcessInfo.processInfo.hostName
+        #endif
+    }
+
+    /// One line of at most `max` characters: control characters become spaces, then trimmed.
+    static func oneLine(_ text: String?, max: Int = 100) -> String {
+        let line = String((text ?? "").map { $0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) ? " " : $0 })
+            .trimmingCharacters(in: .whitespaces)
+        return line.count <= max ? line : String(line.prefix(max)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What is kept and sent of the contact typed in Send Feedback (#1): nil once the field is empty.
+    static func rememberedContact(_ typed: String) -> String? {
+        let contact = oneLine(typed)
+        return contact.isEmpty ? nil : contact
+    }
+
+    /// The defaults key the contact is remembered under, filled in next time (#1).
+    static let contactKey = "FeedbackContact"
+
+    /// The contact sent last time, or "".
+    static func savedContact(in defaults: UserDefaults) -> String { defaults.string(forKey: contactKey) ?? "" }
+
+    /// Remembers the contact typed for a send; an empty field forgets it.
+    static func saveContact(_ typed: String, in defaults: UserDefaults) {
+        if let contact = rememberedContact(typed) {
+            defaults.set(contact, forKey: contactKey)
+        } else {
+            defaults.removeObject(forKey: contactKey)
+        }
+    }
+
     /// The app and system, plus one line of app state; never a file name or other personal data.
     static func info(version: String, openTabs: Int,
-                     system: String = ProcessInfo.processInfo.operatingSystemVersionString) -> String {
+                     system: String = ProcessInfo.processInfo.operatingSystemVersionString,
+                     machine: String? = defaultMachine) -> String {
         var arch = "x86_64"
         #if arch(arm64)
         arch = "arm64"
@@ -43,8 +82,11 @@ enum Feedback {
         #else
         let kind = "macOS, Mac app"
         #endif
-        return ["Application: \(appName) \(version) (\(kind))", "\(platform) \(system) (\(arch))", "Open tabs: \(openTabs)"]
-            .joined(separator: "\n")
+        // Who sent it (#1): the machine's name, so the inbox can tell reports apart. The app log's
+        // startup line passes nil: the log never names the machine.
+        var lines = ["Application: \(appName) \(version) (\(kind))", "\(platform) \(system) (\(arch))", "Open tabs: \(openTabs)"]
+        if let machine { lines.append("Machine: \(oneLine(machine))") }
+        return lines.joined(separator: "\n")
     }
 
     /// The email's text: the user's message, a line naming the zip, and the app info.
@@ -166,9 +208,10 @@ enum Feedback {
     /// can't be written.
     @concurrent static func deliver(message: String, includeLogs: Bool, screenshot: Data?, attachments: [FeedbackAttachment] = [],
                         version: String, openTabs: Int, folder: URL, logDirectory: URL, now: Date = Date(),
-                        opener: Opener, upload: ((Data) async -> Bool)?,
+                        opener: Opener, upload: ((Data) async -> Bool)?, contact: String = "",
+                        machine: String = defaultMachine,
                         progress: (Progress) -> Void = { _ in }) async -> Outcome {
-        let info = info(version: version, openTabs: openTabs)
+        let info = info(version: version, openTabs: openTabs, machine: machine)
         progress(.packing)
         let zip: URL
         do {
@@ -180,7 +223,7 @@ enum Feedback {
         let emailBody = body(message: message, info: info, zipName: zip.lastPathComponent)
         if let upload, let data = try? Data(contentsOf: zip) {
             let request = FeedbackService.request(app: appName, subject: subject(version: version), body: emailBody,
-                                                  zipName: zip.lastPathComponent, zip: data)
+                                                  zipName: zip.lastPathComponent, zip: data, contact: contact)
             progress(.uploading(bytes: request.count))
             if await upload(request) {
                 return Outcome(zip: zip, message: FeedbackText.sentDirect, sentDirectly: true)
@@ -231,9 +274,12 @@ enum FeedbackService {
     static let key = "shmilovitz-feedback-v1"
     static let timeout: TimeInterval = 60
 
-    static func request(app: String, subject: String, body: String, zipName: String, zip: Data) -> Data {
-        let fields = ["key": key, "app": app, "subject": subject, "body": body,
+    /// "contact" (#1) only when one was typed: trimmed, one line, at most 100 characters. The Gmail
+    /// fallback never carries it.
+    static func request(app: String, subject: String, body: String, zipName: String, zip: Data, contact: String? = nil) -> Data {
+        var fields = ["key": key, "app": app, "subject": subject, "body": body,
                       "zipName": zipName, "zipBase64": zip.base64EncodedString()]
+        if let who = Feedback.rememberedContact(contact ?? "") { fields["contact"] = who }
         return (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
     }
 
@@ -369,6 +415,8 @@ enum FeedbackText {
     static let bodyMore = "(the whole message is in the attached zip)"
     static let sentDirect = "Feedback sent. Thank you!"
     static let sending = "Sending…"
+    static let contact = "Your name or email (optional)"
+    static let contactHint = "Lets the developer know who sent this and reply. Remembered for next time."
 
     // MAC-88: the status area while sending.
     static let packing = "Packing your report…"

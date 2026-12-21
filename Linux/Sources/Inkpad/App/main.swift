@@ -19,6 +19,6 @@ if files.isEmpty, !arguments.contains("-nosession"), let state = SessionStore.lo
     mainWindow.restore(state)
 }
 if mainWindow.allDocuments.isEmpty { mainWindow.newDocument() }
-AppLog.write("Started: " + Feedback.info(version: AppVersion.current, openTabs: mainWindow.openDocuments.count))
+AppLog.write("Started: " + Feedback.info(version: AppVersion.current, openTabs: mainWindow.openDocuments.count, machine: nil))
 mainWindow.updates.startAutomaticChecks()
 gtk_main()

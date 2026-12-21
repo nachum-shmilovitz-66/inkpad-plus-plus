@@ -70,7 +70,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(Feedback.address, "shmilovitz.feedback@gmail.com")
         XCTAssertEqual(Feedback.appName, "Inkpad++")  // the name the service's APPS list holds
         XCTAssertEqual(Feedback.subject(version: "1.1.9"), "Inkpad++ feedback (1.1.9, \(Feedback.platform))")
-        let info = Feedback.info(version: "1.1.9", openTabs: 4, system: "Version 26.6")
+        let info = Feedback.info(version: "1.1.9", openTabs: 4, system: "Version 26.6", machine: "Test Mac")
         #if os(Linux)
         XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (Linux, GTK app)\nLinux Version 26.6 ("), info)
         #elseif os(iOS)
@@ -78,7 +78,72 @@ final class FeedbackTests: XCTestCase {
         #else
         XCTAssertTrue(info.hasPrefix("Application: Inkpad++ 1.1.9 (macOS, Mac app)\nmacOS Version 26.6 ("), info)
         #endif
-        XCTAssertTrue(info.hasSuffix("Open tabs: 4"))
+        XCTAssertTrue(info.hasSuffix("Open tabs: 4\nMachine: Test Mac"), info)
+    }
+
+    // MARK: - Machine and contact (#1)
+
+    func testMachineLineIsOneShortLine() {
+        let info = Feedback.info(version: "1", openTabs: 0, machine: "  Dana's\tMac\nmini  ")
+        XCTAssertTrue(info.hasSuffix("\nMachine: Dana's Mac mini"), info)
+        let long = Feedback.info(version: "1", openTabs: 0, machine: String(repeating: "m", count: 300))
+        XCTAssertEqual(long.components(separatedBy: "\n").last, "Machine: " + String(repeating: "m", count: 100))
+        XCTAssertFalse(Feedback.info(version: "1", openTabs: 0, machine: nil).contains("Machine"), "the log's startup line names no machine")
+        XCTAssertFalse(Feedback.defaultMachine.isEmpty)
+        XCTAssertTrue(Feedback.info(version: "1", openTabs: 0).contains("\nMachine: "), "the default names this machine")
+    }
+
+    func testOneLineAndRememberedContact() {
+        XCTAssertEqual(Feedback.oneLine("  a\r\nb\u{0}c  "), "a b c", "CR LF is one character, so one space")
+        XCTAssertEqual(Feedback.oneLine("a\n\tb"), "a  b")
+        XCTAssertEqual(Feedback.oneLine(nil), "")
+        XCTAssertEqual(Feedback.oneLine(String(repeating: "x", count: 150)).count, 100)
+        XCTAssertEqual(Feedback.oneLine(String(repeating: "x", count: 99) + " y"), String(repeating: "x", count: 99), "trimmed after the cut")
+        XCTAssertNil(Feedback.rememberedContact(" \n\t "))
+        XCTAssertEqual(Feedback.rememberedContact("  dana@example.com\n"), "dana@example.com")
+    }
+
+    func testContactIsSavedAndAnEmptyFieldForgetsIt() throws {
+        let suite = "app.inkpad.Inkpad.tests.feedback-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "")
+        Feedback.saveContact("  Dana <dana@example.com> ", in: defaults)
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "Dana <dana@example.com>")
+        Feedback.saveContact("   ", in: defaults)
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "")
+        XCTAssertNil(defaults.object(forKey: Feedback.contactKey))
+    }
+
+    func testServiceRequestCarriesTheContactOnlyWhenTyped() throws {
+        func fields(_ contact: String?) throws -> [String: String] {
+            let data = FeedbackService.request(app: "Inkpad++", subject: "s", body: "b", zipName: "z.zip", zip: Data([1]), contact: contact)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        }
+        XCTAssertNil(try fields(nil)["contact"])
+        XCTAssertNil(try fields("  \n ")["contact"])
+        XCTAssertEqual(try fields(" dana@example.com\n")["contact"], "dana@example.com")
+        XCTAssertEqual(try fields(String(repeating: "c", count: 200))["contact"]?.count, 100)
+    }
+
+    func testDeliverSendsTheContactAndMachineButGmailLeavesTheContactOut() async throws {
+        var posted: Data?
+        let sent = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 1,
+                                          folder: dir.appendingPathComponent("fb"), logDirectory: dir, now: noon, opener: noOpener,
+                                          upload: { posted = $0; return true }, contact: "dana@example.com", machine: "Studio")
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(request["contact"], "dana@example.com")
+        XCTAssertTrue(request["body"]!.hasSuffix("Open tabs: 1\nMachine: Studio"))
+        XCTAssertNotNil(sent.zip)
+
+        var links: [URL] = []
+        let opener = Feedback.Opener(openInChrome: { links.append($0) }, reveal: { _ in })
+        _ = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 1,
+                                   folder: dir.appendingPathComponent("fb2"), logDirectory: dir, now: noon, opener: opener,
+                                   upload: nil, contact: "dana@example.com", machine: "Studio")
+        let link = try XCTUnwrap(links.first).absoluteString
+        XCTAssertFalse(link.contains("dana"), "the Gmail fallback leaves the contact out")
+        XCTAssertTrue(link.contains("Machine%3A%20Studio"))
     }
 
     func testEmailTextAndGmailLinkMatchRDPilots() {
@@ -151,7 +216,7 @@ final class FeedbackTests: XCTestCase {
         var posted: [Data] = []
         let sent = await Feedback.deliver(message: "Hello", includeLogs: false, screenshot: Data([9]), version: "1.1.9",
                                           openTabs: 2, folder: dir.appendingPathComponent("fb"), logDirectory: dir,
-                                          now: noon, opener: opener, upload: { posted.append($0); return true })
+                                          now: noon, opener: opener, upload: { posted.append($0); return true }, machine: "Desk")
         let zip = try XCTUnwrap(sent.zip)
         XCTAssertEqual(sent, Feedback.Outcome(zip: zip, message: FeedbackText.sentDirect, sentDirectly: true))
         XCTAssertEqual(opened, [])  // no browser, no Finder
@@ -161,7 +226,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(request["app"], "Inkpad++")
         XCTAssertEqual(request["subject"], "Inkpad++ feedback (1.1.9, \(Feedback.platform))")
         XCTAssertTrue(request["body"]!.hasPrefix("Hello\n\nAttached: \(zip.lastPathComponent)\n\n—\nApplication: Inkpad++ 1.1.9"))
-        XCTAssertTrue(request["body"]!.hasSuffix("Open tabs: 2"))
+        XCTAssertTrue(request["body"]!.hasSuffix("Open tabs: 2\nMachine: Desk"))
         XCTAssertEqual(request["zipName"], zip.lastPathComponent)
         XCTAssertEqual(Data(base64Encoded: request["zipBase64"]!), try Data(contentsOf: zip))
         XCTAssertEqual(try entries(zip), ["info.txt", "message.txt", "screenshot.png"])
@@ -612,6 +677,40 @@ final class FeedbackTests: XCTestCase {
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(record.posted)) as? [String: String])
         XCTAssertEqual(fields["app"], "Inkpad++")
         if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }
+    }
+
+    /// #1: the sheet starts with the remembered contact, sends what is typed, and the app remembers it.
+    @MainActor func testTheSheetSendsAndTheAppRemembersTheContact() async throws {
+        let suite = "app.inkpad.Inkpad.tests.feedback-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var sentRequest: FeedbackRequest?
+        let sheet = FeedbackWindowController(screenshot: nil, sendsDirectly: true, contact: "old@example.com") { request, _ in
+            sentRequest = request
+            return Feedback.Outcome(zip: nil, message: "", sentDirectly: false)
+        }
+        XCTAssertEqual(sheet.contactField.stringValue, "old@example.com")
+        XCTAssertEqual(sheet.contactField.placeholderString, FeedbackText.contact)
+        sheet.messageView.string = "Hello"
+        sheet.textDidChange(Notification(name: NSText.didChangeNotification))
+        sheet.contactField.stringValue = " new@example.com "
+        let done = expectation(description: "sent")
+        sheet.onFinish = { _ in done.fulfill() }
+        sheet.send(nil)
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertEqual(sentRequest?.contact, " new@example.com ")
+
+        var posted: Data?
+        let request = FeedbackRequest(message: "Hi", includeLogs: false, screenshot: nil, attachments: [], contact: " new@example.com ")
+        let outcome = await AppDelegate.shared.deliverFeedback(request, upload: { posted = $0; return true }, opener: noOpener,
+                                                               defaults: defaults)
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "new@example.com")
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(fields["contact"], "new@example.com")
+        if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }
+        _ = await AppDelegate.shared.deliverFeedback(FeedbackRequest(message: "Hi", includeLogs: false, screenshot: nil, attachments: []),
+                                                     upload: { _ in true }, opener: noOpener, defaults: defaults)
+        XCTAssertEqual(Feedback.savedContact(in: defaults), "", "an empty field forgets it")
     }
 #endif
 

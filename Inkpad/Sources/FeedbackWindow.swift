@@ -6,6 +6,8 @@ struct FeedbackRequest {
     var includeLogs: Bool
     var screenshot: Data?
     var attachments: [FeedbackAttachment]
+    /// The sender's name or email, optional (#1): sent as "contact" and remembered for next time.
+    var contact: String = ""
 }
 
 /// The Send Feedback sheet: the message, pasted and dropped attachments (as thumbnails, each with
@@ -22,6 +24,8 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     let stripScroll = NSScrollView()
     let noteLabel = NSTextField(wrappingLabelWithString: "")
     let includeLogsBox = NSButton(checkboxWithTitle: FeedbackText.includeLogs, target: nil, action: nil)
+    /// The sender's name or email, optional (#1); starts with the one sent last time.
+    let contactField = NSTextField()
     let includeScreenshotBox = NSButton(checkboxWithTitle: FeedbackText.includeScreenshot, target: nil, action: nil)
     let sendButton = NSButton(title: FeedbackText.send, target: nil, action: nil)
     let cancelButton = NSButton(title: FeedbackText.cancel, target: nil, action: nil)
@@ -48,8 +52,9 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     /// Called once a send ends (tests wait on it).
     var onFinish: ((Feedback.Outcome) -> Void)?
 
-    init(screenshot: Data?, sendsDirectly: Bool, sender: @escaping Sender) {
+    init(screenshot: Data?, sendsDirectly: Bool, contact: String = "", sender: @escaping Sender) {
         self.screenshot = screenshot
+        contactField.stringValue = contact
         self.sender = sender
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 420),
                               styleMask: [.titled], backing: .buffered, defer: true)
@@ -126,6 +131,12 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         noteLabel.textColor = .systemRed
         noteLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
 
+        contactField.placeholderString = FeedbackText.contact
+        contactField.setAccessibilityLabel(FeedbackText.contact)
+        let contactHint = NSTextField(wrappingLabelWithString: FeedbackText.contactHint)
+        contactHint.textColor = .secondaryLabelColor
+        contactHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+
         includeLogsBox.state = .on
         includeScreenshotBox.state = screenshot == nil ? .off : .on
         includeScreenshotBox.isEnabled = screenshot != nil
@@ -161,7 +172,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         statusArea.isHidden = true
 
         let stack = NSStackView(views: [title, intro, messageScroll, hint, stripScroll, noteLabel,
-                                        includeLogsBox, includeScreenshotBox, how, statusArea, buttons])
+                                        contactField, contactHint, includeLogsBox, includeScreenshotBox, how, statusArea, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -175,7 +186,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             content.widthAnchor.constraint(equalToConstant: 500),
         ])
-        for view in [intro, messageScroll, hint, stripScroll, noteLabel, how, statusArea, buttons] {
+        for view in [intro, messageScroll, hint, stripScroll, noteLabel, contactField, contactHint, how, statusArea, buttons] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         }
     }
@@ -290,7 +301,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         guard sendButton.isEnabled, !isSending else { return }
         let request = FeedbackRequest(message: messageView.string, includeLogs: includeLogsBox.state == .on,
                                       screenshot: includeScreenshotBox.state == .on ? screenshot : nil,
-                                      attachments: attachments.items)
+                                      attachments: attachments.items, contact: contactField.stringValue)
         outcome = nil
         setSending(true)
         started = now()
@@ -316,6 +327,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     private func setSending(_ sending: Bool) {
         isSending = sending
         messageView.isEditable = !sending
+        contactField.isEnabled = !sending
         includeLogsBox.isEnabled = !sending
         includeScreenshotBox.isEnabled = !sending && screenshot != nil
         cancelButton.isEnabled = !sending

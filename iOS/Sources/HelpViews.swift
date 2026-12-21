@@ -20,7 +20,13 @@ final class FeedbackModel: ObservableObject {
     @Published private(set) var attachments = FeedbackAttachments()
     @Published private(set) var status: Status = .idle
     @Published var refusal: String?
+    /// The sender's name or email, optional (#1); starts with the one sent last time.
+    @Published var contact: String
     let openTabs: Int
+    /// Where the contact is remembered; tests use a throwaway store.
+    let defaults: UserDefaults
+    /// The Machine line (#1): the device's name, read here because only the main actor may.
+    var machine = UIDevice.current.name
     let screenshot: Data?
     /// The service; tests replace it. nil sends by email only.
     var upload: ((Data) async -> Bool)? = FeedbackService.uploader()
@@ -31,9 +37,11 @@ final class FeedbackModel: ObservableObject {
     var logDirectory = AppLog.shared.directory
     var onFinish: () -> Void = {}
 
-    init(openTabs: Int, screenshot: Data?) {
+    init(openTabs: Int, screenshot: Data?, defaults: UserDefaults = AppEnvironment.defaults) {
         self.openTabs = openTabs
         self.screenshot = screenshot
+        self.defaults = defaults
+        contact = Feedback.savedContact(in: defaults)
     }
 
     var isSending: Bool { if case .working = status { return true }; return false }
@@ -48,14 +56,17 @@ final class FeedbackModel: ObservableObject {
 
     func send() async {
         guard canSend else { return }
-        AppLog.write("Preparing feedback (logs: \(includeLogs ? "yes" : "no"), screenshot: \(includeScreenshot ? "yes" : "no"), attachments: \(attachments.items.count))")
+        // Remembered for next time (an empty field forgets it); the log says only whether there was one.
+        Feedback.saveContact(contact, in: defaults)
+        AppLog.write("Preparing feedback (logs: \(includeLogs ? "yes" : "no"), screenshot: \(includeScreenshot ? "yes" : "no"), attachments: \(attachments.items.count), contact: \(Feedback.rememberedContact(contact) == nil ? "no" : "yes"))")
         status = .working(FeedbackText.step(1, of: Feedback.progressSteps, FeedbackText.packing))
         let opener = Feedback.Opener(openInChrome: { [openURL] url in DispatchQueue.main.async { openURL(url) } },
                                      reveal: { [shareZip] zip in DispatchQueue.main.async { shareZip(zip) } })
         let outcome = await Feedback.deliver(message: message, includeLogs: includeLogs,
                                              screenshot: includeScreenshot ? screenshot : nil, attachments: attachments.items,
                                              version: UpdateController.currentVersion, openTabs: openTabs, folder: folder,
-                                             logDirectory: logDirectory, opener: opener, upload: upload) { [weak self] progress in
+                                             logDirectory: logDirectory, opener: opener, upload: upload,
+                                             contact: contact, machine: machine) { [weak self] progress in
             guard case .uploading(let bytes) = progress else { return }
             let text = FeedbackText.step(2, of: Feedback.progressSteps, FeedbackText.uploading(Feedback.sizeText(bytes: bytes)))
             Task { @MainActor in self?.status = .working(text) }
@@ -87,6 +98,14 @@ struct FeedbackView: View {
                                     .allowsHitTesting(false)
                             }
                         }
+                }
+                Section {
+                    TextField(FeedbackText.contact, text: $model.contact)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } footer: {
+                    Text(FeedbackText.contactHint)
                 }
                 Section {
                     Toggle(FeedbackText.includeLogs, isOn: $model.includeLogs)
