@@ -444,9 +444,9 @@ enum FeedbackService {
     }
 
     #if os(Linux)
-    /// One post on Linux, where swift-corelibs-foundation stops the process on a redirect seen by
-    /// a per-task delegate: a session of its own whose delegate refuses redirects and collects the
-    /// answer.
+    /// One post on Linux, where swift-corelibs-foundation never asks a per-task delegate about a
+    /// redirect and sends the report on to the other address (FeedbackRedirectTests): a session of
+    /// its own whose delegate refuses redirects and collects the answer.
     final class LinuxPost: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private var data = Data()
         private var response: URLResponse?
