@@ -131,7 +131,8 @@ chmod +x Inkpad++-<version>-x86_64.AppImage && ./Inkpad++-<version>-x86_64.AppIm
 ```
 
 Settings live in `~/.config/Inkpad++`, logs in `~/.local/state/Inkpad++/logs`. Check for Updates
-shows a new version and opens its release page; it does not install packages itself.
+shows a new version that has a package for this computer and opens its release page; it does not
+install packages itself.
 
 ### Coming next
 - Notarization of the installer (MAC-54).

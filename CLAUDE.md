@@ -207,7 +207,7 @@ and Distribution checks, injected network and tools); `UpdateController.swift` i
 for size, GitHub's sha256 digest, a Developer ID Installer signature of team 96Y4LX7FVB chained to Apple
 Root CA, and a Distribution titled Inkpad++ installing app.inkpad.Inkpad <v>; then it opens in Installer
 (must-close quits the app). Builds not named Inkpad++ only show the update and its release page
-(`UpdateInstallPolicy`). The check needs the repository to be public (a private one answers 404).
+(`UpdateInstallPolicy`). The offer always has View Release Page (MAC-118). The check needs the repository to be public (a private one answers 404).
 
 Send Feedback (MAC-84, 2026-12-15, ported from RDPilot's `docs/handover/feedback-and-logs.md`): Help › Send
 Feedback…. `Feedback.swift` is the headless logic (zip via `ditto`, attachment rules: images and
@@ -289,7 +289,8 @@ tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --tes
 - L7 (MAC-97): Help › Send Feedback… (`FeedbackDialog` over the shared Feedback; `ZipArchive` (shared since MAC-100) writes the
   zip with GIO's zlib; zips in `~/.cache/Inkpad++/feedback`, 0700), Check for Updates… (`UpdateController`
   over the shared Updater: shows the release and opens its page, never installs: Linux packages carry no
-  signature to check), About, Window menu. `AppVersion` reads `version.txt`, which build-linux.sh writes from
+  signature to check; MAC-118: offered only when the release has this processor's .deb or AppImage, as
+  `LinuxPackage` names them, so keep those names in step with `package-linux.sh`), About, Window menu. `AppVersion` reads `version.txt`, which build-linux.sh writes from
   project.yml's MARKETING_VERSION. `AppLog` writes `~/.local/state/Inkpad++/logs`. Packaging:
   `scripts/package-linux.sh` → `dist/inkpad_<v>_<arch>.deb` + `dist/Inkpad++-<v>-<arch>.AppImage` (release
   build with the Swift runtime static, `dpkg-shlibdeps` for Depends, app id / icon `app.inkpad.Inkpad`,

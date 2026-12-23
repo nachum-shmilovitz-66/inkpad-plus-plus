@@ -346,10 +346,15 @@ final class UpdateWindowTests: WindowTestCase {
         try super.tearDownWithError()
     }
 
-    private func controller(tag: String, notes: String = "- MAC-97", version: String = "1.1.2") -> UpdateController {
+    /// The release's files; by default both packages for this computer.
+    private func controller(tag: String, notes: String = "- MAC-97", version: String = "1.1.2",
+                            files: [String]? = nil) -> UpdateController {
+        let names = files ?? LinuxPackage.allCases.map { $0.fileName(version: SemanticVersion(tag)!, processor: .current) }
+        let base = "https://github.com/\(UpdateSource.owner)/\(UpdateSource.repository)/releases/download/\(tag)"
+        let assets = names.map { #"{"name": "\#($0)", "size": 5, "browser_download_url": "\#(base)/\#($0)"}"# }.joined(separator: ", ")
         let json = """
         {"tag_name": "\(tag)", "name": "\(tag)", "body": "\(notes)", "draft": false, "prerelease": false,
-         "html_url": "https://github.com/\(UpdateSource.owner)/\(UpdateSource.repository)/releases/tag/\(tag)", "assets": []}
+         "html_url": "https://github.com/\(UpdateSource.owner)/\(UpdateSource.repository)/releases/tag/\(tag)", "assets": [\(assets)]}
         """
         let updater = Updater(network: StubNetwork((Data(json.utf8), 200)), defaults: UserDefaults(suiteName: suite)!,
                               currentVersion: version)
@@ -397,8 +402,31 @@ final class UpdateWindowTests: WindowTestCase {
         XCTAssertEqual(questions, ["You’re up to date!"])
     }
 
+    /// MAC-118: 1.1.10 had only the Mac's installer, yet Linux offered it.
+    func testAReleaseWithoutALinuxPackageIsNotOffered() {
+        let updates = controller(tag: "v1.2.0", files: ["Inkpad++-1.2.0.pkg"])
+        updates.openPage = { _ in XCTFail("nothing to open") }
+        run(updates, userInitiated: false)
+        XCTAssertEqual(questions, [], "an automatic check stays silent")
+        run(updates, userInitiated: true)
+        XCTAssertEqual(questions, ["No update for Linux yet"])
+        updates.updater.skippedVersion = "1.2.0"
+        run(updates, userInitiated: true)
+        XCTAssertEqual(questions, ["No update for Linux yet", "No update for Linux yet"], "a skipped version is no different")
+    }
+
+    func testTheOfferNamesOnlyThePackagesTheReleaseHas() {
+        var update = AvailableUpdate(version: SemanticVersion(9, 0, 0), notes: "", pageURL: UpdateSource.releasesPage, asset: nil)
+        update.linuxPackages = [.deb, .appImage]
+        XCTAssertTrue(UpdateController.offerText(update).detail.contains("has the .deb and the AppImage for this computer."))
+        update.linuxPackages = [.appImage]
+        XCTAssertTrue(UpdateController.offerText(update).detail.contains("has the AppImage for this computer."))
+        XCTAssertFalse(UpdateController.offerText(update).detail.contains(".deb"))
+    }
+
     func testTheOfferNamesBothVersionsAndTheNotes() {
-        let update = AvailableUpdate(version: SemanticVersion(9, 0, 0), notes: "- a fix", pageURL: UpdateSource.releasesPage, asset: nil)
+        let update = AvailableUpdate(version: SemanticVersion(9, 0, 0), notes: "- a fix", pageURL: UpdateSource.releasesPage, asset: nil,
+                                     linuxPackages: [.deb])
         let text = UpdateController.offerText(update)
         XCTAssertTrue(text.detail.hasPrefix("Inkpad++ 9.0.0 is available — you have \(AppVersion.current)."), text.detail)
         XCTAssertTrue(text.detail.contains(".deb"))

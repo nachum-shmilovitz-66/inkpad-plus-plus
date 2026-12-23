@@ -1,13 +1,15 @@
 import AppKit
 
 /// MAC-75: the AppKit side of Check for Updates — the menu command, the daily automatic check,
-/// the offer (Download and Install / Later / Skip This Version), download progress, and handing
-/// the verified package to Installer. The decisions are `Updater`'s.
+/// the offer (Download and Install / View Release Page / Later / Skip This Version), download
+/// progress, and handing the verified package to Installer. The decisions are `Updater`'s.
 final class UpdateController: NSObject {
     static let shared = UpdateController()
 
     let updater: Updater
     var policy = UpdateInstallPolicy.forApp(named: AppName.display)
+    /// Opens the release page in the browser; tests replace it.
+    var openPage: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private var checking = false
     private var download: Task<Void, Never>?
     private var progressPanel: NSPanel?
@@ -87,28 +89,48 @@ final class UpdateController: NSObject {
         alert.runModal()
     }
 
-    private func offer(_ update: AvailableUpdate) {
+    /// The offer's buttons, in the order the alert shows them.
+    enum OfferChoice: String {
+        case install = "Download and Install"
+        case page = "View Release Page"
+        case later = "Later"
+        case skip = "Skip This Version"
+    }
+
+    func canInstall(_ update: AvailableUpdate) -> Bool { policy == .install && update.asset != nil }
+
+    /// The release page is always offered (MAC-118); first where this copy can't install the update.
+    func offerChoices(_ update: AvailableUpdate) -> [OfferChoice] {
+        (canInstall(update) ? [.install] : []) + [.page, .later, .skip]
+    }
+
+    func makeOffer(_ update: AvailableUpdate) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = "A new version of \(UpdateSource.publicName) is available"
-        let installs = policy == .install && update.asset != nil
         var info = "\(UpdateSource.publicName) \(update.versionString) is available — you have \(Self.currentVersion)."
-        if !installs {
+        if !canInstall(update) {
             info += policy == .notifyOnly
                 ? "\n\nThis copy is named \(AppName.display), and published installers are \(UpdateSource.publicName): get the update from its page."
                 : "\n\nThe release has no installer for this Mac yet."
         }
         alert.informativeText = info
         alert.accessoryView = Self.notesView(update.notes)
-        alert.addButton(withTitle: installs ? "Download and Install" : "View Release Page")
-        alert.addButton(withTitle: "Later")
-        alert.addButton(withTitle: "Skip This Version")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            if installs { downloadAndInstall(update) } else { NSWorkspace.shared.open(update.pageURL) }
-        case .alertThirdButtonReturn:
-            updater.skip(update)
-        default:
-            break
+        for choice in offerChoices(update) { alert.addButton(withTitle: choice.rawValue) }
+        return alert
+    }
+
+    private func offer(_ update: AvailableUpdate) {
+        let answer = makeOffer(update).runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        let choices = offerChoices(update)
+        perform(choices.indices.contains(answer) ? choices[answer] : .later, for: update)
+    }
+
+    func perform(_ choice: OfferChoice, for update: AvailableUpdate) {
+        switch choice {
+        case .install: downloadAndInstall(update)
+        case .page: openPage(update.pageURL)
+        case .later: break
+        case .skip: updater.skip(update)
         }
     }
 

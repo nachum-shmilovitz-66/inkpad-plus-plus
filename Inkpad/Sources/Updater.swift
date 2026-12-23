@@ -130,8 +130,43 @@ struct AvailableUpdate: Equatable {
     /// The installer to download; nil when the release has none that passes `UpdateEvaluator`'s
     /// rules — then the update can only be shown, with a link to its page.
     let asset: GitHubRelease.Asset?
+    /// The Linux packages the release has for this computer's processor (MAC-118); Linux offers
+    /// the update only when there is one.
+    var linuxPackages: [LinuxPackage] = []
 
     var versionString: String { version.description }
+}
+
+/// The two packages scripts/package-linux.sh makes for each processor.
+enum LinuxPackage: CaseIterable, Equatable {
+    case deb, appImage
+
+    enum Processor {
+        case arm64, x86_64
+
+        static var current: Processor {
+            #if arch(arm64)
+            return .arm64
+            #else
+            return .x86_64
+            #endif
+        }
+    }
+
+    func fileName(version: SemanticVersion, processor: Processor) -> String {
+        switch self {
+        case .deb: "inkpad_\(version)_\(processor == .arm64 ? "arm64" : "amd64").deb"
+        case .appImage: "\(UpdateSource.publicName)-\(version)-\(processor == .arm64 ? "aarch64" : "x86_64").AppImage"
+        }
+    }
+
+    /// "the .deb", "the AppImage", as a sentence names it.
+    var phrase: String {
+        switch self {
+        case .deb: "the .deb"
+        case .appImage: "the AppImage"
+        }
+    }
 }
 
 enum UpdateCheckResult: Equatable {
@@ -182,16 +217,27 @@ enum UpdateEvaluator {
         guard latest > current else { return .upToDate(current: currentVersion) }
         let page = release.htmlURL.flatMap { isRepositoryURL($0, under: "/releases/") ? $0 : nil } ?? UpdateSource.releasesPage
         let update = AvailableUpdate(version: latest, notes: release.body ?? "", pageURL: page,
-                                     asset: installerAsset(in: release, version: latest))
+                                     asset: installerAsset(in: release, version: latest),
+                                     linuxPackages: linuxPackages(in: release, version: latest))
         return skippedVersion == update.versionString ? .skipped(update) : .available(update)
     }
 
     /// The release's installer: exactly Inkpad++-<version>.pkg, downloaded from this repository's
     /// releases over HTTPS, with a plausible size. A personal build's name (upstream-…) never matches.
     static func installerAsset(in release: GitHubRelease, version: SemanticVersion) -> GitHubRelease.Asset? {
-        let expected = "\(UpdateSource.publicName)-\(version).pkg"
-        return release.assets.first {
-            $0.name == expected && (1...UpdateSource.maximumInstallerSize).contains($0.size)
+        asset(named: "\(UpdateSource.publicName)-\(version).pkg", in: release)
+    }
+
+    /// The Linux packages the release really has for `processor`: a release may carry only the
+    /// Mac's installer (1.1.10 did), or get its Linux packages later (MAC-118).
+    static func linuxPackages(in release: GitHubRelease, version: SemanticVersion,
+                              processor: LinuxPackage.Processor = .current) -> [LinuxPackage] {
+        LinuxPackage.allCases.filter { asset(named: $0.fileName(version: version, processor: processor), in: release) != nil }
+    }
+
+    private static func asset(named name: String, in release: GitHubRelease) -> GitHubRelease.Asset? {
+        release.assets.first {
+            $0.name == name && (1...UpdateSource.maximumInstallerSize).contains($0.size)
                 && isRepositoryURL($0.browserDownloadURL, under: "/releases/download/")
         }
     }

@@ -311,6 +311,32 @@ final class UpdaterTests: XCTestCase {
         XCTAssertNil(update.asset)
     }
 
+    /// MAC-118: only the packages scripts/package-linux.sh makes, for this processor and version.
+    func testFindsTheLinuxPackagesOfThisProcessor() throws {
+        let version = SemanticVersion(1, 2, 0)
+        let all = Self.release("v1.2.0", assets: ["Inkpad++-1.2.0.pkg", "inkpad_1.2.0_amd64.deb", "Inkpad++-1.2.0-x86_64.AppImage",
+                                                  "inkpad_1.2.0_arm64.deb", "Inkpad++-1.2.0-aarch64.AppImage"].map { Self.asset($0) })
+        for processor in [LinuxPackage.Processor.arm64, .x86_64] {
+            XCTAssertEqual(UpdateEvaluator.linuxPackages(in: all, version: version, processor: processor), [.deb, .appImage])
+        }
+        let armOnly = Self.release("v1.2.0", assets: [Self.asset("inkpad_1.2.0_arm64.deb")])
+        XCTAssertEqual(UpdateEvaluator.linuxPackages(in: armOnly, version: version, processor: .arm64), [.deb])
+        XCTAssertEqual(UpdateEvaluator.linuxPackages(in: armOnly, version: version, processor: .x86_64), [])
+        guard case .available(let update) = try UpdateEvaluator.evaluate(all, currentVersion: "1.1.2", skippedVersion: nil) else {
+            return XCTFail("not offered")
+        }
+        XCTAssertEqual(update.linuxPackages, [.deb, .appImage], "the check reports them")
+    }
+
+    func testAReleaseWithOnlyTheMacInstallerHasNoLinuxPackage() {
+        let version = SemanticVersion(1, 2, 0)
+        for asset in [Self.asset("Inkpad++-1.2.0.pkg"), Self.asset("inkpad_1.1.0_arm64.deb"), Self.asset("inkpad_1.2.0_arm64.deb", size: 0),
+                      Self.asset("inkpad_1.2.0_arm64.deb", url: "https://evil.example/inkpad_1.2.0_arm64.deb")] {
+            XCTAssertEqual(UpdateEvaluator.linuxPackages(in: Self.release("v1.2.0", assets: [asset]), version: version, processor: .arm64),
+                           [], "\(asset)")
+        }
+    }
+
     // MARK: - Schedule and policy
 
     func testScheduleIsDailyAndDueWithoutHistory() {
@@ -585,6 +611,31 @@ final class UpdaterTests: XCTestCase {
 #endif
 
 #if canImport(AppKit)  // AppKit only; the Linux tests run the rest (MAC-90)
+    /// MAC-118: the release page is always one of the buttons, and opens in the browser.
+    func testTheOfferLinksToTheReleasePage() {
+        let controller = UpdateController(updater: Updater(network: StubNetwork(), defaults: defaults, currentVersion: "1.1.2"))
+        var opened: [URL] = []
+        controller.openPage = { opened.append($0) }
+        let page = URL(string: "https://github.com/nachum-shmilovitz-66/inkpad-plus-plus/releases/tag/v1.2.0")!
+        let update = AvailableUpdate(version: SemanticVersion(1, 2, 0), notes: "Notes", pageURL: page, asset: Self.asset("Inkpad++-1.2.0.pkg"))
+        let noInstaller = AvailableUpdate(version: SemanticVersion(1, 2, 0), notes: "Notes", pageURL: page, asset: nil)
+        controller.policy = .install
+        XCTAssertEqual(controller.makeOffer(update).buttons.map(\.title),
+                       ["Download and Install", "View Release Page", "Later", "Skip This Version"])
+        XCTAssertEqual(controller.makeOffer(noInstaller).buttons.map(\.title), ["View Release Page", "Later", "Skip This Version"])
+        controller.policy = .notifyOnly
+        XCTAssertEqual(controller.makeOffer(update).buttons.map(\.title), ["View Release Page", "Later", "Skip This Version"])
+        controller.perform(.later, for: update)
+        XCTAssertEqual(opened, [])
+        XCTAssertNil(controller.updater.skippedVersion)
+        controller.perform(.page, for: update)
+        XCTAssertEqual(opened, [page])
+        XCTAssertNil(controller.updater.skippedVersion, "looking at the page skips nothing")
+        controller.perform(.skip, for: update)
+        XCTAssertEqual(controller.updater.skippedVersion, "1.2.0")
+        XCTAssertEqual(opened, [page])
+    }
+
     func testNotesViewShowsTheNotes() {
         let view = UpdateController.notesView("- MAC-75") as? NSScrollView
         XCTAssertEqual((view?.documentView as? NSTextView)?.string, "- MAC-75")

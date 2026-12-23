@@ -94,8 +94,8 @@ enum LinuxIdentity {
 // MARK: - Check for Updates
 
 /// Check for Updates on Linux (MAC-97): the shared `Updater` asks GitHub for the newest release;
-/// a newer one is shown with its notes and opened on its release page, where the .deb and the
-/// AppImage are. Nothing is downloaded or installed here: Linux packages carry no publisher
+/// a newer one that has a Linux package for this computer (MAC-118) is shown with its notes and
+/// opened on its release page. Nothing is downloaded or installed here: Linux packages carry no publisher
 /// signature the app could check, as the Mac checks its Developer ID installer.
 final class UpdateController {
     let updater: Updater
@@ -159,6 +159,13 @@ final class UpdateController {
     func present(_ result: Result<UpdateCheckResult, Error>, userInitiated: Bool) {
         guard let main else { return }
         switch result {
+        case .success(.available(let update)) where update.linuxPackages.isEmpty,
+             .success(.skipped(let update)) where update.linuxPackages.isEmpty:
+            // Nothing to install here yet: only a check the user asked for says so.
+            if userInitiated {
+                let text = Self.noPackageText(update)
+                _ = main.asker(text.title, text.detail, [("_OK", 0)], 0)
+            }
         case .success(.available(let update)):
             offer(update, in: main)
         case .success(.skipped(let update)):
@@ -179,9 +186,16 @@ final class UpdateController {
         var notes = update.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if notes.count > 1200 { notes = String(notes.prefix(1200)) + "…" }
         let detail = "\(UpdateSource.publicName) \(update.versionString) is available — you have \(AppVersion.current).\n\n"
-            + "Its release page has the .deb and the AppImage for this computer.\n\n"
+            + "Its release page has \(update.linuxPackages.map(\.phrase).joined(separator: " and ")) for this computer.\n\n"
             + (notes.isEmpty ? "No release notes." : notes)
         return ("A new version of \(UpdateSource.publicName) is available", detail)
+    }
+
+    /// A newer release without a package for this computer.
+    static func noPackageText(_ update: AvailableUpdate) -> (title: String, detail: String) {
+        ("No update for Linux yet",
+         "\(UpdateSource.publicName) \(update.versionString) is out, but it has no Linux package for this computer yet. "
+            + "You have \(AppVersion.current).")
     }
 
     private func offer(_ update: AvailableUpdate, in main: MainWindow) {
