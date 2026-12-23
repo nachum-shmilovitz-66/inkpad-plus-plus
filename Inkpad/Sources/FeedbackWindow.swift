@@ -8,12 +8,16 @@ struct FeedbackRequest {
     var attachments: [FeedbackAttachment]
     /// The sender's name or email, optional (#1): sent as "contact" and remembered for next time.
     var contact: String = ""
+    /// "How bad is it?", optional (MAC-116); never remembered.
+    var impact: FeedbackImpact?
 }
 
 /// The Send Feedback sheet: the message, pasted and dropped attachments (as thumbnails, each with
 /// a remove button), and whether to include the logs and the screenshot taken before it opened.
 /// MAC-88: Send keeps the sheet open with a status area (step, bar, seconds so far) and the form
-/// locked; it closes by itself after a successful send, and shows the fallback or error otherwise.
+/// locked; it closes by itself after a successful send, and shows what happened otherwise.
+/// MAC-117: a report that wasn't sent offers "Send by Email Instead", and the reports waiting to be
+/// sent are listed with Send Now, Send by Email and Delete.
 final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     /// Sends a request, reporting its steps; returns what happened.
     typealias Sender = (FeedbackRequest, @escaping (Feedback.Progress) -> Void) async -> Feedback.Outcome
@@ -26,6 +30,9 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     let includeLogsBox = NSButton(checkboxWithTitle: FeedbackText.includeLogs, target: nil, action: nil)
     /// The sender's name or email, optional (#1); starts with the one sent last time.
     let contactField = NSTextField()
+    /// "How bad is it?" (MAC-116): one toggle per answer, in FeedbackImpact.allCases order.
+    let impactButtons: [NSButton] = FeedbackImpact.allCases.map { NSButton(title: $0.title, target: nil, action: nil) }
+    private(set) var impact: FeedbackImpact?
     let includeScreenshotBox = NSButton(checkboxWithTitle: FeedbackText.includeScreenshot, target: nil, action: nil)
     let sendButton = NSButton(title: FeedbackText.send, target: nil, action: nil)
     let cancelButton = NSButton(title: FeedbackText.cancel, target: nil, action: nil)
@@ -33,6 +40,24 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     let statusTitle = NSTextField(wrappingLabelWithString: "")
     let statusBar = NSProgressIndicator()
     let statusDetail = NSTextField(wrappingLabelWithString: "")
+    /// "Send by Email Instead" (MAC-117), shown after a send whose outcome offers it.
+    let emailButton = NSButton(title: FeedbackText.sendByEmailInstead, target: nil, action: nil)
+    var openEmail: (Feedback.Outcome) -> Void = { Feedback.openEmail($0, opener: Feedback.systemOpener) }
+
+    /// The "Waiting to be sent" section (MAC-117): its title and the list; hidden when nothing is kept.
+    let waitingSection = NSStackView()
+    /// One row per kept report, oldest first.
+    let waitingStack = NSStackView()
+    private(set) var waitingRows: [(id: String, sendNow: NSButton, email: NSButton, delete: NSButton)] = []
+    /// The kept reports the list shows; nil hides the section.
+    var outbox: FeedbackOutbox? { didSet { reloadWaiting() } }
+    var sendNow: (String) -> Void = { FeedbackRetrier.shared.sendNow($0) }
+    var emailKept: (String, FeedbackOutbox) -> Void = {
+        Feedback.emailKept($0, outbox: $1, folder: Feedback.folder, opener: Feedback.systemOpener)
+    }
+    var deleteKept: (String) -> Void = { FeedbackRetrier.shared.delete($0) }
+    /// The list was on the sheet, so closing may forget the reports that got too old.
+    private var showedWaiting = false
 
     let screenshot: Data?
     private(set) var attachments = FeedbackAttachments()
@@ -41,6 +66,9 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
 
     /// True from Send until the send ends.
     private(set) var isSending = false
+    /// The message just kept for later (MAC-117): Send stays off until it changes, so the same
+    /// report isn't kept twice under two ids.
+    private(set) var keptMessage: String?
     private(set) var phase: Feedback.Progress?
     private(set) var outcome: Feedback.Outcome?
     private var timer: Timer?
@@ -137,6 +165,19 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         contactHint.textColor = .secondaryLabelColor
         contactHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
 
+        let impactLabel = NSTextField(labelWithString: FeedbackText.impact)
+        for button in impactButtons {
+            button.setButtonType(.pushOnPushOff)
+            button.bezelStyle = .push
+            button.state = .off
+            button.target = self
+            button.action = #selector(impactClicked(_:))
+        }
+        let impactRow = NSStackView(views: impactButtons)
+        impactRow.orientation = .horizontal
+        impactRow.spacing = 8
+        impactRow.setAccessibilityLabel(FeedbackText.impact)
+
         includeLogsBox.state = .on
         includeScreenshotBox.state = screenshot == nil ? .off : .on
         includeScreenshotBox.isEnabled = screenshot != nil
@@ -171,8 +212,14 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         }
         statusArea.isHidden = true
 
-        let stack = NSStackView(views: [title, intro, messageScroll, hint, stripScroll, noteLabel,
-                                        contactField, contactHint, includeLogsBox, includeScreenshotBox, how, statusArea, buttons])
+        emailButton.target = self
+        emailButton.action = #selector(sendByEmailInstead(_:))
+        emailButton.isHidden = true
+        buildWaitingSection()
+
+        let stack = NSStackView(views: [title, intro, messageScroll, impactLabel, impactRow, hint, stripScroll, noteLabel,
+                                        contactField, contactHint, includeLogsBox, includeScreenshotBox, how,
+                                        waitingSection, statusArea, emailButton, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -186,9 +233,115 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             content.widthAnchor.constraint(equalToConstant: 500),
         ])
-        for view in [intro, messageScroll, hint, stripScroll, noteLabel, contactField, contactHint, how, statusArea, buttons] {
+        for view in [intro, messageScroll, hint, stripScroll, noteLabel, contactField, contactHint, how, waitingSection,
+                     statusArea, buttons] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         }
+    }
+
+    /// The title over the rows, which scroll once they pass 160 points (the sheet must fit the screen).
+    private func buildWaitingSection() {
+        let title = NSTextField(labelWithString: FeedbackText.waitingTitle)
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        waitingStack.orientation = .vertical
+        waitingStack.alignment = .leading
+        waitingStack.spacing = 8
+        let holder = FlippedView()
+        waitingStack.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(waitingStack)
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        let scroll = NSScrollView()
+        scroll.documentView = holder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        // Above the window's "stay put" priority (500), so the sheet grows; below the labels' own (750).
+        let fits = scroll.heightAnchor.constraint(equalTo: holder.heightAnchor)
+        fits.priority = NSLayoutConstraint.Priority(600)
+        NSLayoutConstraint.activate([
+            waitingStack.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+            waitingStack.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+            waitingStack.topAnchor.constraint(equalTo: holder.topAnchor),
+            waitingStack.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+            holder.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            holder.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            holder.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            scroll.heightAnchor.constraint(lessThanOrEqualToConstant: 160),
+            fits,
+        ])
+        waitingSection.orientation = .vertical
+        waitingSection.alignment = .leading
+        waitingSection.spacing = 6
+        for view in [title, scroll] { waitingSection.addArrangedSubview(view) }
+        scroll.widthAnchor.constraint(equalTo: waitingSection.widthAnchor).isActive = true
+        waitingSection.isHidden = true
+    }
+
+    // MARK: - Waiting to be sent (MAC-117)
+
+    /// Lists the kept reports again.
+    func reloadWaiting() {
+        let items = outbox?.items() ?? []
+        let changed = !items.isEmpty || !waitingSection.isHidden
+        waitingStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        waitingRows = []
+        for item in items { addWaitingRow(item) }
+        waitingSection.isHidden = items.isEmpty
+        if !items.isEmpty { showedWaiting = true }
+        // The window grows by itself but never shrinks, so size it to the content.
+        if changed, let window, let content = window.contentView {
+            content.layoutSubtreeIfNeeded()
+            window.setContentSize(NSSize(width: 500, height: content.fittingSize.height))
+        }
+    }
+
+    private func addWaitingRow(_ item: FeedbackOutbox.Item) {
+        let label = NSTextField(wrappingLabelWithString: FeedbackText.waitingLine(item))
+        let send = rowButton(FeedbackText.sendNow, #selector(sendNowClicked(_:)), id: item.id)
+        let email = rowButton(FeedbackText.sendByEmail, #selector(emailKeptClicked(_:)), id: item.id)
+        let delete = rowButton(FeedbackText.delete, #selector(deleteClicked(_:)), id: item.id)
+        let buttons = NSStackView(views: [send, email, delete])
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        let row = NSStackView(views: [label, buttons])
+        row.orientation = .vertical
+        row.alignment = .leading
+        row.spacing = 4
+        waitingStack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: waitingStack.widthAnchor).isActive = true
+        label.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
+        waitingRows.append((item.id, send, email, delete))
+    }
+
+    private func rowButton(_ title: String, _ action: Selector, id: String) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        button.identifier = NSUserInterfaceItemIdentifier(id)
+        return button
+    }
+
+    @objc private func sendNowClicked(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue else { return }
+        sendNow(id)
+        reloadWaiting()
+    }
+
+    @objc private func emailKeptClicked(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue, let outbox else { return }
+        emailKept(id, outbox)
+        reloadWaiting()
+    }
+
+    @objc private func deleteClicked(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue else { return }
+        deleteKept(id)
+        reloadWaiting()
+    }
+
+    @objc private func sendByEmailInstead(_ sender: Any?) {
+        guard let outcome, outcome.offersEmail else { return }
+        openEmail(outcome)
     }
 
     // MARK: - State
@@ -197,6 +350,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     func update() {
         placeholder.isHidden = !messageView.string.isEmpty
         sendButton.isEnabled = !isSending && !messageView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && messageView.string != keptMessage
         strip.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for a in attachments.items { strip.addArrangedSubview(thumbnail(a)) }
         stripScroll.isHidden = attachments.items.isEmpty
@@ -279,6 +433,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     /// Opens as a sheet on `parent` (a window of its own without one), with ⌘V watched for images.
     func present(on parent: NSWindow?) {
         guard let window else { return }
+        reloadWaiting()
         startPasteMonitor()
         if let parent {
             parent.beginSheet(window)
@@ -293,6 +448,10 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     override func close() {
         stopPasteMonitor()
         stopTimer()
+        if showedWaiting {  // too old and now seen (MAC-117)
+            showedWaiting = false
+            outbox?.forgetExpired()
+        }
         guard let window else { return }
         if let parent = window.sheetParent { parent.endSheet(window) } else { window.orderOut(nil) }
     }
@@ -301,8 +460,9 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         guard sendButton.isEnabled, !isSending else { return }
         let request = FeedbackRequest(message: messageView.string, includeLogs: includeLogsBox.state == .on,
                                       screenshot: includeScreenshotBox.state == .on ? screenshot : nil,
-                                      attachments: attachments.items, contact: contactField.stringValue)
+                                      attachments: attachments.items, contact: contactField.stringValue, impact: impact)
         outcome = nil
+        emailButton.isHidden = true
         setSending(true)
         started = now()
         show(.packing)
@@ -314,6 +474,13 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
             let outcome = await send(request) { step in DispatchQueue.main.async { self?.show(step) } }
             self?.finish(outcome)
         }
+    }
+
+    /// A click on a "How bad is it?" button: picks it, or clears it when it was already chosen.
+    @objc func impactClicked(_ sender: NSButton) {
+        guard !isSending, let index = impactButtons.firstIndex(of: sender) else { return }
+        impact = FeedbackImpact.choice(after: FeedbackImpact.allCases[index], current: impact)
+        for (button, answer) in zip(impactButtons, FeedbackImpact.allCases) { button.state = answer == impact ? .on : .off }
     }
 
     @objc func cancel(_ sender: Any?) {
@@ -328,6 +495,7 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
         isSending = sending
         messageView.isEditable = !sending
         contactField.isEnabled = !sending
+        impactButtons.forEach { $0.isEnabled = !sending }
         includeLogsBox.isEnabled = !sending
         includeScreenshotBox.isEnabled = !sending && screenshot != nil
         cancelButton.isEnabled = !sending
@@ -369,12 +537,14 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
     }
 
     /// Success: a green "Sent", a full bar, then the sheet closes by itself. Otherwise the bar goes,
-    /// the fallback message (Gmail) shows in amber or the error in red, and the form unlocks.
+    /// the message shows in amber (kept for later, refused, Gmail) or the error in red, the form
+    /// unlocks, and email is offered when the outcome allows it (MAC-117).
     func finish(_ result: Feedback.Outcome) {
         stopTimer()
         outcome = result
         statusBar.stopAnimation(nil)
         statusArea.isHidden = false
+        emailButton.isHidden = !result.offersEmail
         if result.sentDirectly {
             statusTitle.stringValue = FeedbackText.sent
             statusTitle.textColor = .systemGreen
@@ -387,10 +557,12 @@ final class FeedbackWindowController: NSWindowController, NSTextViewDelegate {
             isSending = false
         } else {
             statusTitle.stringValue = result.message
-            statusTitle.textColor = result.zip == nil ? .systemRed : .systemOrange
+            statusTitle.textColor = result.kind == .failed ? .systemRed : .systemOrange
+            keptMessage = result.kind == .kept ? messageView.string : nil
             statusBar.isHidden = true
             statusDetail.isHidden = true
             setSending(false)
+            reloadWaiting()
         }
         phase = nil
         onFinish?(result)

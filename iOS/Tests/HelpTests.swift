@@ -20,9 +20,10 @@ final class IOSHelpTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func model(upload: ((Data) async -> Bool)?) -> FeedbackModel {
+    private func model(upload: ((Data) async -> FeedbackAnswer)?) -> FeedbackModel {
         let model = FeedbackModel(openTabs: 2, screenshot: Data([1, 2, 3]), defaults: defaults)
         model.upload = upload
+        model.outbox = FeedbackOutbox(folder: folder.appendingPathComponent("outbox"))
         model.folder = folder.appendingPathComponent("zips")
         model.logDirectory = folder.appendingPathComponent("logs")
         return model
@@ -39,7 +40,7 @@ final class IOSHelpTests: XCTestCase {
 
     func testSentByTheServiceShowsSentAndFinishes() async throws {
         var posted: Data?
-        let model = model(upload: { posted = $0; return true })
+        let model = model(upload: { posted = $0; return .sent })
         var finished = false
         var opened: [URL] = []
         model.openURL = { opened.append($0) }
@@ -60,7 +61,7 @@ final class IOSHelpTests: XCTestCase {
     func testContactAndMachineAreSentAndTheContactRemembered() async throws {
         Feedback.saveContact("old@example.com", in: defaults)
         var posted: Data?
-        let first = model(upload: { posted = $0; return true })
+        let first = model(upload: { posted = $0; return .sent })
         XCTAssertEqual(first.contact, "old@example.com")
         XCTAssertFalse(first.machine.isEmpty, "UIDevice's name")
         first.machine = "Dana's iPad"
@@ -73,28 +74,108 @@ final class IOSHelpTests: XCTestCase {
         XCTAssertEqual(Feedback.savedContact(in: defaults), "new@example.com")
         XCTAssertEqual(FeedbackModel(openTabs: 0, screenshot: nil, defaults: defaults).contact, "new@example.com")
 
-        let again = model(upload: { _ in true })
+        let again = model(upload: { _ in .sent })
         again.contact = ""
         again.message = "Again"
         await again.send()
         XCTAssertEqual(Feedback.savedContact(in: defaults), "")
     }
 
-    func testWithoutTheServiceGmailOpensAndTheZipIsShared() async throws {
-        let model = model(upload: { _ in false })
+    /// MAC-116: "How bad is it?" starts empty, a second tap clears it, it is sent only when chosen,
+    /// and a new form doesn't remember it.
+    func testHowBadIsItIsOptionalAndSentOnlyWhenChosen() async throws {
+        var posted: Data?
+        let form = model(upload: { posted = $0; return .sent })
+        XCTAssertNil(form.impact)
+        form.tapImpact(.blocked)
+        XCTAssertEqual(form.impact, .blocked)
+        form.tapImpact(.blocked)
+        XCTAssertNil(form.impact)
+        form.message = "No choice"
+        await form.send()
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertNil(fields["impact"])
+
+        let chosen = model(upload: { posted = $0; return .sent })
+        XCTAssertNil(chosen.impact, "not remembered")
+        chosen.tapImpact(.blocked)
+        chosen.tapImpact(.annoying)
+        chosen.message = "Chosen"
+        await chosen.send()
+        fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(fields["impact"], "annoying")
+    }
+
+    /// MAC-117: with no connection the report is kept, with the id it was posted with, and nothing
+    /// opens by itself.
+    func testAnOfflineSendKeepsTheReport() async throws {
+        var posted: Data?
+        let model = model(upload: { posted = $0; return .later(offline: true) })
+        XCTAssertNil(model.retrier, "tests never use the app's retrier")
+        var opened: [URL] = []
+        model.openURL = { opened.append($0) }
+        model.message = "Offline"
+        await model.send()
+        XCTAssertEqual(model.outcome?.kind, .kept)
+        XCTAssertEqual(model.status, .kept(FeedbackText.savedForLater))
+        XCTAssertEqual(model.waiting.count, 1)
+        let id = try XCTUnwrap(model.waiting.first).id
+        XCTAssertNotNil(id.range(of: "^[0-9a-f]{32}$", options: .regularExpression))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(fields["id"], id)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(opened.isEmpty)
+    }
+
+    func testSendNowSendsAKeptReportOnce() async throws {
+        let model = model(upload: { _ in .later(offline: true) })
+        model.message = "Later"
+        await model.send()
+        let id = try XCTUnwrap(model.waiting.first).id
+        var posted: [Data] = []
+        model.upload = { posted.append($0); return .sent }
+        await model.sendNow(id)?.value
+        XCTAssertEqual(posted.count, 1)
+        XCTAssertTrue(model.waiting.isEmpty)
+        XCTAssertNil(model.sendNow(id), "it is gone")
+    }
+
+    func testARefusedSendIsNotKeptAndOffersEmail() async throws {
+        let model = model(upload: { _ in .refused("x") })
+        model.message = "Refused"
+        await model.send()
+        XCTAssertEqual(model.outcome?.kind, .refused)
+        XCTAssertEqual(model.outcome?.offersEmail, true)
+        XCTAssertEqual(model.status, .failed(FeedbackText.refused("x")))
+        model.reloadWaiting()
+        XCTAssertTrue(model.waiting.isEmpty)
+    }
+
+    func testDeleteRemovesAKeptReport() async throws {
+        let model = model(upload: { _ in .later(offline: true) })
+        model.message = "Delete me"
+        await model.send()
+        model.deleteKept(try XCTUnwrap(model.waiting.first).id)
+        XCTAssertTrue(model.waiting.isEmpty)
+        XCTAssertEqual(model.outbox?.items(), [])
+    }
+
+    func testSendByEmailInsteadOpensGmailAndSharesTheZip() async throws {
+        let model = model(upload: { _ in .later(offline: true) })
         var opened: [URL] = []
         var shared: [URL] = []
         model.openURL = { opened.append($0) }
         model.shareZip = { shared.append($0) }
-        model.message = "Offline"
+        model.message = "By email"
         await model.send()
-        guard case .failed(let text) = model.status else { return XCTFail("expected the email fallback") }
-        XCTAssertTrue(text.contains(".zip"))
+        XCTAssertEqual(model.outcome?.offersEmail, true)
+        model.sendByEmailInstead()
         // The opener hops to the main queue.
         try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(opened.first?.host, "mail.google.com")
+        XCTAssertEqual(opened.map(\.host), ["mail.google.com"])
         XCTAssertEqual(shared.first?.pathExtension, "zip")
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(shared.first).path))
+        XCTAssertEqual(model.waiting.count, 1, "opening an email isn't sending it")
     }
 
     func testAttachmentsFollowTheSharedRules() throws {

@@ -34,6 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.restoreWorkspace()
         NSApp.activate(ignoringOtherApps: true)
         UpdateController.shared.startAutomaticChecks()  // MAC-75
+        if !AppEnvironment.isRunningTests {  // MAC-117: tests never reach the live service
+            FeedbackRetrier.shared.onChange = { [weak self] in
+                guard let sheet = self?.feedbackWindow, sheet.window?.isVisible == true else { return }
+                sheet.reloadWaiting()
+            }
+            FeedbackRetrier.shared.start()  // reports kept from before
+        }
         AppLog.write("Started: " + Feedback.info(version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count, machine: nil))
     }
 
@@ -60,26 +67,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return Feedback.Outcome(zip: nil, message: FeedbackText.failed("closed"), sentDirectly: false) }
             return await self.deliverFeedback(request, progress: progress)
         }
+        controller.outbox = .shared
         feedbackWindow = controller
         controller.present(on: parent)
     }
 
     /// Sends a request; the sheet shows the steps and the result (MAC-88). The app stays usable.
     @MainActor
-    func deliverFeedback(_ request: FeedbackRequest, upload: ((Data) async -> Bool)? = FeedbackService.uploader(),
+    func deliverFeedback(_ request: FeedbackRequest, upload: ((Data) async -> FeedbackAnswer)? = FeedbackService.uploader(),
+                         outbox: FeedbackOutbox? = FeedbackOutbox.shared,
                          opener: Feedback.Opener = Feedback.systemOpener,
                          defaults: UserDefaults = AppEnvironment.defaults,
                          progress: @escaping (Feedback.Progress) -> Void = { _ in }) async -> Feedback.Outcome {
         // The contact is remembered for next time (an empty field forgets it); the log says only whether there was one.
         Feedback.saveContact(request.contact, in: defaults)
-        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count), contact: \(Feedback.rememberedContact(request.contact) == nil ? "no" : "yes"))")
+        AppLog.write("Preparing feedback (logs: \(request.includeLogs ? "yes" : "no"), screenshot: \(request.screenshot == nil ? "no" : "yes"), attachments: \(request.attachments.count), contact: \(Feedback.rememberedContact(request.contact) == nil ? "no" : "yes"), impact: \(request.impact?.rawValue ?? "none"))")
         let outcome = await Feedback.deliver(message: request.message, includeLogs: request.includeLogs,
                                              screenshot: request.screenshot, attachments: request.attachments,
                                              version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count,
                                              folder: Feedback.folder, logDirectory: AppLog.shared.directory,
-                                             opener: opener, upload: upload, contact: request.contact, progress: progress)
-        AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service"
-                     : outcome.zip == nil ? "Feedback could not be prepared" : "Feedback service unavailable; opened Gmail")
+                                             opener: opener, upload: upload, outbox: outbox, contact: request.contact, impact: request.impact, progress: progress)
+        AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service" : "Feedback not sent (\(outcome.kind))")
+        if outcome.kind == .kept, !AppEnvironment.isRunningTests { FeedbackRetrier.shared.didKeep() }  // MAC-117
         return outcome
     }
 

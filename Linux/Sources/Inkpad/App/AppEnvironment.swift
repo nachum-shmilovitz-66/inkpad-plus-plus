@@ -3,7 +3,11 @@
 enum AppEnvironment {
     static let isRunningTests: Bool = {
         let env = ProcessInfo.processInfo.environment
+        // On Linux NSClassFromString("XCTestCase") finds nothing, so the test runner is also
+        // recognised by its name (InkpadTests-test-runner, or an .xctest bundle).
+        let runner = (ProcessInfo.processInfo.arguments.first ?? "").split(separator: "/").last.map(String.init) ?? ""
         return env["INKPAD_ISOLATED_STORAGE"] == "1" || NSClassFromString("XCTestCase") != nil
+            || runner.hasSuffix("-test-runner") || runner.hasSuffix(".xctest")
     }()
 
     static let defaults: UserDefaults = {

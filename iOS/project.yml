@@ -53,6 +53,8 @@ targets:
         group: Shared
       - path: ../Inkpad/Sources/Feedback.swift
         group: Shared
+      - path: ../Inkpad/Sources/FeedbackOutbox.swift
+        group: Shared
       - path: ../Inkpad/Sources/ZipArchive.swift
         group: Shared
       - path: ../Inkpad/Sources/FileFormat.swift
@@ -184,6 +186,8 @@ targets:
       - path: ../InkpadTests/ExternalChangeTests.swift
         group: SharedTests
       - path: ../InkpadTests/FeedbackTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/FeedbackOutboxTests.swift
         group: SharedTests
       - path: ../InkpadTests/FileMonitorTests.swift
         group: SharedTests

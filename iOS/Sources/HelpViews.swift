@@ -3,14 +3,17 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Help on iOS (MAC-106): About and Send Feedback, as the Mac's and Linux's. Sending is the shared
-/// `Feedback.deliver` (the zip posted to the user's feedback service); when the service can't take
-/// it, Gmail opens with the message filled in and the share sheet offers the zip.
+/// `Feedback.deliver` (the zip posted to the user's feedback service). A report that can't be sent now is
+/// kept and goes later (MAC-117); nothing opens by itself: "Send by Email Instead" opens Gmail with the
+/// message filled in and the share sheet offers the zip.
 @MainActor
 final class FeedbackModel: ObservableObject {
     enum Status: Equatable {
         case idle
         case working(String)
         case sent(String)
+        /// Saved to go later (MAC-117): not an error.
+        case kept(String)
         case failed(String)
     }
 
@@ -19,9 +22,15 @@ final class FeedbackModel: ObservableObject {
     @Published var includeScreenshot = false
     @Published private(set) var attachments = FeedbackAttachments()
     @Published private(set) var status: Status = .idle
+    /// What the last Send did (MAC-117): "Send by Email Instead" comes from it.
+    @Published private(set) var outcome: Feedback.Outcome?
+    /// The kept reports, for the "Waiting to be sent" list (MAC-117).
+    @Published private(set) var waiting: [FeedbackOutbox.Item] = []
     @Published var refusal: String?
     /// The sender's name or email, optional (#1); starts with the one sent last time.
     @Published var contact: String
+    /// "How bad is it?", optional (MAC-116); never remembered.
+    @Published private(set) var impact: FeedbackImpact?
     let openTabs: Int
     /// Where the contact is remembered; tests use a throwaway store.
     let defaults: UserDefaults
@@ -29,8 +38,11 @@ final class FeedbackModel: ObservableObject {
     var machine = UIDevice.current.name
     let screenshot: Data?
     /// The service; tests replace it. nil sends by email only.
-    var upload: ((Data) async -> Bool)? = FeedbackService.uploader()
-    /// Gmail and the zip, when the service could not send.
+    var upload: ((Data) async -> FeedbackAnswer)? = FeedbackService.uploader()
+    /// Where unsent reports are kept, and what sends them later (MAC-117); tests use their own.
+    var outbox: FeedbackOutbox? = FeedbackOutbox.shared
+    var retrier: FeedbackRetrier? = AppEnvironment.isRunningTests ? nil : .shared
+    /// Gmail and the zip, for sending by email.
     var openURL: (URL) -> Void = { UIApplication.shared.open($0) }
     var shareZip: (URL) -> Void = { _ in }
     var folder = Feedback.folder
@@ -45,7 +57,10 @@ final class FeedbackModel: ObservableObject {
     }
 
     var isSending: Bool { if case .working = status { return true }; return false }
-    var canSend: Bool { !isSending && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// The message just kept for later (MAC-117): Send stays off until it changes, so the same
+    /// report isn't kept twice under two ids.
+    @Published private(set) var keptMessage: String?
+    var canSend: Bool { !isSending && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && message != keptMessage }
 
     /// A picked file: refused (with the reason shown) when its type or the total size is not allowed.
     func attach(fileAt url: URL) {
@@ -54,29 +69,99 @@ final class FeedbackModel: ObservableObject {
 
     func remove(_ attachment: FeedbackAttachment) { attachments.remove(attachment.id) }
 
+    /// A tap on a "How bad is it?" button: picks it, or clears it when it was already chosen.
+    func tapImpact(_ answer: FeedbackImpact) {
+        guard !isSending else { return }
+        impact = FeedbackImpact.choice(after: answer, current: impact)
+    }
+
     func send() async {
         guard canSend else { return }
         // Remembered for next time (an empty field forgets it); the log says only whether there was one.
         Feedback.saveContact(contact, in: defaults)
-        AppLog.write("Preparing feedback (logs: \(includeLogs ? "yes" : "no"), screenshot: \(includeScreenshot ? "yes" : "no"), attachments: \(attachments.items.count), contact: \(Feedback.rememberedContact(contact) == nil ? "no" : "yes"))")
+        AppLog.write("Preparing feedback (logs: \(includeLogs ? "yes" : "no"), screenshot: \(includeScreenshot ? "yes" : "no"), attachments: \(attachments.items.count), contact: \(Feedback.rememberedContact(contact) == nil ? "no" : "yes"), impact: \(impact?.rawValue ?? "none"))")
+        outcome = nil
         status = .working(FeedbackText.step(1, of: Feedback.progressSteps, FeedbackText.packing))
-        let opener = Feedback.Opener(openInChrome: { [openURL] url in DispatchQueue.main.async { openURL(url) } },
-                                     reveal: { [shareZip] zip in DispatchQueue.main.async { shareZip(zip) } })
         let outcome = await Feedback.deliver(message: message, includeLogs: includeLogs,
                                              screenshot: includeScreenshot ? screenshot : nil, attachments: attachments.items,
                                              version: UpdateController.currentVersion, openTabs: openTabs, folder: folder,
                                              logDirectory: logDirectory, opener: opener, upload: upload,
-                                             contact: contact, machine: machine) { [weak self] progress in
+                                             outbox: outbox, contact: contact, machine: machine, impact: impact) { [weak self] progress in
             guard case .uploading(let bytes) = progress else { return }
             let text = FeedbackText.step(2, of: Feedback.progressSteps, FeedbackText.uploading(Feedback.sizeText(bytes: bytes)))
             Task { @MainActor in self?.status = .working(text) }
         }
-        AppLog.write(outcome.sentDirectly ? "Feedback sent to the feedback service" : "Feedback handed to email")
-        status = outcome.sentDirectly ? .sent(outcome.message) : .failed(outcome.message)
-        if outcome.sentDirectly {
+        self.outcome = outcome
+        keptMessage = outcome.kind == .kept ? message : nil
+        switch outcome.kind {
+        case .sent:
+            AppLog.write("Feedback sent to the feedback service")
+            status = .sent(outcome.message)
             try? await Task.sleep(for: .seconds(1.6))
             onFinish()
+        case .kept:
+            status = .kept(outcome.message)
+            retrier?.didKeep()
+            reloadWaiting()
+        case .emailed:
+            AppLog.write("Feedback handed to email")
+            status = .failed(outcome.message)
+        case .refused, .notKept, .failed:
+            AppLog.write("Feedback not sent")
+            status = .failed(outcome.message)
         }
+    }
+
+    /// Gmail in the browser and the share sheet for the zip; both hop to the main queue.
+    private var opener: Feedback.Opener {
+        Feedback.Opener(openInChrome: { [openURL] url in DispatchQueue.main.async { openURL(url) } },
+                        reveal: { [shareZip] zip in DispatchQueue.main.async { shareZip(zip) } })
+    }
+
+    func sendByEmailInstead() {
+        guard let outcome else { return }
+        Feedback.openEmail(outcome, opener: opener)
+    }
+
+    // MARK: Waiting to be sent (MAC-117)
+
+    func reloadWaiting() { waiting = outbox?.items() ?? [] }
+
+    /// The form is on screen: the list follows what the retrier does.
+    func formOpened() {
+        retrier?.onChange = { [weak self] in MainActor.assumeIsolated { self?.reloadWaiting() } }
+        reloadWaiting()
+    }
+
+    /// Reports that got too old have now been shown, so they are deleted.
+    func formClosed() {
+        retrier?.onChange = {}
+        outbox?.forgetExpired()
+    }
+
+    /// Tries a kept report now. Without a retrier (tests) it is tried once here; the task is returned
+    /// so a test can wait for it.
+    @discardableResult func sendNow(_ id: String) -> Task<Void, Never>? {
+        if let retrier {
+            retrier.sendNow(id)
+            reloadWaiting()
+            return nil
+        }
+        guard let upload, let outbox, let request = outbox.requestForSending(id) else { return nil }
+        return Task {
+            outbox.record(await upload(request), for: id)
+            reloadWaiting()
+        }
+    }
+
+    func emailKept(_ id: String) {
+        guard let outbox else { return }
+        Feedback.emailKept(id, outbox: outbox, folder: folder, opener: opener)
+    }
+
+    func deleteKept(_ id: String) {
+        if let retrier { retrier.delete(id) } else { outbox?.remove(id) }
+        reloadWaiting()
     }
 }
 
@@ -98,6 +183,20 @@ struct FeedbackView: View {
                                     .allowsHitTesting(false)
                             }
                         }
+                }
+                Section(FeedbackText.impact) {
+                    HStack(spacing: 8) {
+                        ForEach(FeedbackImpact.allCases, id: \.self) { answer in
+                            let chosen = model.impact == answer
+                            Button(answer.title) { model.tapImpact(answer) }
+                                .buttonStyle(.bordered)
+                                .tint(chosen ? .accentColor : .secondary)
+                                .fontWeight(chosen ? .semibold : .regular)
+                                .accessibilityAddTraits(chosen ? .isSelected : [])
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .disabled(model.isSending)
                 }
                 Section {
                     TextField(FeedbackText.contact, text: $model.contact)
@@ -126,10 +225,22 @@ struct FeedbackView: View {
                     Button("Add Images or Text Files…") { importing = true }
                 }
                 if model.status != .idle {
-                    Section { statusView }
+                    Section {
+                        statusView
+                        if model.outcome?.offersEmail == true {
+                            Button(FeedbackText.sendByEmailInstead) { model.sendByEmailInstead() }
+                        }
+                    }
+                }
+                if !model.waiting.isEmpty {
+                    Section(FeedbackText.waitingTitle) {
+                        ForEach(model.waiting) { item in waitingRow(item) }
+                    }
                 }
             }
             .disabled(model.isSending)
+            .onAppear { model.formOpened() }
+            .onDisappear { model.formClosed() }
             .navigationTitle(FeedbackText.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,11 +264,27 @@ struct FeedbackView: View {
         }
     }
 
+    /// A kept report (MAC-117). Borderless, so each button in the row takes its own taps.
+    private func waitingRow(_ item: FeedbackOutbox.Item) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(FeedbackText.waitingLine(item)).font(.callout)
+            HStack(spacing: 16) {
+                Button(FeedbackText.sendNow) { model.sendNow(item.id) }
+                Button(FeedbackText.sendByEmail) { model.emailKept(item.id) }
+                Spacer()
+                Button(FeedbackText.delete, role: .destructive) { model.deleteKept(item.id) }
+            }
+            .buttonStyle(.borderless)
+            .font(.footnote)
+        }
+    }
+
     @ViewBuilder private var statusView: some View {
         switch model.status {
         case .idle: EmptyView()
         case .working(let text): HStack { ProgressView(); Text(text) }
         case .sent(let text): Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .kept(let text): Label(text, systemImage: "clock").foregroundStyle(.secondary)
         case .failed(let text): Label(text, systemImage: "envelope").foregroundStyle(.orange)
         }
     }

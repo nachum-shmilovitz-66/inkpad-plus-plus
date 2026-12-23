@@ -213,8 +213,9 @@ Send Feedback (MAC-84, 2026-12-15, ported from RDPilot's `docs/handover/feedback
 Feedback…. `Feedback.swift` is the headless logic (zip via `ditto`, attachment rules: images and
 .txt/.log/.json/.xml/.md/.csv only, 20 MB in all, bare file names), `FeedbackWindow.swift` the AppKit sheet
 (⌘V pastes images, files drop on it). Send posts the zip to the user's shared feedback service
-(`FeedbackService.url`, a Google Apps Script owned by the feedback account; app name always `Inkpad++`,
-which must be in the script's APPS list — never deploy another copy); if that fails it opens Gmail in Chrome
+(`FeedbackService.url`; since MAC-115 the user's Cloudflare service, https://app-feedback.yuval-portfolio.workers.dev/feedback,
+Beacon's `docs/cloud.md`: same JSON, HTTP 200 with no redirect followed, zips up to 12 MB (`FeedbackService.maxZipBytes`, bigger goes the
+Gmail way), no Origin header, 10 reports an hour per sender, so tests use a stub; app name always `Inkpad++`); if that fails it opens Gmail in Chrome
 and shows the zip in Finder. `AppLog.swift` writes `~/Library/Logs/Inkpad++/inkpad-app.log` (10 MB per file,
 100 MB in all; never file names, paths, text or secrets). The real-send test is opt-in:
 `TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1` (it mails the feedback inbox). MAC-88: Send keeps the sheet open with a
@@ -223,7 +224,15 @@ green "Sent" and closes after 1.6 s, failure shows the Gmail fallback (amber) or
 (2026-12-21, RDPilot's handover section 2b): the info block ends with "Machine: <name>" (`Feedback.defaultMachine`;
 iOS passes `UIDevice.current.name`; the log's startup line passes `machine: nil`), and an optional "Your name or email"
 field on all three platforms is sent as `contact` (never in the Gmail fallback) and remembered under `FeedbackContact`
-in `AppEnvironment.defaults` (an empty field forgets it; the log says only whether there was one).
+in `AppEnvironment.defaults` (an empty field forgets it; the log says only whether there was one). MAC-116: an optional "How bad
+is it?" row (`FeedbackImpact`: Can't work / Annoying / Just an idea) under the message, sent as `impact` (blocked / annoying /
+idea) only when chosen; a second click clears it, and it is never remembered. MAC-117 (send later, cloud.md
+"Sending later"): every report has an `id` (32 random hex, same on every try); one the service can't take now is kept in
+`FeedbackOutbox` (Application Support/Feedback Outbox: 0700 folder, 0600 files, out of backups; at most 5 reports, 14 days,
+30 MB) and `FeedbackRetrier` sends it by itself (app start, then 1/5/30 min, 3 h, every 6 h ±20 %; network back after 5–60 s
+when the last try found no connection; stops after 10 server tries; no timer or network watch while nothing waits; Mac/iOS
+NWPathMonitor, Linux GNetworkMonitor + GLib timers in `FeedbackRetrier+Linux.swift`). No browser opens by itself any more:
+"Send by Email Instead" is a button, and the feedback window lists kept reports (Send Now, Send by Email, Delete).
 
 MAC-25 security review: **done** (2026-10-15) — report in `docs/security/`; fixes MAC-55…MAC-65
 (helper authorizes each write itself, helper outside the bundle, descriptor-based root writes,

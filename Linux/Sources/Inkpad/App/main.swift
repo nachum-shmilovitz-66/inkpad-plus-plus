@@ -21,4 +21,6 @@ if files.isEmpty, !arguments.contains("-nosession"), let state = SessionStore.lo
 if mainWindow.allDocuments.isEmpty { mainWindow.newDocument() }
 AppLog.write("Started: " + Feedback.info(version: AppVersion.current, openTabs: mainWindow.openDocuments.count, machine: nil))
 mainWindow.updates.startAutomaticChecks()
+// Reports kept because they couldn't be sent (MAC-117).
+if !AppEnvironment.isRunningTests { FeedbackRetrier.shared.start() }
 gtk_main()

@@ -195,6 +195,38 @@ final class FeedbackDialogTests: WindowTestCase {
         XCTAssertEqual(Feedback.savedContact(in: defaults), "")
     }
 
+    /// MAC-116: "How bad is it?" starts empty, a second click clears it, a click on another
+    /// answer moves it, the choice is handed over, and a fresh form forgets it.
+    func testHowBadIsItIsOptionalTogglesAndIsNotRemembered() throws {
+        window.showFeedback()
+        XCTAssertNil(dialog.impact)
+        XCTAssertEqual(dialog.impactButtons.count, 3)
+        let active = { self.dialog.impactButtons.map { gtk_toggle_button_get_active(gcast(raw($0))) != 0 } }
+        XCTAssertEqual(active(), [false, false, false])
+        gtk_button_clicked(gcast(raw(dialog.impactButtons[1])))
+        XCTAssertEqual(dialog.impact, .annoying)
+        XCTAssertEqual(active(), [false, true, false])
+        gtk_button_clicked(gcast(raw(dialog.impactButtons[1])))
+        XCTAssertNil(dialog.impact)
+        XCTAssertEqual(active(), [false, false, false])
+        gtk_button_clicked(gcast(raw(dialog.impactButtons[0])))
+        gtk_button_clicked(gcast(raw(dialog.impactButtons[2])))
+        XCTAssertEqual(dialog.impact, .idea)
+        XCTAssertEqual(active(), [false, false, true])
+        var received: FeedbackDialog.Request?
+        dialog.deliver = { request, _ in
+            received = request
+            return Feedback.Outcome(zip: nil, message: "failed", sentDirectly: false)
+        }
+        dialog.message = "Hi"
+        dialog.send()
+        waitUntil { !dialog.isSending }
+        XCTAssertEqual(received?.impact, .idea)
+        dialog.reset()
+        XCTAssertNil(dialog.impact)
+        XCTAssertEqual(active(), [false, false, false])
+    }
+
     func testSendingShowsItsStepsAndClosesWhenSent() throws {
         window.showFeedback()
         dialog.message = "Thanks"
@@ -228,6 +260,74 @@ final class FeedbackDialogTests: WindowTestCase {
         XCTAssertEqual(dialog.statusText, FeedbackText.sentByEmail("x.zip"))
         XCTAssertNotEqual(gtk_widget_get_sensitive(dialog.sendButton), 0)
         XCTAssertTrue(isVisible(dialog.window), "it stays open")
+        XCTAssertFalse(isVisible(dialog.emailButton))
+    }
+
+    // MARK: MAC-117: sending later
+
+    /// Sends through the shared `Feedback.deliver` with no connection, into a throwaway outbox.
+    private func keepAReport() -> FeedbackOutbox {
+        let outbox = FeedbackOutbox(folder: dir.appendingPathComponent("outbox"))
+        window.showFeedback()
+        dialog.outbox = outbox
+        let folder = dir.appendingPathComponent("feedback"), logs = dir.appendingPathComponent("logs")
+        dialog.deliver = { request, _ in
+            await Feedback.deliver(message: request.message, includeLogs: false, screenshot: nil, version: "1.0.0",
+                                   openTabs: 1, folder: folder, logDirectory: logs,
+                                   opener: Feedback.Opener(openInChrome: { _ in }, reveal: { _ in }),
+                                   upload: { _ in .later(offline: true) }, outbox: outbox)
+        }
+        dialog.message = "No network here"
+        dialog.send()
+        waitUntil { !dialog.isSending }
+        return outbox
+    }
+
+    func testAKeptReportOffersEmailAndIsListed() throws {
+        XCTAssertNil(dialog.retrier, "tests never send by themselves")
+        let outbox = keepAReport()
+        XCTAssertEqual(dialog.statusText, FeedbackText.savedForLater)
+        XCTAssertTrue(isVisible(dialog.emailButton))
+        XCTAssertTrue(isVisible(dialog.waitingSection))
+        XCTAssertEqual(dialog.waitingRows.map(\.id), outbox.items().map(\.id))
+        let row = try XCTUnwrap(dialog.waitingRows.first)
+        XCTAssertTrue(labelText(row.label).hasPrefix("No network here"), labelText(row.label))
+        dialog.reset()
+        XCTAssertFalse(isVisible(dialog.emailButton), "a fresh form offers no email")
+        XCTAssertEqual(dialog.waitingRows.count, 1, "the report still waits")
+    }
+
+    func testDeleteRemovesAKeptReportAndHidesTheList() throws {
+        let outbox = keepAReport()
+        let row = try XCTUnwrap(dialog.waitingRows.first)
+        click(row.delete)
+        XCTAssertEqual(outbox.items(), [])
+        XCTAssertEqual(dialog.waitingRows.count, 0)
+        XCTAssertFalse(isVisible(dialog.waitingSection))
+        dialog.show()
+        XCTAssertFalse(isVisible(dialog.waitingSection), "show_all leaves it hidden")
+    }
+
+    func testSendByEmailInsteadOpensTheEmail() {
+        _ = keepAReport()
+        var opened: [Feedback.Outcome] = []
+        dialog.openEmail = { opened.append($0) }
+        click(dialog.emailButton)
+        XCTAssertEqual(opened.map(\.kind), [.kept])
+        XCTAssertNotNil(opened.first?.email)
+    }
+
+    func testTheRetryTimerFiresOnceAndCanBeCancelled() {
+        var fired = 0, cancelled = 0
+        let cancelFired = FeedbackRetrier.loopTimer(0.02) { fired += 1 }
+        let cancel = FeedbackRetrier.loopTimer(0.02) { cancelled += 1 }
+        cancel()
+        waitUntil { fired > 0 }
+        waitUntil({ false }, seconds: 0.1)
+        XCTAssertEqual(fired, 1)
+        XCTAssertEqual(cancelled, 0)
+        cancelFired()  // after it fired: nothing to remove
+        cancel()
     }
 }
 

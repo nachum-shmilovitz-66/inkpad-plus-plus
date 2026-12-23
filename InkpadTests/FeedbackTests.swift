@@ -126,11 +126,34 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(try fields(String(repeating: "c", count: 200))["contact"]?.count, 100)
     }
 
+    /// MAC-116: "impact" goes only when an answer was chosen; a second click clears the choice.
+    func testHowBadIsItIsSentOnlyWhenChosen() async throws {
+        XCTAssertEqual(FeedbackImpact.allCases.map(\.rawValue), ["blocked", "annoying", "idea"])
+        XCTAssertEqual(FeedbackImpact.allCases.map(\.title), ["Can't work", "Annoying", "Just an idea"])
+        XCTAssertEqual(FeedbackImpact.choice(after: .annoying, current: nil), .annoying)
+        XCTAssertNil(FeedbackImpact.choice(after: .annoying, current: .annoying))
+        XCTAssertEqual(FeedbackImpact.choice(after: .idea, current: .blocked), .idea)
+        func fields(_ impact: FeedbackImpact?) throws -> [String: String] {
+            let data = FeedbackService.request(app: "Inkpad++", subject: "s", body: "b", zipName: "z.zip", zip: Data([1]), impact: impact)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        }
+        XCTAssertNil(try fields(nil)["impact"])
+        XCTAssertEqual(try fields(.blocked)["impact"], "blocked")
+        XCTAssertEqual(try fields(.idea)["impact"], "idea")
+
+        var posted: Data?
+        _ = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 0,
+                                   folder: dir.appendingPathComponent("impact"), logDirectory: dir, now: noon,
+                                   opener: noOpener, upload: { posted = $0; return .sent }, impact: .annoying)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(sent["impact"], "annoying")
+    }
+
     func testDeliverSendsTheContactAndMachineButGmailLeavesTheContactOut() async throws {
         var posted: Data?
         let sent = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 1,
                                           folder: dir.appendingPathComponent("fb"), logDirectory: dir, now: noon, opener: noOpener,
-                                          upload: { posted = $0; return true }, contact: "dana@example.com", machine: "Studio")
+                                          upload: { posted = $0; return .sent }, contact: "dana@example.com", machine: "Studio")
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
         XCTAssertEqual(request["contact"], "dana@example.com")
         XCTAssertTrue(request["body"]!.hasSuffix("Open tabs: 1\nMachine: Studio"))
@@ -156,7 +179,7 @@ final class FeedbackTests: XCTestCase {
                        "https://mail.google.com/mail/?view=cm&fs=1&to=a%40b.example&su=RDPilot%20feedback&body=x%20%26%20y%0Az")
     }
 
-    /// The naming rule (MAC-78): what the inbox gets never names the upstream editor.
+    /// The naming rule (MAC-78): what the service gets never names the upstream editor.
     func testFeedbackTextNeverNamesTheUpstreamEditor() {
         let upstream = ["Notepad", "++"].joined()
         var texts = [FeedbackText.menu, FeedbackText.title, FeedbackText.intro, FeedbackText.hint, FeedbackText.includeLogs,
@@ -216,12 +239,12 @@ final class FeedbackTests: XCTestCase {
         var posted: [Data] = []
         let sent = await Feedback.deliver(message: "Hello", includeLogs: false, screenshot: Data([9]), version: "1.1.9",
                                           openTabs: 2, folder: dir.appendingPathComponent("fb"), logDirectory: dir,
-                                          now: noon, opener: opener, upload: { posted.append($0); return true }, machine: "Desk")
+                                          now: noon, opener: opener, upload: { posted.append($0); return .sent }, machine: "Desk")
         let zip = try XCTUnwrap(sent.zip)
         XCTAssertEqual(sent, Feedback.Outcome(zip: zip, message: FeedbackText.sentDirect, sentDirectly: true))
         XCTAssertEqual(opened, [])  // no browser, no Finder
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted.first)) as? [String: String])
-        XCTAssertEqual(Set(request.keys), ["key", "app", "subject", "body", "zipName", "zipBase64"])
+        XCTAssertEqual(Set(request.keys), ["key", "app", "subject", "body", "zipName", "zipBase64", "id"])  // id: MAC-117
         XCTAssertEqual(request["key"], "shmilovitz-feedback-v1")
         XCTAssertEqual(request["app"], "Inkpad++")
         XCTAssertEqual(request["subject"], "Inkpad++ feedback (1.1.9, \(Feedback.platform))")
@@ -232,16 +255,22 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(try entries(zip), ["info.txt", "message.txt", "screenshot.png"])
     }
 
-    func testFallsBackToGmailWhenTheServiceCantSend() async throws {
+    /// MAC-117: when the service can't send, nothing opens by itself; "Send by Email Instead" opens
+    /// Gmail and shows the zip. With no service configured, Gmail opens at once as before.
+    func testEmailIsOfferedWhenTheServiceCantSend() async throws {
         var chrome: [URL] = []
         var revealed: [URL] = []
         let opener = Feedback.Opener(openInChrome: { chrome.append($0) }, reveal: { revealed.append($0) })
         let fallback = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9",
                                               openTabs: 0, folder: dir.appendingPathComponent("fb"), logDirectory: dir,
-                                              now: noon, opener: opener, upload: { _ in false })
+                                              now: noon, opener: opener, upload: { _ in .later(offline: true) })
         let zip = try XCTUnwrap(fallback.zip)
         XCTAssertFalse(fallback.sentDirectly)
-        XCTAssertEqual(fallback.message, FeedbackText.sentByEmail(zip.lastPathComponent))
+        XCTAssertEqual(fallback.kind, .notKept, "no outbox given")
+        XCTAssertEqual(fallback.message, FeedbackText.notKept(full: false))
+        XCTAssertTrue(fallback.offersEmail)
+        XCTAssertEqual(chrome, [], "no browser opens by itself")
+        Feedback.openEmail(fallback, opener: opener)
         XCTAssertEqual(revealed, [zip])
         let link = try XCTUnwrap(chrome.first).absoluteString
         XCTAssertTrue(link.hasPrefix("https://mail.google.com/mail/?view=cm&fs=1&to=shmilovitz.feedback%40gmail.com&su=Inkpad%2B%2B%20feedback%20%281.1.9%2C%20\(Feedback.platform)%29"), link)
@@ -252,8 +281,22 @@ final class FeedbackTests: XCTestCase {
                                           openTabs: 0, folder: dir.appendingPathComponent("fb2"), logDirectory: dir,
                                           now: noon, opener: opener, upload: nil)
         XCTAssertFalse(none.sentDirectly)
+        XCTAssertEqual(none.kind, .emailed)
+        XCTAssertFalse(none.offersEmail)
+        XCTAssertEqual(none.message, FeedbackText.sentByEmail(try XCTUnwrap(none.zip).lastPathComponent))
         XCTAssertEqual(chrome.count, 2)
         XCTAssertEqual(revealed.count, 2)
+
+        // A final refusal: the reason shows, email is offered, nothing is kept.
+        let outbox = FeedbackOutbox(folder: dir.appendingPathComponent("outbox"))
+        let refused = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9",
+                                             openTabs: 0, folder: dir.appendingPathComponent("fb3"), logDirectory: dir,
+                                             now: noon, opener: opener, upload: { _ in .refused("unknown app") }, outbox: outbox)
+        XCTAssertEqual(refused.kind, .refused)
+        XCTAssertEqual(refused.message, FeedbackText.refused("unknown app"))
+        XCTAssertTrue(refused.offersEmail)
+        XCTAssertEqual(outbox.items(), [])
+        XCTAssertEqual(chrome.count, 2)
     }
 
     func testAZipThatCantBeWrittenOpensNothing() async throws {
@@ -263,20 +306,50 @@ final class FeedbackTests: XCTestCase {
         try Data().write(to: blocked)  // a file where the folder should be
         let failed = await Feedback.deliver(message: "x", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 0,
                                             folder: blocked, logDirectory: dir, opener: opener,
-                                            upload: { _ in XCTFail("nothing to upload"); return true })
+                                            upload: { _ in XCTFail("nothing to upload"); return .sent })
         XCTAssertNil(failed.zip)
         XCTAssertFalse(failed.sentDirectly)
         XCTAssertTrue(failed.message.hasPrefix("Feedback could not be prepared ("), failed.message)
         XCTAssertEqual(opened, 0)
     }
 
+    /// MAC-115: the service takes zips up to 12 MB; a bigger report is never uploaded or kept and
+    /// offers email instead.
+    func testAZipTooBigForTheServiceOffersEmail() async throws {
+        XCTAssertEqual(FeedbackService.maxZipBytes, 12 * 1024 * 1024)
+        var chrome = 0
+        var uploads = 0
+        let opener = Feedback.Opener(openInChrome: { _ in chrome += 1 }, reveal: { _ in })
+        let big = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9",
+                                         openTabs: 0, folder: dir.appendingPathComponent("big"), logDirectory: dir,
+                                         now: noon, opener: opener, upload: { _ in uploads += 1; return .sent },
+                                         maxZipBytes: 10)
+        XCTAssertFalse(big.sentDirectly)
+        XCTAssertEqual(big.kind, .refused)
+        XCTAssertEqual(big.message, FeedbackText.refused(FeedbackText.tooBigForService))
+        XCTAssertTrue(big.offersEmail)
+        XCTAssertNotNil(big.zip)
+        XCTAssertEqual(uploads, 0)
+        XCTAssertEqual(chrome, 0)
+        Feedback.openEmail(big, opener: opener)
+        XCTAssertEqual(chrome, 1)
+        let small = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9",
+                                           openTabs: 0, folder: dir.appendingPathComponent("small"), logDirectory: dir,
+                                           now: noon, opener: opener, upload: { _ in uploads += 1; return .sent })
+        XCTAssertTrue(small.sentDirectly)
+        XCTAssertEqual(uploads, 1)
+        XCTAssertEqual(chrome, 1)
+    }
+
     func testTheNoteSaysWhetherTheUserHasAnythingToDo() {
+        XCTAssertTrue(FeedbackText.how(sendsDirectly: true).contains("deleted after 12 months"))
+        XCTAssertFalse(FeedbackText.how(sendsDirectly: true).lowercased().contains("email"))
         XCTAssertFalse(FeedbackText.how(sendsDirectly: true).contains("@"))
         XCTAssertTrue(FeedbackText.how(sendsDirectly: false).contains(Feedback.address))
         XCTAssertEqual(FeedbackService.url,
-                       "https://script.google.com/macros/s/AKfycbzwa921ah2KDFvdBzhQYT87iOHxBTOag78MmsEsSZISlR6ZHw11bbXC8QJNmLArL_TegQ/exec")
+                       "https://app-feedback.yuval-portfolio.workers.dev/feedback")
         XCTAssertEqual(FeedbackService.timeout, 60)
-        XCTAssertNotNil(FeedbackService.uploader())  // deployed: Send goes straight to the inbox
+        XCTAssertNotNil(FeedbackService.uploader())  // deployed: Send goes straight to the service
         XCTAssertNil(FeedbackService.uploader(url: ""))
         XCTAssertNotNil(FeedbackService.uploader(url: "https://script.example/exec"))
     }
@@ -288,6 +361,57 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(FeedbackService.isSent(Data(#"{"ok":"true"}"#.utf8)))
         XCTAssertFalse(FeedbackService.isSent(Data("<html>Sign in</html>".utf8)))
         XCTAssertFalse(FeedbackService.isSent(Data()))
+    }
+
+    /// MAC-117: sent only for "ok": true; final only for "ok": false without "retry"; everything
+    /// else is tried again, and "offline" only when no server was reached.
+    func testTheServiceAnswerIsSentFinalOrLater() async throws {
+        XCTAssertEqual(FeedbackService.answer(to: Data(#"{"ok":true,"message":"sent"}"#.utf8)), .sent)
+        XCTAssertEqual(FeedbackService.answer(to: Data(#"{"ok":false,"message":"unknown app"}"#.utf8)), .refused("unknown app"))
+        XCTAssertEqual(FeedbackService.answer(to: Data(#"{"ok":false}"#.utf8)), .refused("refused"))
+        XCTAssertEqual(FeedbackService.answer(to: Data(#"{"ok":false,"message":"busy","retry":true}"#.utf8)), .later(offline: false))
+        XCTAssertEqual(FeedbackService.answer(to: Data(#"{"ok":1}"#.utf8)), .later(offline: false))
+        XCTAssertEqual(FeedbackService.answer(to: Data("<html>Hotel Wi-Fi sign-in</html>".utf8)), .later(offline: false))
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FeedbackServiceStub.self]
+        let session = URLSession(configuration: config)
+        let url = URL(string: "https://feedback.example/feedback")!
+        FeedbackServiceStub.answer = (200, #"{"ok":false,"message":"too large"}"#)
+        let refused = await FeedbackService.send(Data(), to: url, session: session)
+        XCTAssertEqual(refused, .refused("too large"))
+        FeedbackServiceStub.answer = (503, "Service Unavailable")
+        let busy = await FeedbackService.send(Data(), to: url, session: session)
+        XCTAssertEqual(busy, .later(offline: false))
+        FeedbackServiceStub.answer = nil  // no connection
+        let offline = await FeedbackService.send(Data(), to: url, session: session)
+        XCTAssertEqual(offline, .later(offline: true))
+        FeedbackServiceStub.redirectTo = URL(string: "https://elsewhere.example/catch")!
+        defer { FeedbackServiceStub.redirectTo = nil }
+        let redirected = await FeedbackService.send(Data(), to: url, session: session)
+        XCTAssertEqual(redirected, .later(offline: false))
+    }
+
+    /// MAC-117: each report gets 32 random lowercase hex characters, sent as "id".
+    func testEachReportHasItsOwnId() async throws {
+        let a = FeedbackService.newID(), b = FeedbackService.newID()
+        XCTAssertNotEqual(a, b)
+        for id in [a, b] {
+            XCTAssertEqual(id.count, 32)
+            XCTAssertTrue(id.allSatisfy { "0123456789abcdef".contains($0) }, id)
+        }
+        let data = FeedbackService.request(app: "Inkpad++", subject: "s", body: "b", zipName: "z.zip", zip: Data([1]), id: a)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        XCTAssertEqual(fields["id"], a)
+        let none = FeedbackService.request(app: "Inkpad++", subject: "s", body: "b", zipName: "z.zip", zip: Data([1]))
+        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: none) as? [String: String])["id"])
+
+        var posted: Data?
+        _ = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: nil, version: "1.1.9", openTabs: 0,
+                                   folder: dir.appendingPathComponent("id"), logDirectory: dir, now: noon, opener: noOpener,
+                                   upload: { posted = $0; return .sent }, id: a)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
+        XCTAssertEqual(sent["id"], a)
     }
 
     func testPostsTheRequestOverHttp() async throws {
@@ -314,11 +438,31 @@ final class FeedbackTests: XCTestCase {
         let upload = try XCTUnwrap(FeedbackService.uploader(url: url.absoluteString, session: session))
         FeedbackServiceStub.answer = (200, #"{"ok":true}"#)
         let r5 = await upload(Data())
-        XCTAssertTrue(r5)
+        XCTAssertEqual(r5, .sent)
     }
 
-    /// Sends one real feedback email through the deployed service. Opt-in only, since it mails the
-    /// feedback inbox: `TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1 xcodebuild test … -only-testing:Inkpad++Tests/FeedbackTests/testRealSend`.
+    /// MAC-115: the service answers directly; a redirect is a failure and is not followed, and no
+    /// Origin header goes out (the service refuses web pages).
+    func testARedirectIsNotFollowedAndNoOriginIsSent() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FeedbackServiceStub.self]
+        let session = URLSession(configuration: config)
+        let url = URL(string: "https://feedback.example/feedback")!
+        FeedbackServiceStub.requested = []
+        FeedbackServiceStub.answer = (200, #"{"ok":true}"#)
+        let sent = await FeedbackService.post(Data("{}".utf8), to: url, session: session)
+        XCTAssertTrue(sent)
+        XCTAssertNil(FeedbackServiceStub.last?.value(forHTTPHeaderField: "Origin"))
+        FeedbackServiceStub.redirectTo = URL(string: "https://elsewhere.example/catch")!
+        defer { FeedbackServiceStub.redirectTo = nil }
+        FeedbackServiceStub.requested = []
+        let redirected = await FeedbackService.post(Data("{}".utf8), to: url, session: session)
+        XCTAssertFalse(redirected)
+        XCTAssertEqual(FeedbackServiceStub.requested, [url])
+    }
+
+    /// Sends one real report through the deployed service. Opt-in only, since it lands in the
+    /// developer's store and counts against the hourly limit: `TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1 xcodebuild test … -only-testing:Inkpad++Tests/FeedbackTests/testRealSend`.
     func testRealSend() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["INKPAD_FEEDBACK_REAL_SEND"] == "1",
                           "set TEST_RUNNER_INKPAD_FEEDBACK_REAL_SEND=1 to send a real feedback email")
@@ -348,9 +492,9 @@ final class FeedbackTests: XCTestCase {
             XCTAssertFalse(a.add(name: bad, data: Data([1])), bad)
             XCTAssertEqual(a.note, FeedbackText.notAllowed(FeedbackAttachments.fileName(bad)))
         }
-        XCTAssertEqual(FeedbackAttachments.maxBytes, 20 * 1024 * 1024)
+        XCTAssertEqual(FeedbackAttachments.maxBytes, 12 * 1024 * 1024)
         XCTAssertFalse(a.add(name: "huge.png", data: Data(count: FeedbackAttachments.maxBytes)))
-        XCTAssertEqual(a.note, "huge.png isn't attached: attachments are limited to 20 MB in all.")
+        XCTAssertEqual(a.note, "huge.png isn't attached: attachments are limited to 12 MB in all.")
         XCTAssertTrue(a.add(name: "ok.txt", data: Data([1])))
         XCTAssertNil(a.note)
         a.remove(a.items[0].id)
@@ -395,7 +539,7 @@ final class FeedbackTests: XCTestCase {
         let outcome = await Feedback.deliver(message: "See the screenshot", includeLogs: false, screenshot: nil,
                                              attachments: a.items, version: "1.1.9", openTabs: 0,
                                              folder: dir.appendingPathComponent("fb"), logDirectory: dir, now: noon,
-                                             opener: noOpener, upload: { _ in true })
+                                             opener: noOpener, upload: { _ in .sent })
         XCTAssertEqual(try entries(try XCTUnwrap(outcome.zip)),
                        ["attachments/pasted-1.png", "attachments/settings.xml", "info.txt", "message.txt"])
     }
@@ -569,7 +713,7 @@ final class FeedbackTests: XCTestCase {
         packed.open()
         spin(until: { sheet.phase != .packing })
         XCTAssertEqual(sheet.phase, .uploading(bytes: 1_258_291))
-        XCTAssertEqual(sheet.statusTitle.stringValue, "Step 2 of 2: Uploading 1.2 MB to the feedback inbox…")
+        XCTAssertEqual(sheet.statusTitle.stringValue, "Step 2 of 2: Uploading 1.2 MB to the feedback service…")
         XCTAssertTrue(sheet.statusBar.isIndeterminate)
         clock += 9
         sheet.refreshElapsed()
@@ -582,7 +726,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(sheet.statusTitle.textColor, .systemGreen)
         XCTAssertFalse(sheet.statusBar.isIndeterminate)
         XCTAssertEqual(sheet.statusBar.doubleValue, 2)
-        XCTAssertEqual(sheet.statusDetail.stringValue, "It's in the feedback inbox. This closes by itself.")
+        XCTAssertEqual(sheet.statusDetail.stringValue, "The developer has it now. This closes by itself.")
         XCTAssertFalse(sheet.isTimerRunning)
         spin(until: { parent.attachedSheet == nil })
         XCTAssertNil(parent.attachedSheet)
@@ -621,7 +765,7 @@ final class FeedbackTests: XCTestCase {
         let record = Record()
         let outcome = await Feedback.deliver(message: "Hi", includeLogs: false, screenshot: Data([1]), version: "1.1.9",
                                              openTabs: 0, folder: dir.appendingPathComponent("fb"), logDirectory: dir,
-                                             now: noon, opener: noOpener, upload: { record.posted = $0; return true },
+                                             now: noon, opener: noOpener, upload: { record.posted = $0; return .sent },
                                              progress: { step in
                                                  if step == .packing { record.packedOnMain = Thread.isMainThread }
                                                  record.steps.append(step)
@@ -669,7 +813,7 @@ final class FeedbackTests: XCTestCase {
         final class Record { var posted: Data?; var steps: [Feedback.Progress] = [] }
         let record = Record()
         let request = FeedbackRequest(message: "From the app", includeLogs: true, screenshot: nil, attachments: [])
-        let outcome = await AppDelegate.shared.deliverFeedback(request, upload: { record.posted = $0; return true },
+        let outcome = await AppDelegate.shared.deliverFeedback(request, upload: { record.posted = $0; return .sent },
                                                                opener: noOpener, progress: { record.steps.append($0) })
         XCTAssertTrue(outcome.sentDirectly)
         XCTAssertEqual(record.steps.first, .packing)
@@ -677,6 +821,53 @@ final class FeedbackTests: XCTestCase {
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(record.posted)) as? [String: String])
         XCTAssertEqual(fields["app"], "Inkpad++")
         if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }
+    }
+
+    /// MAC-117: a kept report says so calmly and offers email; Send stays off for the same message;
+    /// the waiting list shows kept reports with Send Now, Send by Email and Delete.
+    @MainActor func testTheSheetOffersEmailAndListsKeptReports() async throws {
+        let box = FeedbackOutbox(folder: dir.appendingPathComponent("outbox"))
+        let id = String(repeating: "c", count: 32)
+        let request = FeedbackService.request(app: "Inkpad++", subject: "s", body: "b", zipName: "z.zip", zip: Data([1]), id: id)
+        let kept = Feedback.Outcome(kind: .kept, zip: dir.appendingPathComponent("z.zip"), message: FeedbackText.savedForLater,
+                                    email: URL(string: "https://mail.google.com/mail/?view=cm"))
+        let sheet = FeedbackWindowController(screenshot: nil, sendsDirectly: true) { _, _ in
+            try? box.keep(request: request, id: id, message: "Hello", after: .later(offline: true))
+            return kept
+        }
+        var actions: [String] = []
+        sheet.openEmail = { _ in actions.append("email") }
+        sheet.sendNow = { actions.append("now \($0)") }
+        sheet.emailKept = { kept, _ in actions.append("email \(kept)") }
+        sheet.deleteKept = { actions.append("delete \($0)"); box.remove($0) }
+        sheet.outbox = box
+        XCTAssertTrue(sheet.waitingSection.isHidden, "nothing kept yet")
+        XCTAssertTrue(sheet.emailButton.isHidden)
+
+        sheet.messageView.string = "Hello"
+        sheet.textDidChange(Notification(name: NSText.didChangeNotification))
+        let done = expectation(description: "kept")
+        sheet.onFinish = { _ in done.fulfill() }
+        sheet.send(nil)
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertEqual(sheet.statusTitle.stringValue, FeedbackText.savedForLater)
+        XCTAssertNotEqual(sheet.statusTitle.textColor, .systemRed)
+        XCTAssertFalse(sheet.emailButton.isHidden)
+        XCTAssertFalse(sheet.sendButton.isEnabled, "the same report isn't kept twice")
+        sheet.messageView.string = "Hello again"
+        sheet.textDidChange(Notification(name: NSText.didChangeNotification))
+        XCTAssertTrue(sheet.sendButton.isEnabled)
+        sheet.emailButton.performClick(nil)
+
+        XCTAssertFalse(sheet.waitingSection.isHidden)
+        let row = try XCTUnwrap(sheet.waitingRows.first)
+        XCTAssertEqual(row.id, id)
+        row.sendNow.performClick(nil)
+        row.email.performClick(nil)
+        row.delete.performClick(nil)
+        XCTAssertEqual(actions, ["email", "now \(id)", "email \(id)", "delete \(id)"])
+        XCTAssertTrue(sheet.waitingRows.isEmpty)
+        XCTAssertTrue(sheet.waitingSection.isHidden)
     }
 
     /// #1: the sheet starts with the remembered contact, sends what is typed, and the app remembers it.
@@ -699,17 +890,36 @@ final class FeedbackTests: XCTestCase {
         sheet.send(nil)
         await fulfillment(of: [done], timeout: 5)
         XCTAssertEqual(sentRequest?.contact, " new@example.com ")
+        XCTAssertNil(sentRequest?.impact, "nothing chosen at first")
+
+        // MAC-116: "How bad is it?" toggles, and the choice goes with the request.
+        XCTAssertEqual(sheet.impactButtons.map(\.title), ["Can't work", "Annoying", "Just an idea"])
+        XCTAssertEqual(sheet.impactButtons.map(\.state), [.off, .off, .off])
+        sheet.impactButtons[0].performClick(nil)
+        XCTAssertEqual(sheet.impact, .blocked)
+        XCTAssertEqual(sheet.impactButtons.map(\.state), [.on, .off, .off])
+        sheet.impactButtons[0].performClick(nil)
+        XCTAssertNil(sheet.impact)
+        XCTAssertEqual(sheet.impactButtons.map(\.state), [.off, .off, .off])
+        sheet.impactButtons[2].performClick(nil)
+        let again = expectation(description: "sent again")
+        sheet.onFinish = { _ in again.fulfill() }
+        sheet.send(nil)
+        await fulfillment(of: [again], timeout: 5)
+        XCTAssertEqual(sentRequest?.impact, .idea)
 
         var posted: Data?
-        let request = FeedbackRequest(message: "Hi", includeLogs: false, screenshot: nil, attachments: [], contact: " new@example.com ")
-        let outcome = await AppDelegate.shared.deliverFeedback(request, upload: { posted = $0; return true }, opener: noOpener,
+        let request = FeedbackRequest(message: "Hi", includeLogs: false, screenshot: nil, attachments: [], contact: " new@example.com ",
+                                      impact: .blocked)
+        let outcome = await AppDelegate.shared.deliverFeedback(request, upload: { posted = $0; return .sent }, opener: noOpener,
                                                                defaults: defaults)
         XCTAssertEqual(Feedback.savedContact(in: defaults), "new@example.com")
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posted)) as? [String: String])
         XCTAssertEqual(fields["contact"], "new@example.com")
+        XCTAssertEqual(fields["impact"], "blocked")
         if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }
         _ = await AppDelegate.shared.deliverFeedback(FeedbackRequest(message: "Hi", includeLogs: false, screenshot: nil, attachments: []),
-                                                     upload: { _ in true }, opener: noOpener, defaults: defaults)
+                                                     upload: { _ in .sent }, opener: noOpener, defaults: defaults)
         XCTAssertEqual(Feedback.savedContact(in: defaults), "", "an empty field forgets it")
     }
 #endif
@@ -731,11 +941,27 @@ final class FeedbackServiceStub: URLProtocol {
     static var answer: (status: Int, body: String)?
     static var last: URLRequest?
     static var lastBody: Data?
+    /// When set, the first request is answered with a 307 to this address (MAC-115).
+    static var redirectTo: URL?
+    static var requested: [URL] = []
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.last = request
+        if let url = request.url { Self.requested.append(url) }
+        if let target = Self.redirectTo, request.url != target {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: nil,
+                                           headerFields: ["Location": target.absoluteString])!
+            #if !os(Linux)  // swift-corelibs-foundation stops on a custom protocol's redirect: there the 307 just arrives
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            #endif
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         Self.lastBody = request.httpBody ?? request.httpBodyStream.map { stream in
             stream.open()
             defer { stream.close() }

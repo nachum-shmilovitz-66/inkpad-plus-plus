@@ -45,6 +45,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for context in URLContexts { editor?.open(context.url) }
     }
 
+    /// At launch and every time the app comes to the front: reports waiting to be sent are tried
+    /// (MAC-117; iOS stops apps in the background).
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if !AppEnvironment.isRunningTests { FeedbackRetrier.shared.start() }
+    }
+
     /// Back in front: other apps may have changed the open files meanwhile.
     func sceneWillEnterForeground(_ scene: UIScene) {
         editor?.checkActiveDocumentOnDisk()
