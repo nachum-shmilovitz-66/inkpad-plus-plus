@@ -41,7 +41,7 @@ quit_docker() {
 trap quit_docker EXIT
 if ! docker info >/dev/null 2>&1; then
   echo "== starting Docker Desktop"
-  open -a Docker
+  open -g -a Docker
   STARTED_DOCKER=1
   for _ in $(seq 1 90); do docker info >/dev/null 2>&1 && break; sleep 2; done
   docker info >/dev/null 2>&1 || { echo "Docker Desktop did not start" >&2; exit 1; }
