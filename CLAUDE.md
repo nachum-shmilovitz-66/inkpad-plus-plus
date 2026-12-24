@@ -394,16 +394,19 @@ macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for th
 
 ## Process requirements (set by the user on 2026-10-13)
 
-- **Jira:** every item of work gets a ticket in project **MAC** ("inkpad++") on the private
-  Atlassian site — board https://nachum-shmilovitz.atlassian.net/jira/software/projects/MAC/boards/167.
-  Open the ticket before the work starts, close it with a description of what actually shipped.
+- **Tickets:** every item of work gets a GitHub issue in this repository
+  (https://github.com/nachum-shmilovitz-66/inkpad-plus-plus/issues), not a Jira ticket (since 2026-12-24).
+  Open the issue before the work starts, close it with a description of what actually shipped. The
+  repository is public, so keep private details out of issues. `MAC-n` in this file and in older commits
+  is the ticket's number in the earlier Jira project; the tickets still open on 2026-12-24 were copied
+  here with that number in the title, for example "[MAC-98] …".
 - **Testing:** every feature ships with full unit-test coverage; every bug fix ships with a
   regression test. Extract logic out of AppKit views where needed so it can be tested headless.
 - **Versioning:** the line started at `0.1.0`; the user set it to **`1.0.0`** and then **`1.1.0`** on
   2026-10-18 (`MARKETING_VERSION` in `project.yml`; MAC-71). Every release still bumps the **patch** only
   (1.1.1, 1.1.2, …). When the user sets a version, the next deploy patch releases that version as is.
 - **`deploy patch`** means, in order: run the unit tests (a failure stops everything) → bump the
-  patch → update and close the Jira tickets → commit and push → build the `.pkg` installers into `dist/`
+  patch → update and close the GitHub issues → commit and push → build the `.pkg` installers into `dist/`
   for every requested platform (currently macOS arm64 only; `.pkg`, never `.dmg`): `Inkpad++-<v>.pkg`
   (a second, public package is built only when a personal name override exists, MAC-75) →
   publish **`Inkpad++-<v>.pkg`** as GitHub release `v<version>` with
