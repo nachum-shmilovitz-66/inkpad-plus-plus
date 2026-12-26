@@ -4,6 +4,7 @@
 //
 // Usage: swift scripts/make-icon.swift            (writes Inkpad/Resources/Assets.xcassets/AppIcon.appiconset)
 //        swift scripts/make-icon.swift --ios       (writes iOS/Resources/…/AppIcon.appiconset/icon-1024.png)
+//        swift scripts/make-icon.swift --android   (writes Android's adaptive icon foreground)
 //        swift scripts/make-icon.swift <out.png>   (writes only a 1024 px preview)
 //
 // The iOS icon (MAC-106) is the same design full bleed: the tile fills the square, opaque and
@@ -149,7 +150,7 @@ func drawPage(_ ctx: CGContext, small: Bool) {
     }
 }
 
-func renderPNG(pixels: Int, fullBleed: Bool = false) -> Data {
+func renderPNG(pixels: Int, fullBleed: Bool = false, androidForeground: Bool = false) -> Data {
     let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
                         bitmapInfo: (fullBleed ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast).rawValue)!
@@ -157,7 +158,14 @@ func renderPNG(pixels: Int, fullBleed: Bool = false) -> Data {
     ctx.setShouldAntialias(true)
     let scale = CGFloat(pixels) / 1024
     ctx.scaleBy(x: scale, y: scale)
-    drawIcon(ctx, small: pixels <= 32, fullBleed: fullBleed)
+    if androidForeground {
+        ctx.translateBy(x: 512, y: 512)
+        ctx.scaleBy(x: 0.66, y: 0.66)
+        ctx.translateBy(x: -540, y: -512)
+        drawPage(ctx, small: false)
+    } else {
+        drawIcon(ctx, small: pixels <= 32, fullBleed: fullBleed)
+    }
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
     return rep.representation(using: .png, properties: [:])!
 }
@@ -169,6 +177,15 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingL
 if args.count > 1 && args[1] == "--ios" {
     let out = root.appendingPathComponent("iOS/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png")
     try! renderPNG(pixels: 1024, fullBleed: true).write(to: out)
+    print("wrote \(out.path)")
+    exit(0)
+}
+if args.count > 1 && args[1] == "--android" {
+    // The page and badge alone, inside the circle every launcher's mask leaves visible (66 of the
+    // layer's 108 dp). The tile's gradient is the background layer, drawable/ic_launcher_background.xml.
+    let out = root.appendingPathComponent("Android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png")
+    try! FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! renderPNG(pixels: 432, androidForeground: true).write(to: out)
     print("wrote \(out.path)")
     exit(0)
 }

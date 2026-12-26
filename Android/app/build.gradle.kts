@@ -1,0 +1,113 @@
+import java.io.File
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val repository: File = rootDir.parentFile
+/** One version for every platform: MARKETING_VERSION in the Mac app's project.yml. */
+val marketingVersion: String = Regex("MARKETING_VERSION: \"([0-9.]+)\"")
+    .find(repository.resolve("project.yml").readText())!!.groupValues[1]
+
+android {
+    namespace = "app.inkpad"
+    compileSdk {
+        version = release(36) { minorApiLevel = 1 }
+    }
+    ndkVersion = "27.1.12297006"
+
+    defaultConfig {
+        applicationId = "app.inkpad.inkpad"
+        minSdk = 28
+        targetSdk = 36
+        versionName = marketingVersion
+        // 1.1.10 is 10110: always rises with the version, as Android requires of an update.
+        versionCode = marketingVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild {
+            cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DINKPAD_REPOSITORY=$repository") }
+        }
+    }
+
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release {
+            // Unsigned until A7 (MAC-113) adds the release key; it never falls back to the debug key.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+/** The data files every platform shares: upstream's (from vendor/) and Inkpad's own themes, as assets/upstream/. */
+abstract class UpstreamDataTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val models: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val themes: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val root = output.get().asFile
+        root.deleteRecursively()
+        check(models.files.size == 2 && models.files.all(File::isFile)) { "vendor/upstream is missing: run scripts/build-deps-android.sh" }
+        models.files.forEach { it.copyTo(root.resolve("upstream/${it.name}")) }
+        // Inkpad's own themes come last, as on the Mac.
+        themes.files.forEach { it.copyTo(root.resolve("upstream/themes/${it.name}"), overwrite = true) }
+    }
+}
+
+val upstream: File = repository.resolve("vendor/upstream/PowerEditor")
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<UpstreamDataTask>("copy${variant.name.replaceFirstChar { it.uppercase() }}UpstreamData") {
+            models.from(upstream.resolve("src/langs.model.xml"), upstream.resolve("src/stylers.model.xml"))
+            themes.from(fileTree(upstream.resolve("installer/themes")) { include("*.xml") })
+            themes.from(fileTree(repository.resolve("Themes")) { include("*.xml") })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, UpstreamDataTask::output)
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    // The unit tests read the real data files.
+    systemProperty("inkpad.repository", repository.path)
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+}

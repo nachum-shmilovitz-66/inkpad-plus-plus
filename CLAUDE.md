@@ -397,6 +397,37 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   shut the Simulator down when done.
 - Every iOS change keeps the Mac and Linux builds and their full test suites green.
 
+## Android version (MAC-99, issue #8, started 2026-12-26)
+
+The user's decisions: native **Kotlin + Compose** for phones and tablets, the same Scintilla + Lexilla engine built
+with the NDK, a signed **APK on the GitHub release**, full desktop parity in milestones A1–A7 (issues #10–#16) that
+mirror the Mac's 1–7. Issue #19 lists the standard app features; the first public release waits for all of them.
+
+- `Android/` is the Gradle project (module `app`, package `app.inkpad`, application id `app.inkpad.inkpad`, `.debug`
+  for debug builds; minSdk 28, arm64-v8a + x86_64). The version comes from project.yml's MARKETING_VERSION.
+- `scripts/build-deps-android.sh [abi…]` builds the engine into `build/android-deps/<abi>/` (NDK 27.1, `JOBS=n`
+  limits the compilers), with the MAC-65 patches and the hardening flags of the other platforms. vendor/ stays untouched.
+- Swift can't be shared here, so what the platforms have in common is data: `scripts/gen-android-sources.py`
+  (`--check`) generates `generated/{Sci,LanguageTable,CodePageTable}.kt` from vendor/ and the Swift tables, and Gradle
+  copies the language and theme files into `assets/upstream`. `core/` is a plain-Kotlin port of the shared Swift logic
+  (encodings, languages, lexer recipes, themes, SafeXml), tested on the JVM: change it together with its Swift original.
+- `app/src/main/cpp` is Scintilla's Android half: `PlatAndroid` (surface, fonts, list box), `ScintillaAndroid` (the
+  ScintillaBase subclass), `Bridge` (JNI lookups), `Jni` (the entry points of `engine/Engine.kt`). Drawing goes to
+  `engine/NativeCanvas.kt` (Canvas/Paint). Names C++ looks up must stay in `proguard-rules.pro`. Everything runs on
+  the main thread, except `Uchardet`.
+- Units are dp: the view scales its canvas, so theme sizes mean what they mean on the Mac. Call tips and completion
+  lists are drawn in the editor's own canvas, not in windows. Scintilla scrolls by whole lines; the part of a line
+  scrolled away is a canvas offset (`partOfTopLine`), and points from the view have it added.
+- `engine/ScintillaView.kt` has the Mac view's message API (`send`), touch (tap, long press, handles, floating menu),
+  mouse, hardware keys and scrolling. Ctrl keys are taken in `onKeyPreIme`: Google's keyboard otherwise swallows a
+  hardware Ctrl+Z. `EditorInputConnection` is the soft keyboard: composed text is Scintilla's
+  tentative text in the document, and positions are converted between UTF-16 units and bytes.
+- `files/DocumentFiles.kt` reads and writes through the Storage Access Framework. A save encodes first, keeps a private
+  copy of the old contents, and puts it back when writing fails.
+- Build and test: `cd Android && JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew
+  :app:assembleDebug :app:testDebugUnitTest`, and `:app:connectedDebugAndroidTest` on an emulator (own AVD, android-36
+  image). `src/androidTest` covers what needs the native engine or the device's own codecs.
+
 ## Environment
 
 macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for this repo:

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tile of the Mac and iOS icons (scripts/make-icon.swift). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#FF3A4560" android:endColor="#FF161B27" />
+</shape>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Inkpad++</string>
+
+    <!-- The editing area, for screen readers. -->
+    <string name="editor">Text editor</string>
+
+    <!-- Commands -->
+    <string name="open">Open</string>
+    <string name="save">Save</string>
+    <string name="save_as">Save As…</string>
+    <string name="new_document">New</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="more">More</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <!-- A document that has no file yet; the number tells several apart. -->
+    <string name="untitled">new %1$d</string>
+    <string name="title_modified" translatable="false">*%1$s</string>
+    <!-- For screen readers, instead of the star. -->
+    <string name="title_modified_spoken">%1$s, not saved</string>
+
+    <!-- Status bar -->
+    <string name="status_length">"length : %1$d    lines : %2$d"</string>
+    <string name="status_position">"Ln : %1$d    Col : %2$d    Pos : %3$d"</string>
+    <string name="status_insert" translatable="false">INS</string>
+    <string name="status_overtype" translatable="false">OVR</string>
+
+    <!-- Unsaved changes -->
+    <string name="unsaved_title">Save changes?</string>
+    <string name="unsaved_text">“%1$s” has changes that aren’t saved.</string>
+    <string name="dont_save">Don’t Save</string>
+
+    <!-- Errors: what happened, and what to do next. -->
+    <string name="error_open_title">Can’t open the file</string>
+    <string name="error_open_missing">“%1$s” is no longer there, or Inkpad++ may no longer read it. Choose it again with Open.</string>
+    <string name="error_open_failed">“%1$s” could not be read. If it is stored online, check the connection and try again.</string>
+    <string name="error_too_large">“%1$s” is larger than %2$d MB, the most Inkpad++ can open.</string>
+    <string name="error_no_memory">There isn’t enough free memory to open “%1$s”. Close other apps and try again.</string>
+    <string name="error_save_title">The file wasn’t saved</string>
+    <string name="error_save_failed">“%1$s” could not be written. Your text is still here: try again, or use Save As to keep it in another place.</string>
+    <string name="error_save_damaged">“%1$s” was only partly written, and its earlier contents could not be put back. Your text is still here: use Save As now to keep it in another place.</string>
+    <string name="error_unrepresentable">Some characters can’t be saved as %1$s. Save the file as UTF-8 instead?</string>
+    <string name="save_as_utf8">Save as UTF-8</string>
+    <string name="error_no_picker">This device has no app for choosing files.</string>
+    <string name="error_clipboard">The selected text is too large for the clipboard. Copy a smaller part.</string>
+</resources>
