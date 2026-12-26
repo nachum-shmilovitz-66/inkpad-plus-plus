@@ -38,6 +38,7 @@ final class FileBookmarks {
     func remember(_ url: URL) {
         guard url.isFileURL, let bookmark = try? makeBookmark(url) else { return }
         let path = url.standardizedFileURL.path
+        if url.hasDirectoryPath { rememberedNow.insert(path) }
         entries.removeAll { $0.path == path }
         entries.append((path, bookmark))
         if entries.count > Self.capacity { entries.removeFirst(entries.count - Self.capacity) }
@@ -60,15 +61,41 @@ final class FileBookmarks {
     }
 
     /// iOS gives the app a new container folder (…/Data/Application/<UUID>/) when it is reinstalled
-    /// or updated, so a stored path into the old one is moved to the same place in the current one.
-    static func rebased(_ path: String, home: String = NSHomeDirectory()) -> String {
-        let marker = "/Data/Application/"
-        guard let range = path.range(of: marker) else { return path }
+    /// or updated, so a stored path into one of the app's old containers is moved to the same place in
+    /// the current one. Another app's folder looks the same but must stay what it is (#17): moving it
+    /// would open the app's own file of that name instead.
+    static func rebased(_ path: String, home: String = NSHomeDirectory(), own: Set<String> = ownContainers) -> String {
+        guard let container = container(of: path), own.contains(container.id), Self.container(of: home) != nil else { return path }
+        return FileManager.default.fileExists(atPath: path) ? path : home + container.rest
+    }
+
+    /// The container a path is in: its UUID, and the path inside it ("" or "/…").
+    private static func container(of path: String) -> (id: String, rest: String)? {
+        guard let range = path.range(of: "/Data/Application/") else { return nil }
         let rest = path[range.upperBound...]
-        guard let slash = rest.firstIndex(of: "/"), rest.distance(from: rest.startIndex, to: slash) == 36,
-              UUID(uuidString: String(rest[..<slash])) != nil, home.contains(marker) else { return path }
-        let rebased = home + rest[slash...]
-        return FileManager.default.fileExists(atPath: path) ? path : rebased
+        let id = String(rest.prefix { $0 != "/" })
+        guard UUID(uuidString: id) != nil else { return nil }
+        return (id, String(rest.dropFirst(id.count)))
+    }
+
+    /// The containers this installation has had. Read once at every launch, which adds the current one;
+    /// the preferences move along from container to container.
+    static let ownContainers: Set<String> = recordContainer(home: NSHomeDirectory(), in: AppEnvironment.defaults)
+
+    static func recordContainer(home: String, in defaults: UserDefaults) -> Set<String> {
+        let key = "OwnContainers"
+        var known = defaults.stringArray(forKey: key) ?? []
+        if let current = container(of: home)?.id, !known.contains(current) {
+            known.append(current)
+            defaults.set(known, forKey: key)
+        }
+        return Set(known)
+    }
+
+    /// The folders the user gave the app: Folder as Workspace's and Find in Files'. Their bookmarks
+    /// are needed as long as these name them.
+    static func chosenFolders(in defaults: UserDefaults = AppEnvironment.defaults) -> [String] {
+        [WorkspaceModel.rootsKey, FindReplaceCore.directoryHistoryKey].flatMap { defaults.stringArray(forKey: $0) ?? [] }
     }
 
     func forget(_ path: String) {
@@ -76,10 +103,13 @@ final class FileBookmarks {
         flush()
     }
 
-    /// Drops the bookmarks of paths nothing names any more.
+    /// Folders chosen in this run: Find in Files may show one that nothing stored names yet.
+    private var rememberedNow: Set<String> = []
+
+    /// Drops the bookmarks of paths nothing names any more; a folder chosen in this run stays.
     func prune(keeping paths: Set<String>) {
         let before = entries.count
-        entries.removeAll { !paths.contains($0.path) }
+        entries.removeAll { !paths.contains($0.path) && !rememberedNow.contains($0.path) }
         if entries.count != before { flush() }
     }
 

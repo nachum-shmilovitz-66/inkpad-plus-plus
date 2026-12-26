@@ -38,10 +38,18 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     let preferencesModel = PreferencesModel()
     var observers: [NSObjectProtocol] = []
     private var nextUntitledNumber = 1
+    /// Text not saved yet, kept between launches (EditorViewController+Unsaved).
+    let unsavedStore: UnsavedStore?
+    /// What the store holds; nil until the first look, which clears what an earlier run left.
+    var keptUnsaved: [UnsavedDocument]?
+    var nextKeep = Date.distantPast
+    /// The last run's documents, while the user is asked whether to open them again.
+    var pendingRestore: (state: SessionState?, kept: [(document: UnsavedDocument, text: Data)])?
+    var isAskingAboutRestoring = false
 
     /// Where the session is kept; nil keeps none (tests).
     let sessionURL: URL?
-    private var isRestoring = false
+    var isRestoring = false
     private var isAskingAboutDisk = false
     private var diskTimer: Timer?
 
@@ -61,9 +69,13 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
 
     private enum PickerPurpose { case open, saveAs, searchFolder, workspaceFolder }
     private var pickerPurpose: PickerPurpose = .open
+    /// The document Save As was chosen for, and the copy the picker moves: another document may be the
+    /// active one when the picker returns.
+    private var savingAs: (document: Document, copy: URL)?
 
     init(sessionURL: URL? = nil) {
         self.sessionURL = sessionURL
+        unsavedStore = sessionURL.map { UnsavedStore(folder: $0.deletingLastPathComponent().appendingPathComponent("Unsaved")) }
         super.init(nibName: nil, bundle: nil)
         asker = { [weak self] title, message, buttons, handler in self?.presentAlert(title, message, buttons, handler) }
         errorPresenter = { [weak self] title, detail in self?.presentAlert(title, detail, ["OK"]) { _ in } }
@@ -117,18 +129,33 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             }])),
         ]
         showActiveDocument()
-        if let sessionURL, let state = SessionStore.load(from: sessionURL) { restore(state) }
+        restoreLastRun()
         panels.restoreVisibility()
-        diskTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkActiveDocumentOnDisk() }
+        diskTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            self?.finishRestoring()
+            self?.keepUnsaved(ifDue: true)
+            self?.checkActiveDocumentOnDisk()
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        askAboutRestoring()
     }
 
     // MARK: - Tabs
 
     private func makeDocument() -> Document {
-        let document = Document(untitledNumber: nextUntitledNumber)
-        nextUntitledNumber += 1
-        return document
+        Document(untitledNumber: takeUntitledNumber())
     }
+
+    func takeUntitledNumber() -> Int {
+        defer { nextUntitledNumber += 1 }
+        return nextUntitledNumber
+    }
+
+    /// A kept "new N" is back: later new documents are numbered after it.
+    func reserveUntitledNumber(_ number: Int) { nextUntitledNumber = max(nextUntitledNumber, number + 1) }
 
     /// Adds `document` as a tab of `view` (the focused view by default) and makes it active there.
     func add(_ document: Document, toView view: Int? = nil) {
@@ -289,7 +316,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     // MARK: - Session
 
     func saveSession() {
-        guard let sessionURL, !isRestoring else { return }
+        guard let sessionURL, !isRestoring, pendingRestore == nil else { return }
         func entries(_ pane: DocumentPane) -> ([SessionState.Document], Int) {
             var entries: [SessionState.Document] = []
             var active = 0
@@ -304,7 +331,9 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         let state = SessionState(documents: main, activeIndex: mainActive, subDocuments: other, subActiveIndex: otherActive,
                                  activeView: other.isEmpty ? 0 : activeView)
         SessionStore.save(state, to: sessionURL)
-        FileBookmarks.shared.prune(keeping: Set((main + other).map(\.path) + RecentFilesStore.shared.files.paths))
+        FileBookmarks.shared.prune(keeping: Set((main + other).map(\.path) + RecentFilesStore.shared.files.paths
+                                                + FileBookmarks.chosenFolders()))
+        keepUnsaved()
     }
 
     /// Reopens a stored session's tabs where they were left, in both views: a document both
@@ -388,8 +417,10 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
 
     func showSaveAsPicker() {
         do {
+            let copy = try document.exportCopy()
             pickerPurpose = .saveAs
-            let picker = UIDocumentPickerViewController(forExporting: [try document.exportCopy()], asCopy: false)
+            savingAs = (document, copy)
+            let picker = UIDocumentPickerViewController(forExporting: [copy], asCopy: false)
             presentPicker(picker)
         } catch {
             errorPresenter("Cannot save \(document.displayName).", error.localizedDescription)
@@ -427,7 +458,11 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             panels.setVisible(.workspace, true)
         case .saveAs:
             // The exported copy is now at `url`: the document follows it there.
-            guard let url = urls.first else { return }
+            guard let url = urls.first, let (shown, copy) = savingAs else { return }
+            savingAs = nil
+            Document.removeExport(copy)
+            let document = shown.isClone ? (shown.twin ?? shown) : shown  // the original owns saving
+            defer { document.twin?.adoptDocumentState(from: document) }
             do {
                 try document.write(to: url)
                 saveSession()
@@ -435,6 +470,11 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
                 errorPresenter("Cannot save \(url.lastPathComponent).", error.localizedDescription)
             }
         }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if let copy = savingAs?.copy { Document.removeExport(copy) }
+        savingAs = nil
     }
 
     // MARK: - Menus
@@ -576,6 +616,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
             errorPresenter("Cannot convert to \(encoding.statusName).",
                            "The document has characters that \(encoding.statusName) cannot represent.")
         }
+        document.twin?.adoptDocumentState(from: document)  // whichever view saves uses it
     }
 
     func makeLineEndingMenu() -> UIMenu {
@@ -597,6 +638,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         do {
             let url = try document.exportCopy()
             let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, _, _, _ in Document.removeExport(url) }
             sheet.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItems?.first
             present(sheet, animated: true)
         } catch {
@@ -645,6 +687,7 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         case SCN_FOCUSIN:
             editorDidGainFocus(source)
         case SCN_MODIFIED:
+            if Int(notification.pointee.modificationType) & Int(SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT) != 0 { source.isUnsavedTextStale = true }
             if source === document { incrementalBar.resetCount() }
             refresh()
         case SCN_UPDATEUI:

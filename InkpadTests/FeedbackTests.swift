@@ -501,6 +501,20 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(a.items.count, 5)
     }
 
+    /// A file name may have 255 bytes at most, also when a number is added to make it unique (#17).
+    func testLongNamesStayWithinTheFileSystemsLimit() {
+        var a = FeedbackAttachments()
+        for stem in [String(repeating: "x", count: 251), String(repeating: "\u{5D0}", count: 125)] {
+            XCTAssertTrue(a.add(name: stem + ".txt", data: Data([1])))
+            XCTAssertTrue(a.add(name: stem + ".txt", data: Data([2])))
+        }
+        XCTAssertEqual(Set(a.items.map(\.name)).count, 4)
+        for item in a.items {
+            XCTAssertLessThan(item.name.utf8.count, 255)
+            XCTAssertTrue(item.name.hasSuffix(".txt"))
+        }
+    }
+
     func testNamesKeepNoFolder() {
         XCTAssertEqual(FeedbackAttachments.fileName("/a/b/c.png"), "c.png")
         XCTAssertEqual(FeedbackAttachments.fileName("..\\..\\evil.txt"), "evil.txt")

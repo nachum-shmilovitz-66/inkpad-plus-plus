@@ -571,8 +571,10 @@ struct FeedbackAttachments {
             return false
         }
         let ext = (name as NSString).pathExtension
-        let stem = (name as NSString).deletingPathExtension
-        var unique = name
+        // A file name may have 255 bytes at most, also with "-2" added.
+        var stem = (name as NSString).deletingPathExtension
+        while stem.utf8.count > 200 { stem.removeLast() }
+        var unique = ext.isEmpty ? stem : "\(stem).\(ext)"
         var n = 2
         while items.contains(where: { $0.name.caseInsensitiveCompare(unique) == .orderedSame }) {
             unique = "\(stem)-\(n).\(ext)"

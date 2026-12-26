@@ -66,7 +66,7 @@ final class EditorSessionTests: XCTestCase {
         XCTAssertEqual(state.documents.map { URL(fileURLWithPath: $0.path).lastPathComponent }, ["a.txt", "gone.txt"])
         let second = makeEditor()
         second.loadViewIfNeeded()
-        XCTAssertEqual(second.tabs.items.map(\.displayName), ["a.txt"])
+        XCTAssertEqual(second.tabs.items.map(\.displayName), ["a.txt", "new 3"], "the unsaved text comes back (UnsavedTests)")
     }
 
     func testTheOtherViewComesBackFromTheSession() throws {
@@ -200,9 +200,36 @@ final class FileBookmarksTests: XCTestCase {
     func testPathsIntoAnOldContainerMoveToTheCurrentOne() {
         let home = "/var/mobile/Containers/Data/Application/B6C9C21E-4F20-4177-85B8-F4DB378A5155"
         let old = "/private/var/mobile/Containers/Data/Application/1307C0F2-47D6-432F-940D-9E7D6429C826/Documents/a b.c"
-        XCTAssertEqual(FileBookmarks.rebased(old, home: home), home + "/Documents/a b.c")
-        XCTAssertEqual(FileBookmarks.rebased("/Users/x/Documents/a.c", home: home), "/Users/x/Documents/a.c", "not a container path")
-        XCTAssertEqual(FileBookmarks.rebased("/x/Data/Application/not-a-uuid/a", home: home), "/x/Data/Application/not-a-uuid/a")
+        let own: Set = ["1307C0F2-47D6-432F-940D-9E7D6429C826", "B6C9C21E-4F20-4177-85B8-F4DB378A5155"]
+        XCTAssertEqual(FileBookmarks.rebased(old, home: home, own: own), home + "/Documents/a b.c")
+        XCTAssertEqual(FileBookmarks.rebased(old, home: home, own: ["B6C9C21E-4F20-4177-85B8-F4DB378A5155"]), old,
+                       "another app's container is not the app's own (#17)")
+        XCTAssertEqual(FileBookmarks.rebased("/Users/x/Documents/a.c", home: home, own: own), "/Users/x/Documents/a.c", "not a container path")
+        XCTAssertEqual(FileBookmarks.rebased("/x/Data/Application/not-a-uuid/a", home: home, own: own), "/x/Data/Application/not-a-uuid/a")
+    }
+
+    func testTheAppRemembersItsContainers() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "app.inkpad.Inkpad.tests.containers.\(UUID().uuidString)"))
+        let a = "1307C0F2-47D6-432F-940D-9E7D6429C826", b = "B6C9C21E-4F20-4177-85B8-F4DB378A5155"
+        XCTAssertEqual(FileBookmarks.recordContainer(home: "/var/mobile/Containers/Data/Application/\(a)", in: defaults), [a])
+        XCTAssertEqual(FileBookmarks.recordContainer(home: "/var/mobile/Containers/Data/Application/\(b)", in: defaults), [a, b])
+        XCTAssertEqual(FileBookmarks.recordContainer(home: "/Users/x", in: defaults), [a, b])
+    }
+
+    func testPruneKeepsTheFoldersTheUserChose() throws {
+        let bookmarks = make()
+        bookmarks.remember(URL(fileURLWithPath: "/f1"))
+        bookmarks.remember(URL(fileURLWithPath: "/chosen", isDirectory: true))
+        bookmarks.prune(keeping: [])
+        XCTAssertEqual(bookmarks.entries.map(\.path), ["/chosen"], "a folder chosen in this run stays")
+        let later = make()
+        later.prune(keeping: [])
+        XCTAssertTrue(later.entries.isEmpty, "and goes later when nothing names it")
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "app.inkpad.Inkpad.tests.folders.\(UUID().uuidString)"))
+        defaults.set(["/work"], forKey: WorkspaceModel.rootsKey)
+        defaults.set(["/search"], forKey: FindReplaceCore.directoryHistoryKey)
+        XCTAssertEqual(FileBookmarks.chosenFolders(in: defaults), ["/work", "/search"])
     }
 
     func testRealBookmarkRoundTripsInTheSandbox() throws {

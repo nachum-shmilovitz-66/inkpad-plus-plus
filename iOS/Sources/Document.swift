@@ -28,6 +28,9 @@ final class Document {
     private(set) var diskSnapshot: FileSnapshot?
     /// The file was deleted and the user chose to keep it: unsaved until written back.
     private(set) var isMissingOnDisk = false
+    /// Names the document's kept text (UnsavedStore), and says whether it changed since it was kept.
+    let unsavedID = UUID().uuidString
+    var isUnsavedTextStale = true
 
     init(untitledNumber: Int, frame: CGRect = .zero) {
         self.untitledNumber = untitledNumber
@@ -155,6 +158,32 @@ final class Document {
         changed()
     }
 
+    /// Puts back text that was not saved when the app was closed (#17): the document is modified, and
+    /// Undo goes back to the file's text. With `disk`, a change made to the file meanwhile is asked
+    /// about, as if the app had been open.
+    func restoreUnsaved(_ text: Data, from kept: UnsavedDocument) {
+        let encoding = TextEncoding.named(kept.encoding) ?? .utf8
+        view.send(SCI_SETREADONLY, 0)
+        view.send(SCI_BEGINUNDOACTION)
+        view.setUTF8Bytes(text)
+        view.send(SCI_ENDUNDOACTION)
+        if fileURL == nil || isMissingOnDisk { format = FileFormat(encoding: encoding) } else { try? format.convert(text, to: encoding) }
+        if let eol = LineEnding(rawValue: kept.lineEnding) { view.send(SCI_SETEOLMODE, eol.rawValue) }
+        if let info = LanguageCatalog.shared.language(named: kept.language) { applyLanguage(info) }
+        restoreViewport(caretPosition: kept.caretPosition, firstVisibleLine: kept.firstVisibleLine)
+        // The same size and time are the same file, whatever its number in the app's new container.
+        if let now = diskSnapshot, let disk = kept.disk, (disk.size, disk.modified) != (now.size, now.modified) { diskSnapshot = disk }
+        applyReadOnly()
+        changed()
+    }
+
+    /// The document of a file that can't be read now (deleted, or its provider is away): unsaved until
+    /// written.
+    func adoptUnreadableFile(_ url: URL) {
+        fileURL = url
+        isMissingOnDisk = true
+    }
+
     /// Reads the file again after another program changed it, keeping the caret and the scroll
     /// position where the new text still has them, and the language the user chose.
     func reload() throws {
@@ -216,11 +245,17 @@ final class Document {
 
     /// A file of the app's own Documents folder for a new document ("new 1.txt"), not yet existing.
     func suggestedNewFileURL(in folder: URL = AppEnvironment.documentsDirectory) -> URL {
-        let ext = LanguageCatalog.shared.languages[language.name]?.extensions.first.map { ".\($0)" } ?? ".txt"
-        var url = folder.appendingPathComponent(displayName + ext)
+        let ext = LanguageCatalog.shared.languages[language.name]?.extensions.first ?? "txt"
+        return Self.unusedURL(for: "\(displayName).\(ext)", in: folder)
+    }
+
+    /// `name` in `folder`, or "name (2)", "name (3)"… when there already is such a file.
+    static func unusedURL(for name: String, in folder: URL) -> URL {
+        let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var url = folder.appendingPathComponent(name)
         var n = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(displayName) (\(n))\(ext)")
+            url = folder.appendingPathComponent("\(stem) (\(n))" + (ext.isEmpty ? "" : ".\(ext)"))
             n += 1
         }
         return url
@@ -235,6 +270,21 @@ final class Document {
         let url = folder.appendingPathComponent(name)
         try TextFile.encode(view.utf8Bytes(), as: format.encoding).write(to: url)
         return url
+    }
+
+    /// Deletes what `exportCopy` made, the folder with it. The picker has moved the file by then, or
+    /// the user cancelled.
+    static func removeExport(_ url: URL) {
+        let folder = url.deletingLastPathComponent()
+        guard folder.lastPathComponent.hasPrefix("export-") else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Deletes the private copies an earlier run left behind (iOS closed the app meanwhile).
+    static func removeOldExports(in folder: URL = FileManager.default.temporaryDirectory) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix("export-") {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
     }
 
     private func beginScope(_ url: URL) -> Bool { url.startAccessingSecurityScopedResource() }

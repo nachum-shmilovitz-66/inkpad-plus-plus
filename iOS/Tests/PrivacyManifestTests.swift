@@ -29,7 +29,9 @@ final class PrivacyManifestTests: XCTestCase {
         let manifest = try manifest()
         XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
         let collected = try XCTUnwrap(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
-        XCTAssertFalse(collected.isEmpty)
+        // What Send Feedback can carry: the message, the contact, screenshots, the app's log.
+        XCTAssertEqual(collected.compactMap { $0["NSPrivacyCollectedDataType"] as? String }.map { $0.replacingOccurrences(of: "NSPrivacyCollectedDataType", with: "") },
+                       ["CustomerSupport", "Name", "EmailAddress", "PhotosorVideos", "OtherDiagnosticData"])
         for entry in collected {
             XCTAssertEqual(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool, false)
         }

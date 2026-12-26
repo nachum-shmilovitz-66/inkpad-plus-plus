@@ -460,8 +460,10 @@ bool ScintillaIOS::Draw(CGRect rect, CGContextRef gc) {
 	paintState = PaintState::notPainting;
 	if (!succeeded) {
 		// Styling changed what is visible (a lexer folded or wrapped): paint again.
+		// The tab may be closed before that, and this object with it, so only the view is asked.
+		__weak SCIContentView *content = (__bridge SCIContentView *)wMain.GetID();
 		dispatch_async(dispatch_get_main_queue(), ^{
-			Redraw();
+			[content setNeedsDisplay];
 		});
 	}
 	return succeeded;
@@ -512,6 +514,8 @@ void ScintillaIOS::Paste() {
 		return;
 	const std::string utf8 = string.UTF8String ?: "";
 	const std::string text = IsUnicodeMode() ? utf8 : EncodedFromUTF8(utf8);
+	if (text.empty())
+		return;	// nothing that can be pasted: the selection stays
 	UndoGroup ug(pdoc);
 	ClearSelection(multiPasteMode == MultiPaste::Each);
 	InsertPasteShape(text.c_str(), text.length(), PasteShape::stream);

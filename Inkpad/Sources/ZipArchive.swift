@@ -138,8 +138,10 @@ enum ZipArchive {
 
     /// MS-DOS time and date, local time, as zip readers show them.
     static func dosDateTime(_ date: Date) -> (time: UInt16, date: UInt16) {
-        let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        let year = max((c.year ?? 1980) - 1980, 0)
+        // Always the Gregorian year: the device's own calendar (Buddhist, Hebrew) may have one that does
+        // not fit the format's seven bits (1980 to 2107), and that stopped the app (#17).
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let year = min(max((c.year ?? 1980) - 1980, 0), 127)
         let time = UInt16(((c.hour ?? 0) << 11) | ((c.minute ?? 0) << 5) | ((c.second ?? 0) / 2))
         return (time, UInt16((year << 9) | ((c.month ?? 1) << 5) | (c.day ?? 1)))
     }

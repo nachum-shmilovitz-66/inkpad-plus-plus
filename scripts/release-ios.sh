@@ -11,9 +11,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-OUT="${TMPDIR:-/tmp}/inkpad-ios-release"
-rm -rf "$OUT"
-mkdir -p "$OUT" dist
+rm -rf "${TMPDIR:-/tmp}"/inkpad-ios-release*  # earlier runs' archives
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/inkpad-ios-release.XXXXXX")
+mkdir -p dist
 export ASC_KEY_ID="${ASC_KEY_ID:-PY49685HK7}"
 ISSUER=fd8eb9b6-258a-4fd7-9586-c43b37aa1e7c
 if [ -z "${SSL_CERT_FILE:-}" ]; then

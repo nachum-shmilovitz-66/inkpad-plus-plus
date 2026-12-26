@@ -5,6 +5,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         AppLog.write("launch \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (iOS)")
+        _ = FileBookmarks.ownContainers  // records this container
+        if !AppEnvironment.isRunningTests { Document.removeOldExports() }
         return true
     }
 
@@ -38,11 +40,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
         // Files' "Open in Inkpad++" or a document dropped on the app icon.
-        for context in connectionOptions.urlContexts { editor.open(context.url) }
+        for context in connectionOptions.urlContexts { editor.openReceived(context.url) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        for context in URLContexts { editor?.open(context.url) }
+        for context in URLContexts { editor?.openReceived(context.url) }
     }
 
     /// At launch and every time the app comes to the front: reports waiting to be sent are tried
@@ -56,7 +58,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         editor?.checkActiveDocumentOnDisk()
     }
 
+    /// A call, the app switcher, or the way to the background: the text is safe before iOS may close
+    /// the app.
+    func sceneWillResignActive(_ scene: UIScene) {
+        editor?.keepUnsaved()
+    }
+
     func sceneDidEnterBackground(_ scene: UIScene) {
         editor?.saveSession()
+        editor?.finishRestoring()
     }
 }

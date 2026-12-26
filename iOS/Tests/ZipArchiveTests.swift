@@ -34,6 +34,21 @@ final class ZipArchiveTests: XCTestCase {
         return out.prefix(n)
     }
 
+    /// The format counts Gregorian years 1980 to 2107 (#17): any other date must not stop the app.
+    func testDatesOutsideTheFormatAreClamped() throws {
+        func year(_ y: Int) throws -> Int {
+            let date = try XCTUnwrap(Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: 6, day: 15, hour: 12)))
+            let packed = ZipArchive.dosDateTime(date).date
+            XCTAssertEqual(packed & 0x1F, 15)
+            XCTAssertEqual((packed >> 5) & 0xF, 6)
+            return Int(packed >> 9) + 1980
+        }
+        XCTAssertEqual(try year(2026), 2026)
+        XCTAssertEqual(try year(1970), 1980)
+        XCTAssertEqual(try year(2569), 2107, "the Buddhist calendar's 2026")
+        XCTAssertEqual(try year(5787), 2107, "the Hebrew calendar's")
+    }
+
     func testDeflatedEntriesInflateBackAndIncompressibleOnesAreStored() throws {
         let text = Data(String(repeating: "Inkpad++ feedback line\n", count: 400).utf8)
         let random = Data((0..<512).map { _ in UInt8.random(in: 0...255) })

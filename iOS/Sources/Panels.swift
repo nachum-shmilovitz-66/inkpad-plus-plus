@@ -539,7 +539,9 @@ final class WorkspaceModel {
     init(defaults: UserDefaults = AppEnvironment.defaults, bookmarks: FileBookmarks = .shared) {
         self.defaults = defaults
         self.bookmarks = bookmarks
-        for path in defaults.stringArray(forKey: Self.rootsKey) ?? [] {
+        let stored = defaults.stringArray(forKey: Self.rootsKey) ?? []
+        var paths = stored
+        for (index, path) in stored.enumerated() {
             let url = bookmarks.url(forPath: path)
             if url.startAccessingSecurityScopedResource() { scoped.append(url) }
             var isDirectory: ObjCBool = false
@@ -547,8 +549,13 @@ final class WorkspaceModel {
                 let root = WorkspaceNode(url: url.standardizedFileURL, isDirectory: true, parent: nil)
                 roots.append(root)
                 expanded.insert(root.url.path)
+                if root.url.path != path {  // the folder has a new place
+                    bookmarks.remember(url)
+                    paths[index] = root.url.path
+                }
             }
         }
+        if paths != stored { defaults.set(paths, forKey: Self.rootsKey) }
         rebuild()
     }
 

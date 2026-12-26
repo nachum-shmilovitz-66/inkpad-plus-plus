@@ -46,7 +46,7 @@ class FindReplaceCore {
     private static let findHistoryKey = "FindHistory"
     private static let replaceHistoryKey = "ReplaceHistory"
     private static let filterHistoryKey = "FindInFilesFilterHistory"
-    private static let directoryHistoryKey = "FindInFilesDirectoryHistory"
+    static let directoryHistoryKey = "FindInFilesDirectoryHistory"
 
     init(defaults: UserDefaults = AppEnvironment.defaults, editorProvider: @escaping () -> ScintillaView?) {
         self.defaults = defaults

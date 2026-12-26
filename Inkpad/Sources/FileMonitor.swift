@@ -5,7 +5,7 @@ import Foundation
 // the thin kqueue/timer layer that says "look again".
 
 /// What identifies a file's state between two looks at it.
-struct FileSnapshot: Equatable {
+struct FileSnapshot: Equatable, Codable {
     var inode: UInt64
     /// For a monitored file: the number of bytes already read into the editor.
     var size: UInt64

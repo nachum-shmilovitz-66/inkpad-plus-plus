@@ -51,6 +51,7 @@ final class IOSHelpTests: XCTestCase {
         await model.send()
         XCTAssertEqual(model.status, .sent(FeedbackText.sentDirect))
         XCTAssertTrue(finished)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(model.outcome?.zip).path), "the zip doesn't stay behind")
         XCTAssertTrue(opened.isEmpty, "nothing opens when the service took it")
         let request = try XCTUnwrap(posted.flatMap { String(data: $0, encoding: .utf8) })
         XCTAssertTrue(request.contains("Inkpad++ feedback"), "the subject names the app")
