@@ -25,6 +25,13 @@ final class PrivacyManifestTests: XCTestCase {
         ])
     }
 
+    /// App Store Connect also refuses these characters in the executable's name (error 90121).
+    func testTheExecutableNameIsAccepted() throws {
+        let name = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String)
+        XCTAssertNil(name.rangeOfCharacter(from: CharacterSet(charactersIn: "\\[]{}()+*")), name)
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? AppName.display, "Inkpad++")
+    }
+
     func testNothingIsUsedForTracking() throws {
         let manifest = try manifest()
         XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)

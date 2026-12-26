@@ -63,7 +63,7 @@ echo "exported dist/Inkpad++-$VERSION.ipa"
 echo "uploading…"
 APP_ID=$(python3 -c "import sys; sys.path.insert(0,'iOS/Release'); import asc; print(asc.app_id())")
 xcrun altool --upload-app -f "dist/Inkpad++-$VERSION.ipa" -t ios --apple-id "$APP_ID" \
-    --apiKey "$ASC_KEY_ID" --apiIssuer "$ISSUER" > "$OUT/upload.log" 2>&1
+    --apiKey "$ASC_KEY_ID" --apiIssuer "$ISSUER" > "$OUT/upload.log" 2>&1 || true  # judged below
 grep -q "UPLOAD SUCCEEDED" "$OUT/upload.log" || { echo "UPLOAD FAILED:" >&2; grep "ERROR" "$OUT/upload.log" | tail -5 >&2; exit 1; }
 echo "uploaded $VERSION build $BUILD; waiting for Apple to process it…"
 python3 iOS/Release/asc.py wait "$BUILD"
