@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Inkpad
 
@@ -212,6 +213,21 @@ final class IOSHelpTests: XCTestCase {
         XCTAssertTrue(titles.contains("Save As…"))
         XCTAssertTrue(titles.contains("Read-Only"))
         XCTAssertEqual(MenuBar.addedMenus, ["Search", "Encoding", "Language", "Settings", "Macro"])
+    }
+
+    /// "Just an idea" once broke into two lines on an iPhone: every answer stays on one line (311 pt is the row
+    /// of a 375-pt iPhone), and large text puts them under each other instead.
+    func testImpactAnswersStayOnOneLine() {
+        func height(_ size: DynamicTypeSize, chosen: FeedbackImpact?) -> CGFloat {
+            let row = FeedbackImpactRow(chosen: chosen) { _ in }.dynamicTypeSize(size)
+            return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 311, height: 2000)).height
+        }
+        let button = UIHostingController(rootView: Button {} label: { Text("Annoying").font(.subheadline) }.buttonStyle(.bordered).dynamicTypeSize(.large))
+            .sizeThatFits(in: CGSize(width: 311, height: 2000)).height
+        for chosen in [nil, FeedbackImpact.blocked, .annoying, .idea] {
+            XCTAssertEqual(height(.large, chosen: chosen), button, accuracy: 1)
+        }
+        XCTAssertGreaterThan(height(.accessibility3, chosen: nil), button * 3)
     }
 
     /// The App Store refuses icons with an alpha channel; iOS rounds the corners itself.

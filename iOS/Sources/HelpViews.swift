@@ -165,6 +165,30 @@ final class FeedbackModel: ObservableObject {
     }
 }
 
+/// "How bad is it?": the answers side by side, each on one line; under each other when large text
+/// leaves no room for that.
+struct FeedbackImpactRow: View {
+    let chosen: FeedbackImpact?
+    let tap: (FeedbackImpact) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { answers }
+            VStack(alignment: .leading, spacing: 8) { answers }
+        }
+    }
+
+    private var answers: some View {
+        ForEach(FeedbackImpact.allCases, id: \.self) { answer in
+            Button { tap(answer) } label: { Text(answer.title).font(.subheadline).lineLimit(1).fixedSize() }
+                .buttonStyle(.bordered)
+                .tint(chosen == answer ? .accentColor : .secondary)
+                .fontWeight(chosen == answer ? .semibold : .regular)
+                .accessibilityAddTraits(chosen == answer ? .isSelected : [])
+        }
+    }
+}
+
 struct FeedbackView: View {
     @ObservedObject var model: FeedbackModel
     @State private var importing = false
@@ -185,18 +209,8 @@ struct FeedbackView: View {
                         }
                 }
                 Section(FeedbackText.impact) {
-                    HStack(spacing: 8) {
-                        ForEach(FeedbackImpact.allCases, id: \.self) { answer in
-                            let chosen = model.impact == answer
-                            Button(answer.title) { model.tapImpact(answer) }
-                                .buttonStyle(.bordered)
-                                .tint(chosen ? .accentColor : .secondary)
-                                .fontWeight(chosen ? .semibold : .regular)
-                                .accessibilityAddTraits(chosen ? .isSelected : [])
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .disabled(model.isSending)
+                    FeedbackImpactRow(chosen: model.impact) { model.tapImpact($0) }
+                        .disabled(model.isSending)
                 }
                 Section {
                     TextField(FeedbackText.contact, text: $model.contact)

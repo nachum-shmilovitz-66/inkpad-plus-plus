@@ -380,7 +380,10 @@ Mac's 1–7. Android (MAC-99, A1–A7 = MAC-107…113) is Kotlin + Compose with 
   Icon: `swift scripts/make-icon.swift --ios` writes the opaque full-bleed 1024 px icon (the App Store refuses alpha).
   TestFlight: `scripts/release-ios.sh` (tests, device deps, archive, export with `iOS/Release/ExportOptions.plist`,
   `altool` upload with the App Store Connect API key, wait for processing); `iOS/Release/asc.py` checks or sets up the
-  bundle id and the "Inkpad++ App Store" profile. The App Store Connect app record is made by hand (the API cannot).
+  bundle id and the "Inkpad++ App Store" profile. The App Store Connect app record is made by hand (the API cannot). Bundle id
+  and profile were registered on 2026-12-26 (Apple refuses "+" in the bundle id's label, so it is "Inkpad").
+  `iOS/Resources/PrivacyInfo.xcprivacy` declares the "required reason" APIs and what feedback sends: extend it, and
+  `PrivacyManifestTests`, when the app starts using another such API or sends other data.
 - Build: `scripts/build-deps-ios.sh && cd iOS && xcodegen && xcodebuild -project InkpadIOS.xcodeproj
   -scheme "Inkpad++ iOS" -destination 'platform=iOS Simulator,name=<iPhone>' test`. The Debug bundle id is
   `app.inkpad.Inkpad.debug`. Simulator screenshots from `xcrun simctl io <udid> screenshot` are reliable;

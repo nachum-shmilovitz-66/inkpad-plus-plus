@@ -94,7 +94,7 @@ def setup():
     bid = bundle_id()
     if not bid:
         status, out = call("POST", "/v1/bundleIds", {"data": {"type": "bundleIds", "attributes": {
-            "identifier": BUNDLE_ID, "name": "Inkpad++", "platform": "IOS"}}})
+            "identifier": BUNDLE_ID, "name": "Inkpad", "platform": "IOS"}}})
         if status != 201:
             sys.exit("could not register %s: HTTP %s %s" % (BUNDLE_ID, status, out))
         bid = out["data"]["id"]
