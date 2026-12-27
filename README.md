@@ -123,7 +123,7 @@ Editor, macros and the Shortcut Mapper, Function List, Document Map, Folder as W
 view, Send Feedback and Check for Updates. Keys follow upstream's Windows ones (Ctrl, F3, …).
 
 Each release carries `inkpad_<version>_amd64.deb` / `_arm64.deb` (Debian, Ubuntu 24.04 and later)
-and `Inkpad++-<version>-x86_64.AppImage` / `-aarch64.AppImage` (any distribution with GTK 3):
+and `Inkpad++-<version>-x86_64.AppImage` / `-aarch64.AppImage` (any distribution with GTK 3 and libcurl):
 
 ```bash
 sudo apt install ./inkpad_<version>_amd64.deb
