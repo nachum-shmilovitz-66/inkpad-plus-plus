@@ -58,7 +58,7 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
-/** The data files every platform shares: upstream's (from vendor/) and Inkpad's own themes, as assets/upstream/. */
+/** The data files every platform shares: upstream's (from vendor/) and Inkpad's own themes, as assets/upstream/; the licences as assets/legal/. */
 abstract class UpstreamDataTask : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -67,6 +67,10 @@ abstract class UpstreamDataTask : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val themes: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val licences: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -79,6 +83,7 @@ abstract class UpstreamDataTask : DefaultTask() {
         models.files.forEach { it.copyTo(root.resolve("upstream/${it.name}")) }
         // Inkpad's own themes come last, as on the Mac.
         themes.files.forEach { it.copyTo(root.resolve("upstream/themes/${it.name}"), overwrite = true) }
+        licences.files.forEach { it.copyTo(root.resolve("legal/${it.name}")) }
     }
 }
 
@@ -89,6 +94,7 @@ androidComponents {
             models.from(upstream.resolve("src/langs.model.xml"), upstream.resolve("src/stylers.model.xml"))
             themes.from(fileTree(upstream.resolve("installer/themes")) { include("*.xml") })
             themes.from(fileTree(repository.resolve("Themes")) { include("*.xml") })
+            licences.from(repository.resolve("NOTICE"), repository.resolve("LICENSE"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, UpstreamDataTask::output)
     }

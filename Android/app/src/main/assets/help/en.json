@@ -1,0 +1,191 @@
+[
+ {
+  "id": "files",
+  "title": "Opening files and folders",
+  "body": [
+   "Open shows Android’s file picker. It reaches the device’s storage, memory cards and the online storage apps you have installed. Pick any text file: Inkpad++ takes every kind, whatever its name ends with.",
+   "You can also start from another app: choose a file there, then Open with or Share, and pick Inkpad++.",
+   "Inkpad++ edits the file where it is. It has no permission to look through your files by itself, so it can only read what you opened or the folders you gave it.",
+   "Recent Files lists what you opened before. A file that was moved or deleted, or whose app no longer lends it, has to be chosen again with Open.",
+   "Open Folder as Workspace… gives Inkpad++ a whole folder: its files are listed in the Folder as Workspace panel."
+  ]
+ },
+ {
+  "id": "tabs",
+  "title": "Tabs",
+  "body": [
+   "Every open file is a tab above the editor. Tap a tab to go to it, and its × to close it. Touch and hold a tab for more, such as closing the other tabs.",
+   "A star before a name means the file has changes that aren’t saved.",
+   "New makes an empty document called “new 1”, “new 2” and so on. It gets a file when you save it.",
+   "With a hardware keyboard, Ctrl+Tab goes to the next tab and Ctrl+W closes this one."
+  ]
+ },
+ {
+  "id": "saving",
+  "title": "Saving, and unsaved text",
+  "body": [
+   "Save writes the file in its place. Save As… puts it in a new file, which you name in Android’s file picker. Save All saves every tab.",
+   "Text you haven’t saved is kept on this device between starts: when you open Inkpad++ again, your tabs come back with their changes, also when Android closed the app meanwhile. It is still better to save, because this copy goes away when the app is uninstalled.",
+   "When you close a tab with changes, Inkpad++ asks whether to save them.",
+   "If saving fails, your text stays in the editor. Try again, or use Save As… to keep it in another place.",
+   "When another app changes an open file, Inkpad++ notices it and offers to load the new contents."
+  ]
+ },
+ {
+  "id": "encodings",
+  "title": "Encodings and line endings",
+  "body": [
+   "Inkpad++ finds out how a file is encoded when it opens it: UTF-8, UTF-16 or an older character set. The status bar under the editor shows the encoding, and Save keeps it.",
+   "To change it, tap the encoding in the status bar or use the Encoding menu. “Encode in” reads the same bytes in another way: use it when a file shows wrong characters. “Convert to” keeps the characters and changes how they are saved.",
+   "If a character doesn’t exist in the file’s encoding, Inkpad++ says so before it saves and offers UTF-8.",
+   "Lines end with LF, CRLF or CR. The status bar shows which; tap it to convert the whole file. New files use LF, unless you choose another in Settings."
+  ]
+ },
+ {
+  "id": "search",
+  "title": "Find and replace",
+  "body": [
+   "Find… and Replace… open a panel over the editor, which stays usable. Match Case, Match Whole Word, Wrap Around and Backward work as on a computer.",
+   "Search Mode decides how the text is read. Normal takes it as it is. Extended knows \\n (new line), \\r, \\t (tab), \\0 and \\x41. Regular expression is described in its own topic.",
+   "Count tells how often the text appears. Replace All changes every match in the file; one Undo takes it all back.",
+   "Find All in Current Document and Find All in All Opened Documents list the matches in the Search results. Tap a line to go there.",
+   "Incremental Search looks while you type. Go To… jumps to a line or a position."
+  ]
+ },
+ {
+  "id": "regex",
+  "title": "Regular expressions",
+  "body": [
+   "Choose Regular expression as the Search Mode. The rules are Perl’s.",
+   ". is any character, \\d a digit, \\w a letter, digit or underscore, \\s a space. [abc] is one of these, [^abc] none of them. ^ is the start of a line, $ its end, \\b the edge of a word.",
+   "* repeats any number of times, + at least once, ? at most once, {2,4} two to four times. With a ? after it, a repeat takes as little as possible.",
+   "( ) makes a group. In the replacement, $1 or \\1 is what the first group found, and $0 is the whole match. \\U and \\L turn what follows into upper or lower case, until \\E.",
+   "“. matches newline” lets a dot go past the end of a line.",
+   "Example: find (\\w+)=(\\w+) and replace with $2=$1 to swap the two sides."
+  ]
+ },
+ {
+  "id": "find-in-files",
+  "title": "Find in files",
+  "body": [
+   "Find in Files… searches a folder that you choose, with the same search modes as Find. Android asks you once whether Inkpad++ may use the folder.",
+   "Filters limit the search to some files, for example *.txt *.log. A filter that starts with ! leaves files out.",
+   "In all sub-folders searches the folders inside it too.",
+   "The matches are listed by file in the Search results. Tap one to open the file at that line.",
+   "Replace in Files changes the files on the device directly and can’t be undone, so Inkpad++ asks first."
+  ]
+ },
+ {
+  "id": "marks",
+  "title": "Marks and bookmarks",
+  "body": [
+   "Tap the margin next to the line numbers to put a bookmark on a line, and tap again to remove it. Next Bookmark and Previous Bookmark go through them.",
+   "The Bookmark menu cuts, copies, replaces or removes all bookmarked lines at once, or removes the lines without one.",
+   "Mark… colours every match of a search. With Bookmark Line it also puts a bookmark on each of these lines.",
+   "Style All Occurrences of Token colours a word everywhere in the file in one of five styles. Jump Up and Jump Down go from one to the next, and Clear Style removes them."
+  ]
+ },
+ {
+  "id": "languages",
+  "title": "Languages",
+  "body": [
+   "Inkpad++ colours source code for more than 80 languages. It chooses the language by the file’s name, or by its first line when the name says nothing.",
+   "To choose another one, use the Language menu. Normal Text turns the colours off.",
+   "Blocks of code can be folded: tap the triangle in the margin to close a block, and again to open it."
+  ]
+ },
+ {
+  "id": "themes",
+  "title": "Themes and settings",
+  "body": [
+   "Settings changes how the editor looks and works: the theme, the font size, tabs and spaces, line numbers, word wrap and more. Changes show at once.",
+   "Style Configurator… changes the colours and the font of each kind of text in a language. The editor behind it shows the result.",
+   "Spread two fingers on the editor to make its text larger, or use Zoom In and Zoom Out. Restore Default Zoom brings the size back."
+  ]
+ },
+ {
+  "id": "editing",
+  "title": "Editing commands",
+  "body": [
+   "Touch and hold a word to select it, then drag the handles. Cut, Copy and Paste appear next to the selection.",
+   "Line Operations duplicate, join, split, move, sort and clean up lines. Without a selection, the sorts work on the whole file.",
+   "Convert Case to changes capital and small letters. Blank Operations remove spaces at the end of lines and turn tabs into spaces or back.",
+   "Comment/Uncomment puts the language’s comment signs around the selected lines or takes them away.",
+   "Copy to Clipboard copies the file’s name. Read-Only protects a file from changes by mistake."
+  ]
+ },
+ {
+  "id": "column",
+  "title": "Column mode and several cursors",
+  "body": [
+   "With a hardware keyboard, hold Shift and Alt and press the arrow keys to select a rectangle. What you type then appears in every line of it. With a mouse, hold Alt and drag.",
+   "Without a keyboard, use Begin/End Select in Column Mode: run it once at the first corner, move the cursor to the opposite corner, and run it again.",
+   "Column Editor… puts the same text, or numbers that count up, in every line of the selection.",
+   "With a mouse, hold Ctrl and click to add another cursor."
+  ]
+ },
+ {
+  "id": "macros",
+  "title": "Macros",
+  "body": [
+   "A macro repeats what you did. Choose Start Recording, do the steps once, and choose Stop Recording. Playback does them again.",
+   "Run a Macro Multiple Times… repeats it a number of times, or until the end of the file.",
+   "Save Current Recorded Macro… gives it a name, so that it stays in the Macro menu. It can also have a shortcut.",
+   "Typing, moving the cursor, menu commands, and find and replace are recorded."
+  ]
+ },
+ {
+  "id": "shortcuts",
+  "title": "Keyboard shortcuts",
+  "body": [
+   "Files: Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+W close, Ctrl+Tab next tab.",
+   "Editing: Ctrl+Z undo, Ctrl+Y redo, Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste, Ctrl+A select all, Ctrl+D duplicate the line, Ctrl+U small letters, Ctrl+Shift+U capital letters, Alt+C column editor.",
+   "Searching: Ctrl+F find, Ctrl+H replace, Ctrl+Shift+F find in files, F3 next match, Shift+F3 previous match, Ctrl+Alt+I incremental search, Ctrl+G go to a line, Ctrl+M mark.",
+   "Bookmarks: Ctrl+F2 set or remove, F2 next, Shift+F2 previous. Search results: F7 show, F4 next, Shift+F4 previous.",
+   "Macros: Ctrl+Shift+R start and stop recording, Ctrl+Shift+P play back.",
+   "Shortcut Mapper… in Settings shows the shortcut of every command and lets you change it."
+  ]
+ },
+ {
+  "id": "panels",
+  "title": "Panels",
+  "body": [
+   "Function List shows the functions and classes of the file. Tap one to go there.",
+   "Document Map is a small picture of the whole file. Tap or drag in it to move through a long file.",
+   "Folder as Workspace shows the folders you added, with their files. Tap a file to open it. Android remembers your permission until you remove the folder.",
+   "You find them in the View menu. On a phone they open under the editor or at its side; on a tablet they stand next to it."
+  ]
+ },
+ {
+  "id": "split",
+  "title": "Split view",
+  "body": [
+   "Two files can be open next to each other: side by side in a wide window, one above the other in a narrow one.",
+   "Move to Other View puts this tab in the second view. Clone to Other View shows the same file in both, so that you can work at two places of it; a change in one appears in the other.",
+   "Synchronize Vertical Scrolling and Synchronize Horizontal Scrolling move both views together, which helps when you compare two files.",
+   "When the last tab of a view is closed, the view closes too."
+  ]
+ },
+ {
+  "id": "feedback",
+  "title": "Feedback and privacy",
+  "body": [
+   "Send Feedback… sends your message to the maker of Inkpad++. You decide what goes with it: the app’s log, a screenshot, images and text files. The screenshot is off until you tick it, because it shows your text. View shows the log before you send it.",
+   "The report also names the app’s version, your Android version and the name of this device. Reports are deleted after 12 months.",
+   "Without a connection the report is kept on this device and sent when there is one. Reports that wait are listed on the same page, where you can send, email or delete them.",
+   "Inkpad++ has no account, no advertising and no tracking. It uses the internet only for feedback and to look for updates. Your files, their names and their text stay on this device and in the places where you save them.",
+   "The log says what the app did, such as starts and update checks, never a file’s name or text."
+  ]
+ },
+ {
+  "id": "updates",
+  "title": "Updates",
+  "body": [
+   "Inkpad++ looks for a newer version when it opens, and once a day while it stays open. A green dot on the Settings button and a card on the first screen say when there is one.",
+   "Update downloads it inside the app and checks that the file is complete and comes from the same maker as the installed one. Android then asks you to install it. Your files and settings stay as they are.",
+   "The first time, Android asks you to allow installs from Inkpad++. The app takes you to that switch and goes on when you come back.",
+   "Later hides the card for this version; the green dot stays until the update is installed. In Settings, the Updates card has Check now and a switch for looking by itself.",
+   "If Google Play Protect wants to scan the update, let it. If the installation stops, start it again from the Updates card."
+  ]
+ }
+]
