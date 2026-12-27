@@ -320,8 +320,12 @@ void ScintillaAndroid::Paste() {
 	if (!strong)
 		return;
 	Local<jbyteArray> bytes(env, static_cast<jbyteArray>(env->CallObjectMethod(strong.get(), ViewMethods().clipboardText)));
-	if (!ClearException(env) && bytes)
+	if (!ClearException(env) && bytes) {
+		const bool recording = recordingMacro;
+		recordingMacro = false;
 		PasteText(inkpad::BytesFrom(env, bytes.get()));
+		recordingMacro = recording;
+	}
 }
 
 void ScintillaAndroid::PasteText(const std::string &utf8) {
@@ -332,6 +336,9 @@ void ScintillaAndroid::PasteText(const std::string &utf8) {
 		UndoGroup ug(pdoc);
 		ClearSelection(multiPasteMode == MultiPaste::Each);
 		InsertPasteShape(text, PasteShape::stream);
+		// A keyboard's clipboard or dictation: recorded as the text itself. SCI_PASTE records itself (see Paste).
+		if (recordingMacro)
+			NotifyMacroRecord(Message::ReplaceSel, 0, reinterpret_cast<sptr_t>(text.c_str()));
 	}
 	EnsureCaretVisible();
 	SettleTopLine();
@@ -466,7 +473,23 @@ void ScintillaAndroid::SelectMarked() {
 	const Sci::Position start = std::clamp<Sci::Position>(marked->first, 0, length);
 	const Sci::Position end = std::clamp<Sci::Position>(marked->second, start, length);
 	marked.reset();
+	// The keyboard replaces text that is typed already: a recording selects it the same way, or a playback types it twice.
+	const Sci::Position caret = sel.MainCaret();
+	if (recordingMacro && sel.Empty()) {
+		for (Sci::Position i = pdoc->CountCharacters(caret, end); i > 0; i--)
+			NotifyMacroRecord(Message::CharRight, 0, 0);
+		for (Sci::Position i = pdoc->CountCharacters(end, caret); i > 0; i--)
+			NotifyMacroRecord(Message::CharLeft, 0, 0);
+		for (Sci::Position i = pdoc->CountCharacters(start, end); i > 0; i--)
+			NotifyMacroRecord(Message::CharLeftExtend, 0, 0);
+	}
 	SetSelection(end, start);
+}
+
+/// The input method deletes the selection when it composes or commits over it; a recording has to hear of it.
+void ScintillaAndroid::RecordReplacedByNothing() {
+	if (recordingMacro && !sel.Empty())
+		NotifyMacroRecord(Message::ReplaceSel, 0, reinterpret_cast<sptr_t>(""));
 }
 
 void ScintillaAndroid::Compose(const std::string &utf8) {
@@ -479,6 +502,7 @@ void ScintillaAndroid::Compose(const std::string &utf8) {
 	if (first) {
 		SelectMarked();
 		// Composing nothing over a selection or marked text deletes it.
+		RecordReplacedByNothing();
 		ClearBeforeTentativeStart();
 	}
 	if (!utf8.empty()) {
@@ -496,6 +520,7 @@ void ScintillaAndroid::Commit(const std::string &utf8) {
 	composing.clear();
 	SelectMarked();
 	if (utf8.empty()) {
+		RecordReplacedByNothing();
 		if (!sel.Empty())
 			ClearSelection();
 	} else {
