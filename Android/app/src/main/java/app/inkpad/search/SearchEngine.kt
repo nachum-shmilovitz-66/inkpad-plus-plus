@@ -15,6 +15,9 @@ class SearchEngine(private val editor: ScintillaView) {
         data class Found(val match: Span, val wrapped: Boolean = false) : Outcome
         data object NotFound : Outcome
         data object InvalidRegex : Outcome
+
+        /** The expression takes too long for this text, or too much memory: whether there is a match is not known. */
+        data object TooComplex : Outcome
     }
 
     /** Which of processFindNext's three callers is searching: each allows empty regex matches differently. */
@@ -70,6 +73,7 @@ class SearchEngine(private val editor: ScintillaView) {
         data class FoundOnly(val match: Span) : ReplaceOutcome
         data object NotFound : ReplaceOutcome
         data object InvalidRegex : ReplaceOutcome
+        data object TooComplex : ReplaceOutcome
         data object ReadOnly : ReplaceOutcome
     }
 
@@ -79,6 +83,7 @@ class SearchEngine(private val editor: ScintillaView) {
         val selection = Span(editor.selectionStart, editor.selectionEnd)
         return when (val outcome = findNext(text, options, FindKind.FIND_FOR_REPLACE, fromSelectionStart = true)) {
             Outcome.InvalidRegex -> ReplaceOutcome.InvalidRegex
+            Outcome.TooComplex -> ReplaceOutcome.TooComplex
             Outcome.NotFound -> ReplaceOutcome.NotFound
             is Outcome.Found -> {
                 if (outcome.match != selection) return ReplaceOutcome.FoundOnly(outcome.match)
@@ -97,6 +102,9 @@ class SearchEngine(private val editor: ScintillaView) {
     sealed interface AllOutcome {
         data class Done(val count: Int, val scope: SearchScope) : AllOutcome
         data object InvalidRegex : AllOutcome
+
+        /** Given up on the way: nothing is replaced, though some matches may be painted. */
+        data object TooComplex : AllOutcome
         data object ReadOnly : AllOutcome
     }
 
@@ -124,13 +132,17 @@ class SearchEngine(private val editor: ScintillaView) {
 
     fun count(text: String, options: SearchOptions): AllOutcome = processAll(AllOperation.COUNT, text, "", options)
 
-    /** Replace All is one undo step; with In selection the selection then covers the edited range. */
+    /** Replace All is one undo step, or nothing at all when the search is given up; with In selection the selection then covers the edited range. */
     fun replaceAll(text: String, with: String, options: SearchOptions): AllOutcome =
         if (isReadOnly) AllOutcome.ReadOnly else processAll(AllOperation.REPLACE_ALL, text, with, options)
 
-    /** processRange. [onMatch] sees each match: Mark All and the token styles are counts that also paint. */
+    /**
+     * processRange. [onMatch] sees each match: Mark All and the token styles are counts that also paint. Matches
+     * before [from] are passed over, and it stops after [limit] of them.
+     */
     fun processAll(
-        operation: AllOperation, text: String, replacement: String, options: SearchOptions, onMatch: (Span) -> Unit = {},
+        operation: AllOperation, text: String, replacement: String, options: SearchOptions, from: Long = 0, limit: Int = Int.MAX_VALUE,
+        onMatch: (Span) -> Unit = {},
     ): AllOutcome {
         val (range, scope) = scope(operation, options)
         if (text.isEmpty()) return AllOutcome.Done(0, scope)
@@ -139,14 +151,22 @@ class SearchEngine(private val editor: ScintillaView) {
         var flags = options.searchFlags or BoostFlags.SKIP_CRLF_AS_ONE
         if (operation != AllOperation.COUNT) flags = flags or BoostFlags.EMPTY_MATCH_NOT_AFTER_MATCH
 
+        val isInGroup = editor.ask(Sci.SCI_GETUNDOSEQUENCE) != 0L
+        val before = if (replacing && isInGroup && options.mode == SearchMode.REGEX) editor.utf8(range.start, range.end) else null
+        val (anchor, caret) = editor.ask(Sci.SCI_GETANCHOR) to editor.ask(Sci.SCI_GETCURRENTPOS)
+        var isGivenUp = false
         if (replacing) editor.ask(Sci.SCI_BEGINUNDOACTION)
-        var start = range.start
+        var start = maxOf(range.start, from)
         var end = range.end
         var count = 0
         try {
             while (true) {
                 val found = when (val outcome = search(pattern, flags, start, end)) {
                     Outcome.InvalidRegex -> return AllOutcome.InvalidRegex
+                    Outcome.TooComplex -> {
+                        isGivenUp = true
+                        break
+                    }
                     Outcome.NotFound -> break
                     is Outcome.Found -> outcome.match
                 }
@@ -158,10 +178,22 @@ class SearchEngine(private val editor: ScintillaView) {
                 val reachedEnd = found.end == end   // stops an endless "$" replace
                 start = found.end + delta
                 end += delta
-                if (reachedEnd) break
+                if (reachedEnd || count >= limit) break
+            }
+            if (isGivenUp && before != null && count > 0) {
+                editor.ask(Sci.SCI_SETTARGETRANGE, range.start, end)
+                editor.replaceTarget(before)
             }
         } finally {
             if (replacing) editor.ask(Sci.SCI_ENDUNDOACTION)
+        }
+        if (isGivenUp) {
+            if (replacing && count > 0) {
+                // Within a macro's undo group, Undo would take back the steps before this one as well.
+                if (before == null) editor.ask(Sci.SCI_UNDO)
+                editor.ask(Sci.SCI_SETSEL, anchor, caret)
+            }
+            return AllOutcome.TooComplex
         }
         if (replacing && scope == SearchScope.SELECTION) editor.ask(Sci.SCI_SETSEL, range.start, end)
         return AllOutcome.Done(count, scope)
@@ -170,6 +202,7 @@ class SearchEngine(private val editor: ScintillaView) {
     sealed interface FindAllOutcome {
         data class Found(val hits: List<SearchResultHit>) : FindAllOutcome
         data object InvalidRegex : FindAllOutcome
+        data object TooComplex : FindAllOutcome
     }
 
     private class Line(val line: Long, val text: String, val prefixLength: Long, val start: Long, val end: Long) {
@@ -202,6 +235,7 @@ class SearchEngine(private val editor: ScintillaView) {
             line.segments += Span(from, maxOf(from, to))
         }
         if (outcome == AllOutcome.InvalidRegex) return FindAllOutcome.InvalidRegex
+        if (outcome == AllOutcome.TooComplex) return FindAllOutcome.TooComplex
         return FindAllOutcome.Found(lines.map { SearchResultHit(path, address, it.line, it.ranges, it.text, it.segments) })
     }
 
@@ -213,8 +247,9 @@ class SearchEngine(private val editor: ScintillaView) {
         editor.ask(Sci.SCI_SETTARGETRANGE, from, to)
         val position = editor.searchInTarget(pattern)
         return when {
+            position == -1L -> Outcome.NotFound
             position == -2L -> Outcome.InvalidRegex
-            position < 0 -> Outcome.NotFound
+            position < 0 -> Outcome.TooComplex
             else -> Outcome.Found(Span(position, editor.ask(Sci.SCI_GETTARGETEND)))
         }
     }

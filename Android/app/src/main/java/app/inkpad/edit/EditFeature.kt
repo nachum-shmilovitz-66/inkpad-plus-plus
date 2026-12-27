@@ -34,10 +34,10 @@ import java.util.WeakHashMap
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The Edit and Macro menus and the Shortcut Mapper. [playSearch] plays a recorded Find / Replace step; the search part
- * records its steps with [recordSearch].
+ * The Edit and Macro menus and the Shortcut Mapper. [playSearch] plays a recorded Find / Replace step
+ * to its end (false: cancelled); the search part records its steps with [recordSearch].
  */
-class EditFeature(private val bench: Workbench, playSearch: (JsonObject) -> Unit = {}) : Feature {
+class EditFeature(private val bench: Workbench, playSearch: suspend (JsonObject) -> Boolean = { true }) : Feature {
     val shortcuts = ShortcutStore(bench.values)
     val macros = MacroFeature(bench, shortcuts, playSearch)
     val mapper = ShortcutMapper(bench, shortcuts, macros.store)
@@ -53,10 +53,12 @@ class EditFeature(private val bench: Workbench, playSearch: (JsonObject) -> Unit
 
     val isRecording: Boolean get() = macros.recorder.isRecording
 
-    fun recordSearch(step: JsonObject) = macros.recorder.record(step)
+    /** Records a search and runs it. */
+    fun recordSearch(step: JsonObject, run: () -> Unit) = macros.recorder.record(step, run)
 
     override fun register(commands: CommandRegistry) {
         commands.overrides = { shortcuts[it] }
+        commands.isHeld = { macros.isPlaying.also { if (it) bench.beep() } }
         commands.recorder = object : CommandRecorder {
             override fun commandWillRun(action: String) = macros.commandWillRun(action)
             override fun commandDidRun(action: String, tag: Int) = macros.recorder.commandDidRun(action, tag)
@@ -212,11 +214,11 @@ class EditFeature(private val bench: Workbench, playSearch: (JsonObject) -> Unit
         val hasRecording = macros.hasRecording
         val saved = macros.store.macros
         val entries = mutableListOf<MenuEntry>(
-            entry("startRecording:", enabled = !recorder.isRecording),
+            entry("startRecording:", enabled = !recorder.isRecording && !macros.isPlaying),
             entry("stopRecording:", enabled = recorder.isRecording),
-            entry("playbackMacro:", enabled = hasRecording),
+            entry("playbackMacro:", enabled = hasRecording && !macros.isPlaying),
             entry("saveCurrentMacro:", enabled = hasRecording && !recorder.recordingSaved),
-            entry("showRunMacroDialog:", enabled = hasRecording || saved.isNotEmpty()),
+            entry("showRunMacroDialog:", enabled = (hasRecording || saved.isNotEmpty()) && !macros.isPlaying),
         )
         if (saved.isNotEmpty()) {
             entries += MenuDivider
@@ -237,6 +239,7 @@ class EditFeature(private val bench: Workbench, playSearch: (JsonObject) -> Unit
     /** Runs the command or saved macro that has this key; false when none has. */
     fun handleKey(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN || event.isMetaPressed || mapper.isShown) return false
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && macros.stopPlaying()) return true
         // AltGr types characters on many layouts.
         if (!event.isCtrlPressed && event.metaState and KeyEvent.META_ALT_RIGHT_ON != 0) {
             val plain = event.getUnicodeChar(event.metaState and KeyEvent.META_ALT_MASK.inv())
@@ -266,7 +269,12 @@ class EditFeature(private val bench: Workbench, playSearch: (JsonObject) -> Unit
         macros.onActiveDocument()
     }
 
+    override val takesBack: Boolean get() = macros.isPlaying
+
+    override fun release() = macros.release()
+
     override fun onBack(): Boolean = when {
+        macros.stopPlaying() -> true
         isColumnEditorShown -> {
             isColumnEditorShown = false
             true
@@ -278,6 +286,9 @@ class EditFeature(private val bench: Workbench, playSearch: (JsonObject) -> Unit
         }
         else -> false
     }
+
+    @Composable
+    override fun BottomDock() = macros.PlaybackBar()
 
     @Composable
     override fun Overlays() {

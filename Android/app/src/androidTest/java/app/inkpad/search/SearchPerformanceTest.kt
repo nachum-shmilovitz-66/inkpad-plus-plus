@@ -39,6 +39,24 @@ class SearchPerformanceTest {
         timed("replace all", 30_000) { engine.replaceAll("needle", "thread", SearchOptions()) }
     }
 
+    /** The operations that have no limit, on a letter that is everywhere; each is asked for by a button, not by typing. */
+    @Test fun aLetterWithMillionsOfMatches() = workbenchTest {
+        val search = searchFeature()
+        (active as app.inkpad.TestDocument).text = document
+        val letters = document.count { it == 'e' }
+        Log.i("SearchPerf", "$letters times the letter e")
+        timed("incremental, one letter", 1_500) { search.incremental.type("e") }
+        assertEquals("1/10,000+", context.resolve(search.incremental.status!!))
+        search.incremental.toggleHighlightAll()
+        timed("incremental, one letter, highlighted", 1_500) { search.incremental.type("e") }
+        timed("incremental, not found", 5_000) { search.incremental.type("eq") }
+        search.incremental.close()
+        search.find.findText = "e"
+        timed("count e", 60_000) { search.find.run(SearchMacroStep.Operation.COUNT) }
+        timed("mark all e", 120_000) { search.find.run(SearchMacroStep.Operation.MARK_ALL) }
+        search.release()
+    }
+
     @Test fun findAllAndTheResultsPanel() = workbenchTest {
         val search = searchFeature()
         (active as app.inkpad.TestDocument).text = document
@@ -46,6 +64,11 @@ class SearchPerformanceTest {
         timed("find all with results panel", 20_000) { search.find.run(SearchMacroStep.Operation.FIND_ALL_IN_CURRENT) }
         assertEquals(matches.toLong() + 3, search.results.view.ask(Sci.SCI_GETLINECOUNT))
         timed("next result", 5_000) { search.results.step(true) }
+        search.results.clearAll()
+        search.find.findText = "e"
+        timed("find all e with results panel", 240_000) { search.find.run(SearchMacroStep.Operation.FIND_ALL_IN_CURRENT) }
+        val used = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() shr 20 }
+        Log.i("SearchPerf", "memory after find all e: $used of ${Runtime.getRuntime().maxMemory() shr 20} MB")
         search.release()
     }
 }

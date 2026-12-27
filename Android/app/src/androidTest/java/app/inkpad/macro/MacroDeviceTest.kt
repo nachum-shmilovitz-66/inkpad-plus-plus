@@ -1,12 +1,35 @@
 package app.inkpad.macro
 
+import android.net.Uri
+import android.view.KeyEvent
+import app.inkpad.R
 import app.inkpad.TestDocument
 import app.inkpad.TestWorkbench
+import app.inkpad.app.MemoryValues
+import app.inkpad.app.WindowHost
 import app.inkpad.edit.EditFeature
 import app.inkpad.generated.Sci
+import app.inkpad.instrumentation
+import app.inkpad.onMain
+import app.inkpad.search.SearchFeature
+import app.inkpad.search.SearchMacroStep
+import app.inkpad.search.SearchOptions
+import app.inkpad.ui.InkpadApp
 import app.inkpad.workbenchTest
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 private fun TestWorkbench.feature(): EditFeature = EditFeature(this).also {
@@ -140,5 +163,218 @@ class MacroPlaybackDeviceTest {
         edit.macros.play(listOf(MacroStep.text(Sci.SCI_REPLACESEL, "z")), 1)
         assertEquals(2, beeps)
         assertEquals("", document.text)
+    }
+}
+
+/** Macros in the whole app: files are written and questions asked while one plays. */
+class MacroInTheAppDeviceTest {
+    private val folder = File(instrumentation.targetContext.cacheDir, "macro-test")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var picking = 0
+    private lateinit var app: InkpadApp
+    private val window get() = app.window
+    private val macros get() = window.features.filterIsInstance<EditFeature>().single().macros
+    private val find get() = window.features.filterIsInstance<SearchFeature>().single().find
+
+    @Before fun setUp() = onMain {
+        folder.deleteRecursively()
+        folder.mkdirs()
+        val host = object : WindowHost {
+            override fun pickFiles() = Unit
+            override fun pickPlace(name: String) {
+                picking++
+            }
+            override fun share(file: File) = Unit
+            override fun pickFolder(onPicked: (Uri) -> Unit) = Unit
+            override fun pickFile(onPicked: (Uri) -> Unit) = Unit
+        }
+        app = InkpadApp(instrumentation.targetContext, scope, File(folder, "state"), MemoryValues(), host)
+    }
+
+    @After fun tearDown() {
+        onMain {
+            window.release()
+            scope.cancel()
+        }
+        folder.deleteRecursively()
+    }
+
+    private fun file(name: String) = File(folder, name)
+
+    private fun open(vararg texts: Pair<String, String>) = runBlocking(Dispatchers.Main) {
+        for ((name, text) in texts) window.openFile(Uri.fromFile(file(name).apply { writeText(text) }))
+    }
+
+    private fun until(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!onMain(condition)) {
+            assertTrue(what, System.currentTimeMillis() < end)
+            Thread.sleep(5)
+        }
+    }
+
+    private fun play(vararg steps: MacroStep, times: Int = 1) = onMain { macros.play(steps.toList(), times) }
+    private fun finished() = until("the macro ends") { !macros.isPlaying }
+    private val text get() = onMain { String(window.active.view.utf8()) }
+    private fun undo() = onMain { window.active.view.send(Sci.SCI_UNDO) }
+    private fun undoDepth() = onMain { window.allDocuments.map { it.view.send(Sci.SCI_GETUNDOSEQUENCE) }.toSet() }
+
+    private val type = MacroStep.text(Sci.SCI_REPLACESEL, "x")
+    private val save = MacroStep.command("saveDocument:")
+    private val close = MacroStep.command("closeTab:")
+
+    private fun search(operation: SearchMacroStep.Operation, find: String, replace: String = "", directory: String = "") = MacroStep(
+        StepKind.SEARCH,
+        search = Json.encodeToJsonElement(SearchMacroStep(operation, find, replace, SearchOptions(), directory)).jsonObject,
+    )
+
+    @Test fun editSaveAndCloseWorksThroughTheTabs() {
+        val names = (1..5).map { "$it.txt" }
+        open(*names.map { it to it }.toTypedArray())
+        play(type, save, close, times = 5)
+        finished()
+        assertEquals(names.map { "x$it" }, names.map { file(it).readText() })
+        onMain {
+            assertEquals("only an empty new document is left", listOf(true), window.allDocuments.map { it.isPristine })
+            assertTrue(window.questions.isEmpty())
+        }
+    }
+
+    @Test fun aSaveWithinAMacroLeavesOneUndoStep() {
+        open("a.txt" to "a")
+        play(type, save, type, times = 2)
+        finished()
+        assertEquals("xxxxa", text)
+        assertEquals("xxxa", file("a.txt").readText())
+        undo()
+        assertEquals("a", text)
+        onMain { assertTrue(window.active.isModified) }
+        onMain { window.active.view.send(Sci.SCI_REDO) }
+        assertEquals("xxxxa", text)
+    }
+
+    @Test fun aSaveThatIsCancelledEndsTheMacro() {
+        play(type, save, close)
+        until("the place is asked for") { picking == 1 }
+        onMain {
+            assertTrue(macros.isPlaying)
+            macros.play(listOf(type), 1)
+            macros.startRecording()
+            window.commands.perform("closeTab:#0")
+            window.commands.perform("startRecording:#0")
+            assertFalse(macros.recorder.isRecording)
+            assertTrue(window.questions.isEmpty())
+            window.onPlaceChosen(null)
+        }
+        finished()
+        assertEquals("the document stays, with one letter", "x", text)
+        assertEquals(setOf(0L), undoDepth())
+        onMain { assertEquals(instrumentation.targetContext.getString(R.string.edit_macro_cut_short), window.statusLine) }
+    }
+
+    @Test fun backEscapeAndTheEndOfTheWindowStopAMacro() {
+        val escape = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE, 0, 0)
+        for (stop in listOf({ app.onBack() }, { app.onKey(escape) })) {
+            play(type, save, close)
+            onMain {
+                assertTrue(app.takesBack)
+                assertTrue(stop())
+            }
+            finished()
+            onMain { assertFalse(app.takesBack) }
+            assertEquals(setOf(0L), undoDepth())
+        }
+        // Endless work stays stoppable: the main thread is not kept.
+        play(type, MacroStep.scintilla(Sci.SCI_DELETEBACK), times = 1_000_000_000)
+        onMain {
+            assertTrue(macros.isPlaying)
+            assertTrue(app.onBack())
+        }
+        finished()
+        play(type, save, close)
+        onMain { window.release() }
+        finished()
+        onMain { window.onPlaceChosen(Uri.fromFile(file("late.txt"))) }
+        assertFalse(file("late.txt").exists())
+    }
+
+    @Test fun aReplaceIsConfirmedAndDoneBeforeTheSave() {
+        val replace = search(SearchMacroStep.Operation.REPLACE_ALL_IN_OPENED, "one", "two")
+        open("a.txt" to "one")
+        play(replace, save)
+        until("it asks") { window.questions.isNotEmpty() }
+        assertEquals("one", file("a.txt").readText())
+        onMain { window.answer(window.questions.single(), 1) }
+        finished()
+        assertEquals("cancelled", "one", text)
+        play(replace, save)
+        onMain { window.answer(window.questions.single(), 0) }
+        finished()
+        assertEquals("two", file("a.txt").readText())
+        onMain { assertFalse(window.active.isModified) }
+    }
+
+    @Test fun aSearchThatCannotRunEndsTheMacro() {
+        open("a.txt" to "one")
+        play(search(SearchMacroStep.Operation.FIND_IN_FILES, "one"), type)
+        finished()
+        assertEquals("no folder was chosen", "one", text)
+    }
+
+    @Test fun aRecordedFindIsTheSearchAndNothingElse() {
+        open("a.txt" to "one two one two")
+        onMain {
+            macros.startRecording()
+            find.findText = "two"
+            find.run(SearchMacroStep.Operation.FIND_NEXT)
+            find.run(SearchMacroStep.Operation.COUNT)
+            find.run(SearchMacroStep.Operation.MARK_ALL)
+            window.active.view.send(Sci.SCI_REPLACESEL, 0L, "2")
+            find.replaceText = "2"
+            find.run(SearchMacroStep.Operation.REPLACE)
+            macros.stopRecording()
+            val kinds = macros.recorder.steps.map { it.kind }
+            assertEquals(List(3) { StepKind.SEARCH } + StepKind.SCINTILLA_STRING + StepKind.SEARCH, kinds)
+        }
+        open("b.txt" to "a longer text with two and two")
+        onMain { macros.play(macros.recorder.steps.take(1) + macros.recorder.steps[3], 2) }
+        finished()
+        assertEquals("a longer text with 2 and 2", text)
+    }
+
+    @Test fun closingATabOfAClonedDocumentEndsItsUndoStep() {
+        for (closesOriginal in listOf(true, false)) {
+            open("a.txt" to "a")
+            onMain {
+                window.cloneToOtherView()
+                if (closesOriginal) window.switchToOtherView()
+                assertEquals(!closesOriginal, window.active.isClone)
+            }
+            play(type, close)
+            finished()
+            assertEquals("xa", text)
+            assertEquals(setOf(0L), undoDepth())
+            // Edits after the macro are steps of their own.
+            onMain {
+                window.active.view.send(Sci.SCI_INSERTTEXT, 0, "1")
+                window.active.view.send(Sci.SCI_INSERTTEXT, 3, "2")
+            }
+            undo()
+            undo()
+            assertEquals("xa", text)
+            undo()
+            assertEquals("a", text)
+            runBlocking(Dispatchers.Main) { window.close(window.active, asks = false) }
+        }
+    }
+
+    @Test fun aNewDocumentAfterAClosedOneIsAStepOfItsOwn() {
+        open("a.txt" to "a")
+        play(type, save, close, MacroStep.command("newDocument:"), type, type)
+        finished()
+        assertEquals(setOf(0L), undoDepth())
+        assertEquals("xx", text)
+        undo()
+        assertEquals("", text)
     }
 }

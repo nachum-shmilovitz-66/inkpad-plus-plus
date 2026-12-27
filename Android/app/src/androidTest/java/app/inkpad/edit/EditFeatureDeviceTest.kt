@@ -1,6 +1,9 @@
 package app.inkpad.edit
 
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import android.view.KeyEvent
 import app.inkpad.TestDocument
 import app.inkpad.TestWorkbench
@@ -9,6 +12,7 @@ import app.inkpad.commands.CommandEntry
 import app.inkpad.commands.MenuEntry
 import app.inkpad.commands.Shortcut
 import app.inkpad.commands.SubmenuEntry
+import app.inkpad.engine.plainText
 import app.inkpad.generated.Sci
 import app.inkpad.instrumentation
 import app.inkpad.macro.Macro
@@ -17,6 +21,7 @@ import app.inkpad.workbenchTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,5 +122,39 @@ class EditFeatureDeviceTest {
         commands.perform("beginEndSelect:#0")
         assertEquals(false, isOn())
         assertEquals(2L, document.view.selectionEnd - document.view.selectionStart)
+    }
+
+    @Test fun cutKeepsWhatTheClipboardRefuses() = workbenchTest {
+        feature()
+        var refused = 0
+        val view = document.view
+        view.onClipboardRefused = { refused++ }
+        val long = "0123456789".repeat(300_000)
+        document.text = "$long\nb"
+        commands.perform("selectAll:#0")
+        commands.perform("cut:#0")
+        assertEquals(1, refused)
+        assertEquals(long.length + 2L, view.length)
+        view.send(Sci.SCI_SETEMPTYSELECTION, 5, 0)
+        view.send(Sci.SCI_LINECUT)
+        assertTrue(view.onKeyDown(KeyEvent.KEYCODE_L, key(KeyEvent.KEYCODE_L, ctrl)))
+        assertEquals(3, refused)
+        assertEquals(long.length + 2L, view.length)
+        // What fits is cut, and recorded as the one command it is.
+        document.text = "a\nb"
+        view.send(Sci.SCI_LINECUT)
+        assertEquals("b", document.text)
+        view.send(Sci.SCI_SELECTALL)
+        assertTrue(view.onKeyDown(KeyEvent.KEYCODE_X, key(KeyEvent.KEYCODE_X, ctrl)))
+        assertEquals("", document.text)
+        assertEquals(3, refused)
+    }
+
+    @Test fun pastingNeverReadsWhatAClipPointsTo() {
+        val address = ClipData.Item(Uri.parse("content://another.app/endless"))
+        assertNull(ClipData("", arrayOf("text/plain"), address).plainText())
+        assertNull(ClipData("", arrayOf("text/plain"), ClipData.Item(Intent("x"))).plainText())
+        assertEquals("a < b", plainText(null, "a &lt; <b>b</b>"))
+        assertEquals("plain", ClipData("", arrayOf("text/plain"), ClipData.Item("plain", "<i>plain</i>", null, address.uri)).plainText())
     }
 }

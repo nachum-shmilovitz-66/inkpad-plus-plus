@@ -79,8 +79,8 @@ class FindReplaceModel(
         private set
     private var cancelled = AtomicBoolean()
 
-    /** A search the macro recorder should see. */
-    var onRecord: ((SearchMacroStep) -> Unit)? = null
+    /** Runs a search of the panel, after a macro being recorded has taken it down. */
+    var record: (step: SearchMacroStep, run: () -> Unit) -> Unit = { _, run -> run() }
 
     private fun savedOptions(): SearchOptions {
         val saved = bench.values[OPTIONS_KEY] ?: return SearchOptions()
@@ -135,14 +135,17 @@ class FindReplaceModel(
     /** A button of the panel: the operation is recorded for macros, then run. */
     fun run(operation: SearchMacroStep.Operation) {
         val step = step(operation)
-        onRecord?.invoke(step)
-        execute(step)
+        record(step) { execute(step) }
     }
 
-    /** Playback of a recorded operation with the fields it was recorded with; [done] runs when it has finished. */
-    fun perform(step: SearchMacroStep, done: () -> Unit = {}) = execute(step, done)
+    /**
+     * Playback of a recorded operation with the fields it was recorded with; [done] runs when it has finished, with
+     * false when it was cancelled or given up. Finding nothing is no failure, as in upstream.
+     */
+    fun perform(step: SearchMacroStep, done: (Boolean) -> Unit = {}) = execute(step, done)
 
-    private fun execute(step: SearchMacroStep, done: () -> Unit = {}) {
+    private fun execute(step: SearchMacroStep, done: (Boolean) -> Unit = {}) {
+        isGivenUp = false
         when (step.operation) {
             SearchMacroStep.Operation.FIND_NEXT -> findNext(step = step)
             SearchMacroStep.Operation.FIND_PREVIOUS -> findNext(reversed = true, step = step)
@@ -157,7 +160,7 @@ class FindReplaceModel(
             SearchMacroStep.Operation.FIND_IN_FILES -> return findInFiles(false, step, done)
             SearchMacroStep.Operation.REPLACE_IN_FILES -> return findInFiles(true, step, done)
         }
-        done()
+        done(!isGivenUp)
     }
 
     /** Return in a field, or the keyboard's Search key: the tab's main command; Shift searches backward. */
@@ -186,6 +189,7 @@ class FindReplaceModel(
             )
             SearchEngine.Outcome.NotFound -> report(SearchMessages.cantFind(text, findScope(opts)), SearchMessages.hint(opts))
             SearchEngine.Outcome.InvalidRegex -> reportInvalidRegex()
+            SearchEngine.Outcome.TooComplex -> reportGivenUp()
         }
     }
 
@@ -200,6 +204,7 @@ class FindReplaceModel(
             SearchEngine.ReplaceOutcome.ReplacedOnly -> report(SearchMessages.replacedOnly)
             SearchEngine.ReplaceOutcome.ReadOnly -> report(SearchMessages.replaceReadOnly)
             SearchEngine.ReplaceOutcome.InvalidRegex -> reportInvalidRegex()
+            SearchEngine.ReplaceOutcome.TooComplex -> reportGivenUp()
             SearchEngine.ReplaceOutcome.NotFound -> report(SearchMessages.replaceNotFound(findScope(opts)), SearchMessages.hint(opts))
             is SearchEngine.ReplaceOutcome.FoundOnly -> report(null)
             is SearchEngine.ReplaceOutcome.Replaced -> when (val next = outcome.next) {
@@ -209,6 +214,7 @@ class FindReplaceModel(
                 )
                 SearchEngine.Outcome.NotFound -> report(SearchMessages.replacedNoMore)
                 SearchEngine.Outcome.InvalidRegex -> reportInvalidRegex()
+                SearchEngine.Outcome.TooComplex -> reportGivenUp()
             }
         }
     }
@@ -220,6 +226,7 @@ class FindReplaceModel(
         when (val outcome = SearchEngine(editor).replaceAll(step.findText, step.replaceText, step.options)) {
             SearchEngine.AllOutcome.ReadOnly -> report(SearchMessages.replaceAllReadOnly)
             SearchEngine.AllOutcome.InvalidRegex -> reportInvalidRegex()
+            SearchEngine.AllOutcome.TooComplex -> reportReplaceGivenUp()
             is SearchEngine.AllOutcome.Done -> report(SearchMessages.replacedAll(outcome.count, outcome.scope))
         }
         updateSelectionDependentControls(autoCheck = false)
@@ -231,6 +238,7 @@ class FindReplaceModel(
         remember(step.findText)
         when (val outcome = SearchEngine(editor).count(step.findText, step.options)) {
             SearchEngine.AllOutcome.InvalidRegex -> reportInvalidRegex()
+            SearchEngine.AllOutcome.TooComplex -> reportGivenUp()
             SearchEngine.AllOutcome.ReadOnly -> {}
             is SearchEngine.AllOutcome.Done -> report(
                 SearchMessages.count(outcome.count, outcome.scope), if (outcome.count == 0) SearchMessages.hint(step.options) else null,
@@ -253,6 +261,7 @@ class FindReplaceModel(
             val address = document.uri?.toString()
             when (val outcome = SearchEngine(document.view).findAll(text, opts, document.name, address, texts)) {
                 SearchEngine.FindAllOutcome.InvalidRegex -> return reportInvalidRegex()
+                SearchEngine.FindAllOutcome.TooComplex -> return reportGivenUp()
                 is SearchEngine.FindAllOutcome.Found -> if (outcome.hits.isNotEmpty()) {
                     val count = outcome.hits.sumOf { it.ranges.size }
                     files += SearchResultsFile(document.name, address, texts.fileHeader(document.name, count), outcome.hits)
@@ -270,28 +279,35 @@ class FindReplaceModel(
     private fun isLimitedToSelection(editor: ScintillaView, opts: SearchOptions): Boolean =
         opts.inSelection && SearchEngine(editor).hasUsableSelection && !(editor.selectionStart == 0L && editor.selectionEnd == editor.length)
 
-    private fun replaceAllInOpened(step: SearchMacroStep, done: () -> Unit) {
-        if (step.findText.isEmpty()) return done()
+    private fun replaceAllInOpened(step: SearchMacroStep, done: (Boolean) -> Unit) {
+        if (step.findText.isEmpty()) return done(true)
         val ask = bench.values.bool("confirmReplaceInAllOpened", true)
-        confirmed(ask, Phrase.of(R.string.search_confirm_opened), R.string.search_replace_all, done) {
+        confirmed(ask, Phrase.of(R.string.search_confirm_opened), R.string.search_replace_all, { done(false) }) {
             remember(step.findText, step.replaceText)
             val opts = step.options.copy(inSelection = false, wrapAround = true)
             var total = 0
+            val givenUp = ArrayList<String>()
             for (document in bench.openDocuments) {
                 val view = document.view
                 if (!view.takesInput || view.isReleased) continue
                 when (val outcome = SearchEngine(view).replaceAll(step.findText, step.replaceText, opts)) {
                     SearchEngine.AllOutcome.InvalidRegex -> {
                         reportInvalidRegex()
-                        done()
+                        done(true)
                         return@confirmed
                     }
+                    SearchEngine.AllOutcome.TooComplex -> givenUp += document.name
                     is SearchEngine.AllOutcome.Done -> total += outcome.count
                     SearchEngine.AllOutcome.ReadOnly -> {}
                 }
             }
-            report(SearchMessages.replacedInOpenedFiles(total))
-            done()
+            if (total == 0 && givenUp.isNotEmpty()) {
+                reportReplaceGivenUp()
+            } else {
+                report(SearchMessages.replacedInOpenedFiles(total))
+                showProblems(R.string.search_not_replaced to givenUp)
+            }
+            done(givenUp.isEmpty())
         }
     }
 
@@ -312,6 +328,7 @@ class FindReplaceModel(
         val opts = step.options
         when (val outcome = Marker(editor).markAll(step.findText, opts, opts.bookmarkLine, opts.purge)) {
             SearchEngine.AllOutcome.InvalidRegex -> reportInvalidRegex()
+            SearchEngine.AllOutcome.TooComplex -> reportGivenUp()
             SearchEngine.AllOutcome.ReadOnly -> {}
             is SearchEngine.AllOutcome.Done -> report(
                 SearchMessages.marked(outcome.count, outcome.scope), if (outcome.count == 0) SearchMessages.hint(opts) else null,
@@ -343,6 +360,7 @@ class FindReplaceModel(
         val opts = options.copy(mode = SearchMode.NORMAL, backward = reversed)
         val outcome = SearchEngine(editor).findNext(text, opts)
         remember(text)
+        if (outcome == SearchEngine.Outcome.TooComplex) return reportGivenUp()
         report(
             if (outcome !is SearchEngine.Outcome.Found) SearchMessages.cantFind(text, findScope(opts))
             else if (!outcome.wrapped) null else if (reversed) SearchMessages.topReached else SearchMessages.endReached,
@@ -355,8 +373,8 @@ class FindReplaceModel(
     fun cancelFindInFiles() = cancelled.set(true)
 
     /** Find All / Replace in Files: every file under the folder that matches Filters. */
-    private fun findInFiles(replacing: Boolean, step: SearchMacroStep, done: () -> Unit) {
-        if (isRunning) return done()
+    private fun findInFiles(replacing: Boolean, step: SearchMacroStep, done: (Boolean) -> Unit) {
+        if (isRunning) return done(false)
         val folder = step.directory
         val tree = folder.takeIf { it.isNotEmpty() }?.let(treeFor)
         if (tree == null) {
@@ -364,17 +382,17 @@ class FindReplaceModel(
             bench.beep()
             present()
             isExpanded = true
-            return done()
+            return done(false)
         }
         val filter = FileFilter(step.filters)
         if (step.filters == filters) filters = filter.text
         val name = folderName(folder)
         val question = Phrase.of(R.string.search_confirm_files, name, filter.text)
-        confirmed(replacing, question, R.string.search_replace, done) { start(tree, name, filter, replacing, step, done) }
+        confirmed(replacing, question, R.string.search_replace, { done(false) }) { start(tree, name, filter, replacing, step, done) }
     }
 
-    private fun start(tree: FileTree, name: String, filter: FileFilter, replacing: Boolean, step: SearchMacroStep, done: () -> Unit) {
-        if (isRunning) return done()
+    private fun start(tree: FileTree, name: String, filter: FileFilter, replacing: Boolean, step: SearchMacroStep, done: (Boolean) -> Unit) {
+        if (isRunning) return done(false)
         remember(step.findText, step.replaceText.takeIf { replacing })
         filterHistory = filterHistory.adding(filter.text)
         directoryHistory = directoryHistory.adding(step.directory)
@@ -387,6 +405,7 @@ class FindReplaceModel(
         isRunning = true
         report(SearchStatus(SearchStatusKind.MESSAGE, Phrase.of(R.string.search_reading, name)))
         bench.scope.launch {
+            var isDone = false
             try {
                 val files = withContext(bench.io) {
                     FileCollector.files(tree, filter, opts.inAllSubfolders, opts.inHiddenFolders, cancel::get)
@@ -396,16 +415,16 @@ class FindReplaceModel(
                     bench, tree, name, files, step.findText, step.replaceText.takeIf { replacing }, opts, texts, save, cancel::get,
                 )
                 val running = if (replacing) R.string.search_replacing else R.string.search_searching
-                finish(
-                    job.run { index, total, hits ->
-                        status = SearchStatus(SearchStatusKind.MESSAGE, Phrase.of(running, index, total, hits))
-                    },
-                )
+                val outcome = job.run { index, total, hits ->
+                    status = SearchStatus(SearchStatusKind.MESSAGE, Phrase.of(running, index, total, hits))
+                }
+                finish(outcome)
+                isDone = !cancel.get() && outcome.givenUp.isEmpty()
             } catch (_: IOException) {
                 report(SearchStatus(SearchStatusKind.NOT_FOUND, Phrase.of(R.string.search_folder_unreadable)))
             } finally {
                 isRunning = false
-                done()
+                done(isDone)
             }
         }
     }
@@ -417,18 +436,26 @@ class FindReplaceModel(
                 report(null)
                 results(outcome.block)
                 if (outcome.block.hitCount > 0 && !bench.values.bool("findDialogStaysOpen", false)) close()
+                showProblems(R.string.search_not_searched to outcome.givenUp)
             }
             is FindInFilesJob.Outcome.Replaced -> {
                 report(SearchMessages.replacedInFiles(outcome.count))
-                val context = bench.context
-                val problems = listOf(
+                showProblems(
                     R.string.search_not_written to outcome.failed,
                     R.string.search_partly_written to outcome.damaged,
                     R.string.search_not_saved to outcome.unsaved,
-                ).filter { it.second.isNotEmpty() }.joinToString("\n\n") { (text, paths) -> context.getString(text, paths.joinToString("\n")) }
-                if (problems.isNotEmpty()) bench.showMessage(context.getString(R.string.search_replace_problems), problems)
+                    R.string.search_not_replaced to outcome.givenUp,
+                )
             }
         }
+    }
+
+    /** The files that could not be worked on, under what happened to them. */
+    private fun showProblems(vararg problems: Pair<Int, List<String>>) {
+        val context = bench.context
+        val text = problems.filter { it.second.isNotEmpty() }
+            .joinToString("\n\n") { (text, paths) -> context.getString(text, paths.joinToString("\n")) }
+        if (text.isNotEmpty()) bench.showMessage(context.getString(R.string.search_replace_problems), text)
     }
 
     // endregion
@@ -444,6 +471,19 @@ class FindReplaceModel(
         status = newStatus
         hint = newHint
         if (newStatus?.kind == SearchStatusKind.NOT_FOUND) bench.beep()
+    }
+
+    /** The current operation's search was given up: a macro stops there. */
+    private var isGivenUp = false
+
+    private fun reportGivenUp() {
+        isGivenUp = true
+        report(SearchMessages.tooComplex, Phrase.of(R.string.search_too_complex_hint))
+    }
+
+    private fun reportReplaceGivenUp() {
+        isGivenUp = true
+        report(SearchMessages.replaceAllTooComplex, Phrase.of(R.string.search_too_complex_hint))
     }
 
     private fun reportInvalidRegex() = report(SearchMessages.invalidRegex, Phrase.of(R.string.search_invalid_regex_hint))

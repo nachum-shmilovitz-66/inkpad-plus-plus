@@ -8,7 +8,9 @@ import app.inkpad.commands.MenuEntry
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.commands.commandId
 import app.inkpad.engine.EditorNotification
+import app.inkpad.engine.MarkIndicator
 import app.inkpad.generated.Sci
+import app.inkpad.instrumentation
 import app.inkpad.onMain
 import app.inkpad.workbenchTest
 import org.junit.Assert.assertEquals
@@ -20,8 +22,10 @@ import org.junit.runner.RunWith
 
 class TestClipboard : SearchClipboard {
     var text: String? = null
-    override fun copy(text: String) {
-        this.text = text
+    var isFull = false
+    override fun copy(text: String): Boolean {
+        if (!isFull) this.text = text
+        return !isFull
     }
     override fun paste() = text
 }
@@ -161,7 +165,10 @@ class SearchFeatureTest {
     @Test fun recordedStepsReplayWithTheirOwnFields() = workbenchTest {
         val search = searchFeature()
         val recorded = mutableListOf<SearchMacroStep>()
-        search.onSearchPerformed = { recorded += it }
+        search.record = { step, run ->
+            recorded += step
+            run()
+        }
         text("a a")
         search.find.findText = "a"
         search.find.replaceText = "c"
@@ -169,7 +176,7 @@ class SearchFeatureTest {
         text("a a")
         search.find.findText = "other"
         var done = false
-        search.perform(recorded.single()) { done = true }
+        search.find.perform(recorded.single()) { done = it }
         assertTrue(done)
         assertEquals("c c", document.text)
         assertEquals("other", search.find.findText)
@@ -205,6 +212,10 @@ class SearchFeatureTest {
         assertEquals("a\nb\nc", document.text)
         assertEquals(1, beeps)
         document.isReadOnly = false
+        clipboard.isFull = true
+        run("cutBookmarkedLines:")
+        assertEquals("what the clipboard refused stays", "a\nb\nc", document.text)
+        clipboard.isFull = false
         run("cutBookmarkedLines:")
         assertEquals("a\nc", document.text)
     }
@@ -238,6 +249,82 @@ class SearchFeatureTest {
         assertTrue(search.onBack())
     }
 
+    @Test fun tooManyMatchesAreNotCounted() = workbenchTest {
+        val search = searchFeature()
+        text("x".repeat(IncrementalSearch.LIMIT))
+        search.incremental.type("x")
+        assertEquals("1/10,000", context.resolve(search.incremental.status!!))
+        text("x".repeat(30_000))
+        search.incremental.toggleHighlightAll()
+        active.view.ask(Sci.SCI_SETSEL, 0, 0)
+        search.incremental.type("x")
+        assertEquals("1/10,000+", context.resolve(search.incremental.status!!))
+        active.view.ask(Sci.SCI_SETSEL, 20_000, 20_000)
+        search.incremental.type("x")
+        assertEquals("10,000+", context.resolve(search.incremental.status!!))
+        val marked = Marker(active.view).ranges(MarkIndicator.INCREMENTAL).single()
+        assertTrue("$marked", marked.start in 1..19_000 && marked.end in 21_000..29_999)
+        search.release()
+    }
+
+    private val hard = "x x " + "a".repeat(60)
+
+    /** Boost gives up at the row of a's, after two matches. */
+    private fun SearchFeature.isGivenUp(operation: SearchMacroStep.Operation): String {
+        find.findText = "x|(a+)+b"
+        find.replaceText = "y"
+        find.change { it.copy(mode = SearchMode.REGEX) }
+        find.run(operation)
+        return find.status?.text?.let(instrumentation.targetContext::resolve).orEmpty()
+    }
+
+    @Test fun aSearchThatIsGivenUpSaysSo() = workbenchTest {
+        val search = searchFeature()
+        val givenUp = "Find: The search was given up. The expression takes too long for this text."
+        text(hard)
+        active.view.ask(Sci.SCI_SETSEL, 4, 4)
+        for (operation in listOf(
+            SearchMacroStep.Operation.FIND_NEXT, SearchMacroStep.Operation.REPLACE,
+            SearchMacroStep.Operation.COUNT, SearchMacroStep.Operation.MARK_ALL,
+            SearchMacroStep.Operation.FIND_ALL_IN_CURRENT, SearchMacroStep.Operation.FIND_ALL_IN_OPENED,
+        )) {
+            search.find.change { it.copy(wrapAround = false) }
+            assertEquals(operation.name, givenUp, search.isGivenUp(operation))
+        }
+        assertEquals(hard, document.text)
+        search.release()
+    }
+
+    @Test fun aReplaceAllThatIsGivenUpChangesNothing() = workbenchTest {
+        val search = searchFeature()
+        val nothing = "Replace All: Nothing was replaced. The expression takes too long for this text."
+        text(hard)
+        assertEquals(nothing, search.isGivenUp(SearchMacroStep.Operation.REPLACE_ALL))
+        assertEquals(hard, document.text)
+        assertFalse(document.isModified)
+        // Inside a macro's undo step, what came before it stays.
+        val view = document.view
+        view.ask(Sci.SCI_BEGINUNDOACTION)
+        view.send(Sci.SCI_INSERTTEXT, 0, "x")
+        var done: Boolean? = null
+        search.find.perform(search.find.step(SearchMacroStep.Operation.REPLACE_ALL)) { done = it }
+        view.ask(Sci.SCI_ENDUNDOACTION)
+        assertEquals("a macro ends here", false, done)
+        assertEquals("x$hard", document.text)
+        view.ask(Sci.SCI_UNDO)
+        assertEquals(hard, document.text)
+        answer = { _, _ -> 0 }
+        assertEquals(nothing, search.isGivenUp(SearchMacroStep.Operation.REPLACE_ALL_IN_OPENED))
+        assertEquals(hard, document.text)
+        // The other documents are replaced, and the one that is not is named.
+        val other = add("b.txt", "x")
+        search.isGivenUp(SearchMacroStep.Operation.REPLACE_ALL_IN_OPENED)
+        assertEquals("y", other.text)
+        assertEquals(hard, document.text)
+        assertTrue(messages.single().second.endsWith(":\n" + document.name))
+        search.release()
+    }
+
     @Test fun goToMovesTheCaret() = workbenchTest {
         val search = searchFeature()
         text("a\nb\nc")
@@ -262,7 +349,7 @@ class SearchFeatureTest {
                 assertEquals("Find in Files: choose a folder.", bench.context.resolve(search.find.status!!.text))
                 search.find.directory = "content://app.inkpad.memory/tree"
                 bench.answer = { _, _ -> 0 }
-                search.perform(search.find.step(SearchMacroStep.Operation.REPLACE_IN_FILES)) { done = true }
+                search.find.perform(search.find.step(SearchMacroStep.Operation.REPLACE_IN_FILES)) { done = it }
             }
             val end = System.currentTimeMillis() + 10_000
             while (!onMain { done } && System.currentTimeMillis() < end) Thread.sleep(20)

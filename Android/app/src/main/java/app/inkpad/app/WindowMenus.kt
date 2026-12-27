@@ -26,21 +26,30 @@ class WindowMenus(private val window: EditorWindow) : Feature {
     private var isSyncing = false
 
     private fun text(id: Int) = context.getString(id)
-    private fun launch(work: suspend () -> Unit) {
+    private fun launch(work: suspend () -> Any?) {
         window.scope.launch { work() }
     }
 
     override fun register(commands: CommandRegistry) = with(commands) {
         val file = R.string.menu_file
+        // A menu or key starts these; a macro waits for their end.
+        fun long(action: String, title: Int, shortcut: Shortcut? = null, work: suspend () -> Boolean) =
+            register(action, title, file, shortcut, play = work) { launch(work) }
         register("newDocument:", R.string.new_document, file, Shortcut.ctrl("n")) { window.newDocument().view.showKeyboard() }
         register("openDocument:", R.string.open_dots, file, Shortcut.ctrl("o")) { window.host?.pickFiles() }
-        register("reloadDocument:", R.string.reload_from_disk, file) { launch { window.reload(window.active) } }
-        register("saveDocument:", R.string.save, file, Shortcut.ctrl("s")) { launch { window.save(window.active) } }
-        register("saveDocumentAs:", R.string.save_as, file, Shortcut.ctrl("s", shift = true)) { launch { window.saveAs(window.active) } }
-        register("saveAllDocuments:", R.string.save_all, file, Shortcut.ctrl("s", alt = true)) { launch { window.saveAll() } }
+        long("reloadDocument:", R.string.reload_from_disk) {
+            window.reload(window.active)
+            true
+        }
+        long("saveDocument:", R.string.save, Shortcut.ctrl("s")) { window.save(window.active) }
+        long("saveDocumentAs:", R.string.save_as, Shortcut.ctrl("s", shift = true)) { window.saveAs(window.active) }
+        long("saveAllDocuments:", R.string.save_all, Shortcut.ctrl("s", alt = true)) {
+            window.saveAll()
+            window.openDocuments.none { it.isModified }
+        }
         register("shareDocument:", R.string.share_dots, file) { window.share(window.active) }
-        register("closeTab:", R.string.close, file, Shortcut.ctrl("w")) { launch { window.close(window.active) } }
-        register("closeAllTabs:", R.string.close_all, file, Shortcut.ctrl("w", shift = true)) { launch { window.close(window.allDocuments) } }
+        long("closeTab:", R.string.close, Shortcut.ctrl("w")) { window.close(window.active) }
+        long("closeAllTabs:", R.string.close_all, Shortcut.ctrl("w", shift = true)) { window.allDocuments.all { window.close(it) } }
         val win = R.string.menu_window
         register("selectNextTab:", R.string.next_tab, win, Shortcut("\t", Shortcut.CONTROL)) { window.selectNext() }
         register("selectPreviousTab:", R.string.previous_tab, win, Shortcut("\t", Shortcut.CONTROL or Shortcut.SHIFT)) { window.selectPrevious() }

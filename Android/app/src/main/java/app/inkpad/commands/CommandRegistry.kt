@@ -48,8 +48,15 @@ class AppCommand(
     /** The menu it sits in ("Line Operations"), for the Shortcut Mapper. */
     val category: String,
     val defaultShortcut: Shortcut?,
+    play: (suspend () -> Boolean)? = null,
+    /** Runs or, when it reads and writes files or asks something, starts it. */
     val run: () -> Unit,
 ) {
+    /** Runs it to its end, for a macro; false when it failed or the user cancelled it. */
+    val play: suspend () -> Boolean = play ?: {
+        run()
+        true
+    }
     val action: String get() = id.substringBeforeLast('#')
     val tag: Int get() = id.substringAfterLast('#').toIntOrNull() ?: 0
 }
@@ -73,13 +80,21 @@ class CommandRegistry(private val context: Context) {
     var overrides: (String) -> Shortcut? = { null }
     var recorder: CommandRecorder? = null
 
-    fun register(action: String, tag: Int, title: String, category: String, shortcut: Shortcut? = null, run: () -> Unit) {
+    /** Whether the user's commands do nothing now: while a macro plays, none may get between its steps. */
+    var isHeld: () -> Boolean = { false }
+
+    /** [play]: for a command that goes on after [run] has returned. */
+    fun register(
+        action: String, tag: Int, title: String, category: String, shortcut: Shortcut? = null, play: (suspend () -> Boolean)? = null, run: () -> Unit,
+    ) {
         val id = commandId(action, tag)
-        commands[id] = AppCommand(id, title, category, shortcut, run)
+        commands[id] = AppCommand(id, title, category, shortcut, play, run)
     }
 
-    fun register(action: String, @StringRes title: Int, @StringRes category: Int, shortcut: Shortcut? = null, tag: Int = 0, run: () -> Unit) =
-        register(action, tag, context.getString(title), context.getString(category), shortcut, run)
+    fun register(
+        action: String, @StringRes title: Int, @StringRes category: Int, shortcut: Shortcut? = null, tag: Int = 0,
+        play: (suspend () -> Boolean)? = null, run: () -> Unit,
+    ) = register(action, tag, context.getString(title), context.getString(category), shortcut, play, run)
 
     operator fun get(id: String): AppCommand? = commands[id]
 
@@ -88,6 +103,7 @@ class CommandRegistry(private val context: Context) {
     /** Runs a command for the user; the recorder records it as itself, not as the messages it sends. */
     fun perform(id: String) {
         val command = commands[id] ?: return
+        if (isHeld()) return
         recorder?.commandWillRun(command.action)
         try {
             command.run()
@@ -96,10 +112,8 @@ class CommandRegistry(private val context: Context) {
         }
     }
 
-    /** Runs a recorded command, without recording it again. */
-    fun play(action: String, tag: Int) {
-        commands[commandId(action, tag)]?.run?.invoke()
-    }
+    /** Runs a recorded command to its end, without recording it again; false when it failed or was cancelled. */
+    suspend fun play(action: String, tag: Int): Boolean = commands[commandId(action, tag)]?.play?.invoke() ?: true
 }
 
 /** A menu's contents, built when it is shown. */

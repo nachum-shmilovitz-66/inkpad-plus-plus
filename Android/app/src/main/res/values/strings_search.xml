@@ -89,6 +89,9 @@
     <string name="search_end_reached">Find: Reached document end, first occurrence from the top found.</string>
     <string name="search_top_reached">Find: Reached document beginning, first occurrence from the bottom found.</string>
     <string name="search_invalid_regex">Find: Invalid regular expression</string>
+    <string name="search_too_complex">Find: The search was given up. The expression takes too long for this text.</string>
+    <string name="search_replace_all_too_complex">Replace All: Nothing was replaced. The expression takes too long for this text.</string>
+    <string name="search_too_complex_hint">Use fewer nested * and + in Find what, or search a selection.</string>
     <string name="search_invalid_regex_hint">Check the brackets and backslashes in Find what, or choose Normal mode.</string>
     <string name="search_regex_backward">Find: Regex backward search is disabled</string>
     <string name="search_hint_widen">The given occurrence cannot be found. You may have forgotten to check \"Wrap around\" (to ON), \"Match case\" (to OFF), or \"Match whole word only\" (to OFF).</string>
@@ -110,6 +113,8 @@
     <string name="search_folder_unreadable">Find in Files: the folder can\'t be read. Choose it again.</string>
     <string name="search_replace_problems">Some files need your attention</string>
     <string name="search_not_written">Not changed, because they could not be written or are open with changes:\n%1$s</string>
+    <string name="search_not_replaced">Not changed, because the expression takes too long for them:\n%1$s</string>
+    <string name="search_not_searched">Not searched to the end, because the expression takes too long for them:\n%1$s</string>
     <string name="search_partly_written">Only partly written; restore these from another copy:\n%1$s</string>
     <string name="search_not_saved">Changed in the editor but not saved; save them yourself:\n%1$s</string>
 
@@ -139,6 +144,7 @@
 
     <string name="search_phrase_not_found">Phrase not found</string>
     <string name="search_nth_of">%1$s/%2$s</string>
+    <string name="search_or_more">%1$s+</string>
     <string name="search_incremental_end">Reached end of page, continued from top</string>
     <string name="search_incremental_top">Reached top of page, continued from bottom</string>
     <string name="search_two_parts">%1$s - %2$s</string>

@@ -18,8 +18,6 @@ interface MacroTarget {
 class MacroRecorder {
     var isRecording by mutableStateOf(false)
         private set
-    var isPlayingBack = false
-        private set
     var steps by mutableStateOf(listOf<MacroStep>())
         private set
 
@@ -66,7 +64,7 @@ class MacroRecorder {
 
     /** SCN_MACRORECORD: a string message keeps a copy of its text; a typed line break becomes SCI_NEWLINE (CR LF once). */
     fun scintillaMessage(message: Int, wParam: Long, lParam: Long, text: ByteArray?, eolMode: Int) {
-        if (!isRecording || suppressed > 0 || isPlayingBack) return
+        if (!isRecording || suppressed > 0) return
         // Only the app sends these, when it loads a file: no key or menu does.
         if (message == Sci.SCI_APPENDTEXT || message == Sci.SCI_CLEARALL) return
         if (message !in stringMessages || text == null) {
@@ -82,37 +80,46 @@ class MacroRecorder {
         add(MacroStep.text(message, string, wParam))
     }
 
-    /** A Find / Replace operation from the dialog. */
-    fun record(search: JsonObject) {
-        if (isRecording && !isPlayingBack) add(MacroStep(StepKind.SEARCH, search = search))
+    /** A Find / Replace operation from the dialog, which [run] performs: the messages it sends are not recorded too. */
+    fun record(search: JsonObject, run: () -> Unit = {}) {
+        if (isRecording) add(MacroStep(StepKind.SEARCH, search = search))
+        suppressed++
+        try {
+            run()
+        } finally {
+            suppressed = maxOf(suppressed - 1, 0)
+        }
     }
 
     /**
-     * Plays every step into [target], asked again before each one (a step may switch tabs). [command] runs a recorded
-     * menu command.
+     * Plays every step into [target], asked again before each one (a step may switch tabs). [command] and [search] run
+     * a recorded menu command or search to its end. False when one of them was cancelled or failed, or there is no
+     * editor: the steps after it would work on something they are not meant for.
      */
-    fun play(steps: List<MacroStep>, target: () -> MacroTarget?, command: (String, Int) -> Unit, search: (JsonObject) -> Unit) {
-        isPlayingBack = true
-        try {
-            for (step in steps) {
-                val editor = target() ?: return
-                when (step.kind) {
-                    StepKind.SCINTILLA -> if (step.message in playableMessages) editor.send(step.message, step.wParam, step.lParam)
-                    StepKind.SCINTILLA_STRING -> {
-                        val string = step.string
-                        if (step.message !in playableStringMessages || string == null) continue
-                        val bytes = string.toByteArray()
-                        val counted = step.message == Sci.SCI_ADDTEXT || step.message == Sci.SCI_APPENDTEXT
-                        editor.send(step.message, if (counted) bytes.size.toLong() else step.wParam, bytes)
-                    }
-                    // Only what can be recorded is played: a hand-edited macros.json cannot run any other command.
-                    StepKind.MENU_COMMAND -> step.action?.takeIf { it in recordableActions }?.let { command(it, step.tag) }
-                    StepKind.SEARCH -> step.search?.let(search)
+    suspend fun play(
+        steps: List<MacroStep>, target: suspend () -> MacroTarget?,
+        command: suspend (String, Int) -> Boolean, search: suspend (JsonObject) -> Boolean,
+    ): Boolean {
+        for (step in steps) {
+            val editor = target() ?: return false
+            when (step.kind) {
+                StepKind.SCINTILLA -> if (step.message in playableMessages) editor.send(step.message, step.wParam, step.lParam)
+                StepKind.SCINTILLA_STRING -> {
+                    val string = step.string
+                    if (step.message !in playableStringMessages || string == null) continue
+                    val bytes = string.toByteArray()
+                    val counted = step.message == Sci.SCI_ADDTEXT || step.message == Sci.SCI_APPENDTEXT
+                    editor.send(step.message, if (counted) bytes.size.toLong() else step.wParam, bytes)
                 }
+                // Only what can be recorded is played: a hand-edited macros.json cannot run any other command.
+                StepKind.MENU_COMMAND -> {
+                    val action = step.action?.takeIf { it in recordableActions } ?: continue
+                    if (!command(action, step.tag)) return false
+                }
+                StepKind.SEARCH -> if (step.search != null && !search(step.search)) return false
             }
-        } finally {
-            isPlayingBack = false
         }
+        return true
     }
 
     companion object {
@@ -161,9 +168,9 @@ class MacroRecorder {
 
         /**
          * upstream's "Run until the end of file": plays again while the caret keeps moving the same way through the
-         * lines and the end has not been reached (line based, as upstream does it).
+         * lines and the end has not been reached (line based, as upstream does it). False when [play] was stopped.
          */
-        fun runUntilEndOfFile(lineCount: () -> Long, caretLine: () -> Long, play: () -> Unit, limit: Int = 100_000) {
+        suspend fun runUntilEndOfFile(lineCount: () -> Long, caretLine: () -> Long, play: suspend () -> Boolean, limit: Int = 100_000): Boolean {
             var lastLine = lineCount() - 1
             var currentLine = caretLine()
             var counter = 0
@@ -171,7 +178,7 @@ class MacroRecorder {
             var deltaLast = 0L
             var deltaCurrent = 0L
             while (counter < limit) {
-                play()
+                if (!play()) return false
                 counter++
                 if (counter > 2 && movedUp != (deltaCurrent < 0) && deltaLast >= 0) break
                 movedUp = deltaCurrent < 0
@@ -182,6 +189,7 @@ class MacroRecorder {
                 currentLine += deltaCurrent
                 if (currentLine > lastLine || currentLine < 0 || (deltaCurrent == 0L && currentLine == 0L && (deltaLast >= 0 || movedUp))) break
             }
+            return true
         }
     }
 }
