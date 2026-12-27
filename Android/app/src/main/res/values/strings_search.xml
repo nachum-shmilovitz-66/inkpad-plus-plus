@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Search menu and its commands. -->
+    <string name="search_menu">Search</string>
+    <string name="search_find_command">Find…</string>
+    <string name="search_find_next">Find Next</string>
+    <string name="search_find_previous">Find Previous</string>
+    <string name="search_select_find_next">Select and Find Next</string>
+    <string name="search_select_find_previous">Select and Find Previous</string>
+    <string name="search_use_selection">Use Selection for Find</string>
+    <string name="search_incremental">Incremental Search</string>
+    <string name="search_go_to_command">Go To…</string>
+    <string name="search_replace_command">Replace…</string>
+    <string name="search_find_in_files_command">Find in Files…</string>
+    <string name="search_mark_command">Mark…</string>
+    <string name="search_results_window">Search Results Window</string>
+    <string name="search_next_result">Next Search Result</string>
+    <string name="search_previous_result">Previous Search Result</string>
+    <string name="search_style_1">Using 1st Style</string>
+    <string name="search_style_2">Using 2nd Style</string>
+    <string name="search_style_3">Using 3rd Style</string>
+    <string name="search_style_4">Using 4th Style</string>
+    <string name="search_style_5">Using 5th Style</string>
+    <string name="search_clear_all_styles">Clear all Styles</string>
+    <string name="search_find_mark_style">Find Mark Style</string>
+    <string name="search_all_styles">All Styles</string>
+    <string name="search_style_all">Style All Occurrences of Token</string>
+    <string name="search_style_one">Style One Token</string>
+    <string name="search_clear_style">Clear Style</string>
+    <string name="search_jump_up">Jump Up</string>
+    <string name="search_jump_down">Jump Down</string>
+    <string name="search_copy_styled">Copy Styled Text</string>
+    <string name="search_bookmark">Bookmark</string>
+    <string name="search_toggle_bookmark">Toggle Bookmark</string>
+    <string name="search_next_bookmark">Next Bookmark</string>
+    <string name="search_previous_bookmark">Previous Bookmark</string>
+    <string name="search_clear_bookmarks">Clear All Bookmarks</string>
+    <string name="search_cut_bookmarked">Cut Bookmarked Lines</string>
+    <string name="search_copy_bookmarked">Copy Bookmarked Lines</string>
+    <string name="search_paste_bookmarked">Paste to (Replace) Bookmarked Lines</string>
+    <string name="search_remove_bookmarked">Remove Bookmarked Lines</string>
+    <string name="search_remove_unbookmarked">Remove Non-Bookmarked Lines</string>
+    <string name="search_inverse_bookmark">Inverse Bookmark</string>
+
+    <string name="search_field_find">Find what</string>
+    <string name="search_field_replace">Replace with</string>
+    <string name="search_field_filters" formatted="false">Filters (*.*, !*.log …)</string>
+    <string name="search_field_incremental">Search</string>
+    <string name="search_history">Earlier entries: %1$s</string>
+    <string name="search_show_options">Show options</string>
+    <string name="search_hide_options">Hide options</string>
+    <string name="search_tab_find">Find</string>
+    <string name="search_tab_replace">Replace</string>
+    <string name="search_tab_files">Find in Files</string>
+    <string name="search_tab_mark">Mark</string>
+    <string name="search_mode_normal">Normal</string>
+    <string name="search_mode_extended">Extended</string>
+    <string name="search_mode_regex">Regex</string>
+    <string name="search_match_case">Match case</string>
+    <string name="search_whole_word">Whole word</string>
+    <string name="search_wrap_around">Wrap around</string>
+    <string name="search_in_selection">In selection</string>
+    <string name="search_backward">Backward</string>
+    <string name="search_bookmark_line">Bookmark line</string>
+    <string name="search_purge">Purge for each search</string>
+    <string name="search_subfolders">In all sub-folders</string>
+    <string name="search_hidden_folders">In hidden folders</string>
+    <string name="search_dot_newline">. matches newline</string>
+    <string name="search_replace">Replace</string>
+    <string name="search_replace_all">Replace All</string>
+    <string name="search_replace_all_short">All</string>
+    <string name="search_count_command">Count</string>
+    <string name="search_find_all">Find All</string>
+    <string name="search_find_all_current">Find All in Current Document</string>
+    <string name="search_find_all_opened">Find All in All Opened Documents</string>
+    <string name="search_replace_all_opened">Replace All in All Opened Documents</string>
+    <string name="search_replace_in_files">Replace in Files</string>
+    <string name="search_mark_all">Mark All</string>
+    <string name="search_clear_marks">Clear all marks</string>
+    <string name="search_copy_marked">Copy Marked Text</string>
+    <string name="search_choose_folder">Choose Folder…</string>
+    <string name="search_in_folder">In %1$s</string>
+
+    <string name="search_scope_selection">in selected text</string>
+    <string name="search_scope_file">in entire file</string>
+    <string name="search_scope_start_to_caret">from start-of-file to caret</string>
+    <string name="search_scope_caret_to_end">from caret to end-of-file</string>
+    <string name="search_cant_find">Find: Can\'t find the text \"%1$s\" %2$s</string>
+    <string name="search_end_reached">Find: Reached document end, first occurrence from the top found.</string>
+    <string name="search_top_reached">Find: Reached document beginning, first occurrence from the bottom found.</string>
+    <string name="search_invalid_regex">Find: Invalid regular expression</string>
+    <string name="search_invalid_regex_hint">Check the brackets and backslashes in Find what, or choose Normal mode.</string>
+    <string name="search_regex_backward">Find: Regex backward search is disabled</string>
+    <string name="search_hint_widen">The given occurrence cannot be found. You may have forgotten to check \"Wrap around\" (to ON), \"Match case\" (to OFF), or \"Match whole word only\" (to OFF).</string>
+    <string name="search_replace_end_reached">Replace: Reached document end, started from top.</string>
+    <string name="search_replace_top_reached">Replace: Reached document beginning, started from bottom.</string>
+    <string name="search_replaced_next_found">Replace: 1 occurrence was replaced. The next occurrence found.</string>
+    <string name="search_replaced_only">Replace: 1 occurrence was replaced.</string>
+    <string name="search_replaced_no_more">Replace: 1 occurrence was replaced. No more occurrences were found.</string>
+    <string name="search_replace_not_found">Replace: no occurrence was found %1$s</string>
+    <string name="search_replace_read_only">Replace: Cannot replace text. The current document is read only</string>
+    <string name="search_replace_all_read_only">Replace All: Cannot replace text. The current document is read only</string>
+    <string name="search_are_you_sure">Are you sure?</string>
+    <string name="search_confirm_opened">Are you sure you want to replace all occurrences in all open documents?</string>
+    <string name="search_confirm_files">Are you sure you want to replace all occurrences in:\n\n%1$s\n\nFor file type:\n\n%2$s</string>
+    <string name="search_choose_folder_first">Find in Files: choose a folder.</string>
+    <string name="search_reading">Reading %1$s…</string>
+    <string name="search_searching">Searching: %1$d of %2$d files, %3$d hits</string>
+    <string name="search_replacing">Replacing: %1$d of %2$d files, %3$d hits</string>
+    <string name="search_folder_unreadable">Find in Files: the folder can\'t be read. Choose it again.</string>
+    <string name="search_replace_problems">Some files need your attention</string>
+    <string name="search_not_written">Not changed, because they could not be written or are open with changes:\n%1$s</string>
+    <string name="search_partly_written">Only partly written; restore these from another copy:\n%1$s</string>
+    <string name="search_not_saved">Changed in the editor but not saved; save them yourself:\n%1$s</string>
+
+    <string name="search_results">Search results</string>
+    <string name="search_header">Search \"%1$s\" (%2$s in %3$s of %4$s searched) %5$s</string>
+    <string name="search_file_header">%1$s (%2$s)</string>
+    <string name="search_line_prefix">"Line %1$s: "</string>
+    <string name="search_label_normal">Normal</string>
+    <string name="search_label_extended">Extended</string>
+    <string name="search_label_regex">RegEx</string>
+    <string name="search_label_regex_dot">RegEx.</string>
+    <string name="search_label_case">Case</string>
+    <string name="search_label_word">Word</string>
+    <string name="search_resize_results">Drag to resize</string>
+    <string name="search_results_taller">Make the results taller</string>
+    <string name="search_results_shorter">Make the results shorter</string>
+    <string name="search_fold_all">Fold all</string>
+    <string name="search_unfold_all">Unfold all</string>
+    <string name="search_copy_lines">Copy Selected Line(s)</string>
+    <string name="search_copy_paths">Copy Selected Pathname(s)</string>
+    <string name="search_select_all">Select all</string>
+    <string name="search_clear_all">Clear all</string>
+    <string name="search_open_paths">Open Selected Pathname(s)</string>
+    <string name="search_word_wrap">Word wrap long lines</string>
+    <string name="search_purge_every">Purge for every search</string>
+    <string name="search_on">On</string>
+
+    <string name="search_phrase_not_found">Phrase not found</string>
+    <string name="search_nth_of">%1$s/%2$s</string>
+    <string name="search_incremental_end">Reached end of page, continued from top</string>
+    <string name="search_incremental_top">Reached top of page, continued from bottom</string>
+    <string name="search_two_parts">%1$s - %2$s</string>
+    <string name="search_highlight_all">Highlight all</string>
+    <string name="search_show_count">Count</string>
+
+    <string name="search_go_to_title">Go To...</string>
+    <string name="search_go_line">Line</string>
+    <string name="search_go_offset">Offset</string>
+    <string name="search_you_are_here">You are here: %1$d</string>
+    <string name="search_you_want">You want to go to:</string>
+    <string name="search_no_further">You can\'t go further than: %1$d</string>
+    <string name="search_go">Go</string>
+    <string name="search_go_nowhere">I\'m going nowhere</string>
+
+    <string name="search_clipboard_title">Not copied</string>
+    <string name="search_clipboard_too_large">The text is too large for the clipboard. Copy fewer lines.</string>
+
+    <plurals name="search_count">
+        <item quantity="one">Count: %1$s match %2$s</item>
+        <item quantity="other">Count: %1$s matches %2$s</item>
+    </plurals>
+    <plurals name="search_marked">
+        <item quantity="one">Mark: %1$s match %2$s</item>
+        <item quantity="other">Mark: %1$s matches %2$s</item>
+    </plurals>
+    <plurals name="search_replaced_all">
+        <item quantity="one">Replace All: %1$d occurrence was replaced %2$s</item>
+        <item quantity="other">Replace All: %1$d occurrences were replaced %2$s</item>
+    </plurals>
+    <plurals name="search_replaced_opened">
+        <item quantity="one">Replace in Opened Files: %1$d occurrence was replaced.</item>
+        <item quantity="other">Replace in Opened Files: %1$d occurrences were replaced.</item>
+    </plurals>
+    <plurals name="search_replaced_files">
+        <item quantity="one">Replace in Files: %1$d occurrence was replaced.</item>
+        <item quantity="other">Replace in Files: %1$d occurrences were replaced.</item>
+    </plurals>
+    <plurals name="search_header_hits">
+        <item quantity="one">%1$s hit</item>
+        <item quantity="other">%1$s hits</item>
+    </plurals>
+    <plurals name="search_header_files">
+        <item quantity="one">%1$s file</item>
+        <item quantity="other">%1$s files</item>
+    </plurals>
+    <plurals name="search_header_selections">
+        <item quantity="one">%1$s selection</item>
+        <item quantity="other">%1$s selections</item>
+    </plurals>
+    <plurals name="search_results_title">
+        <item quantity="one">Search results - (%1$s hit)</item>
+        <item quantity="other">Search results - (%1$s hits)</item>
+    </plurals>
+</resources>
