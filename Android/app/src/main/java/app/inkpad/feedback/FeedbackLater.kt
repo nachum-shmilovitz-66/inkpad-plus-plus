@@ -34,10 +34,13 @@ class FeedbackLater(
     var onChange: () -> Unit = {}
     private val lock = ReentrantLock()
 
-    /** The app was opened. */
+    /** The app was opened: old zips go, and what waits is sent. */
     fun start() {
         thread(name = "feedback-later") {
-            lock.withLock { planner.plan(retrier.atStart(lock::hasQueuedThreads)) }
+            lock.withLock {   // never while a report is written
+                desk.tidy()
+                planner.plan(retrier.atStart(lock::hasQueuedThreads))
+            }
             onChange()
         }
     }

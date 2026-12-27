@@ -84,6 +84,8 @@ public:
 	void Finalise() override;
 
 	sptr_t WndProc(Scintilla::Message iMessage, uptr_t wParam, sptr_t lParam) override;
+	/// What SCI_GETSTATUS answers after a call that failed.
+	void SetError(Scintilla::Status status) noexcept { errorStatus = status; }
 	sptr_t DefWndProc(Scintilla::Message, uptr_t, sptr_t) override { return 0; }
 
 	// Timers and idle work, run by the view's Handler.

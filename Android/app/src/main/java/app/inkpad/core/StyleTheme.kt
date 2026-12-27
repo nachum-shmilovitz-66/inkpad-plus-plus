@@ -18,6 +18,7 @@ fun scintillaColour(fromHex: String): Int? {
  */
 data class StyleEntry(
     val name: String,
+    /** One of the engine's 256 styles, or [NO_STYLE]: the engine would crash on any other number. */
     val styleID: Int,
     /** Scintilla BGR. */
     val foreground: Int?,
@@ -37,16 +38,23 @@ data class StyleEntry(
     val isUnderline: Boolean get() = (fontStyle ?: 0) and 4 != 0
 
     companion object {
+        /** Its number is no style's, as "Caret colour" (2069) in upstream's themes: only its colours count, looked up by name. */
+        const val NO_STYLE = -1
+        private val STYLES = 0..255
+
+        /** Windows points; larger ones would ask for letters taller than any screen. */
+        private val FONT_SIZES = 1..200
+
         fun from(element: Element): StyleEntry {
             fun attr(name: String) = element.attribute(name)?.ifEmpty { null }
             return StyleEntry(
                 name = attr("name").orEmpty(),
-                styleID = attr("styleID")?.toIntOrNull() ?: 0,
+                styleID = attr("styleID")?.let { it.toIntOrNull()?.takeIf(STYLES::contains) ?: NO_STYLE } ?: 0,
                 foreground = attr("fgColor")?.let(::scintillaColour),
                 background = attr("bgColor")?.let(::scintillaColour),
                 fontName = attr("fontName"),
                 fontStyle = attr("fontStyle")?.toIntOrNull()?.takeIf { it >= 0 },
-                fontSize = attr("fontSize")?.toIntOrNull()?.takeIf { it > 0 },
+                fontSize = attr("fontSize")?.toIntOrNull()?.takeIf(FONT_SIZES::contains),
                 keywordClass = attr("keywordClass"),
                 userWords = element.textContent.orEmpty().trim(),
             )
@@ -96,7 +104,7 @@ class StyleTheme(xml: ByteArray?) {
         globalStyles = document.upstreamElements("GlobalStyles", "WidgetStyle").map(StyleEntry::from)
         for (lexer in document.upstreamElements("LexerStyles", "LexerType")) {
             val name = lexer.attribute("name") ?: continue
-            styles[name] = lexer.children("WordsStyle").map(StyleEntry::from)
+            styles[name] = lexer.children("WordsStyle").map(StyleEntry::from).filter { it.styleID != StyleEntry.NO_STYLE }
             descriptions[name] = lexer.attribute("desc") ?: name
             val ext = lexer.attribute("ext").orEmpty().split(' ').filter { it.isNotEmpty() }.map { it.lowercase() }
             if (ext.isNotEmpty()) extensions[name] = ext

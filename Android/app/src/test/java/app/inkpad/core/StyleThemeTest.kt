@@ -47,6 +47,22 @@ class StyleThemeTest {
     }
 
     @Test
+    fun numbersTheEngineCannotTakeAreLeftOut() {
+        val ids = listOf("-1", "0", "255", "256", "20000000", "99999999999", "x")
+        val styles = ids.joinToString("") { "<WordsStyle name=\"$it\" styleID=\"$it\" />" }
+        val theme = StyleTheme(
+            """<NotepadPlus><LexerStyles><LexerType name="cpp">$styles
+<WordsStyle name="huge" styleID="1" fontSize="201" /><WordsStyle name="large" styleID="2" fontSize="200" /></LexerType></LexerStyles>
+<GlobalStyles><WidgetStyle name="Caret colour" styleID="2069" fgColor="FF0000" /></GlobalStyles></NotepadPlus>""".toByteArray(),
+        )
+        val read = theme.lexerStyles.getValue("cpp")
+        assertEquals(listOf("0", "255", "huge", "large"), read.map { it.name })
+        assertEquals(listOf(null, null, null, 200), read.map { it.fontSize })
+        val caret = theme.global("Caret colour")!!
+        assertEquals("upstream's themes give it a number that is no style's", StyleEntry.NO_STYLE to 0x0000FF, caret.styleID to caret.foreground)
+    }
+
+    @Test
     fun aParsedDocumentCanBeReadAgain() {
         val theme = StyleTheme(SafeXml.parse(fixture.toByteArray()))
         assertTrue(theme.isLoaded)

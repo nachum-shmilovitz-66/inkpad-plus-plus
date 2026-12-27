@@ -122,7 +122,7 @@ class ScintillaView(context: Context) : View(context) {
     /** A message whose lParam is bytes; the engine sees them followed by a NUL. */
     fun send(message: Int, wParam: Long, bytes: ByteArray): Long = if (isReleased) 0 else Engine.sendBytes(editor, message, wParam, bytes)
 
-    /** SCI_SEARCHINTARGET between the target's ends; -1 when not found. */
+    /** SCI_SEARCHINTARGET between the target's ends; -1 when not found, -2 for an invalid regex, -3 when the search took too long. */
     fun searchInTarget(pattern: ByteArray): Long = if (isReleased) -1 else send(Sci.SCI_SEARCHINTARGET, pattern.size.toLong(), pattern)
 
     /** SCI_REPLACETARGET, or SCI_REPLACETARGETRE with Boost's format string; the length that was inserted. */
@@ -239,9 +239,12 @@ class ScintillaView(context: Context) : View(context) {
     private val scroller = OverScroller(context)
     private var wheelRemainder = 0f
 
-    private fun readScroll() = Engine.scrollState(editor, scroll)
+    private fun readScroll() {
+        if (!isReleased) Engine.scrollState(editor, scroll)
+    }
 
     private fun scrollBy(dx: Float, dy: Float) {
+        if (isReleased) return
         readScroll()
         Engine.scrollTo(editor, scroll[X] + dx, scroll[Y] + dy)
         scrolledAt = SystemClock.uptimeMillis()
@@ -273,12 +276,15 @@ class ScintillaView(context: Context) : View(context) {
             return true
         }
 
+        // The detector's own handler can call this and the next one after release().
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (isReleased) return false
             selectWord(e)
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
+            if (isReleased) return
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             selectWord(e)
             extending = true

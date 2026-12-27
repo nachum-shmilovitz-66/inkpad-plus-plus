@@ -3,8 +3,12 @@ import Foundation
 /// One `<WordsStyle>` / `<WidgetStyle>` from a upstream styler/theme file.
 /// Absent attributes are nil: they inherit from the default style, as in upstream.
 struct StyleEntry {
+    /// The number is no style's, as "Caret colour" (2069) in upstream's themes: only the entry's
+    /// colours count, looked up by name.
+    static let noStyle = -1
+
     var name: String
-    var styleID: Int
+    var styleID: Int          // 0…255, or noStyle: the engine would crash on any other number
     var foreground: Int?      // Scintilla BGR
     var background: Int?      // Scintilla BGR
     var fontName: String?
@@ -23,12 +27,12 @@ struct StyleEntry {
             return v
         }
         name = attr("name") ?? ""
-        styleID = attr("styleID").flatMap { Int($0) } ?? 0
+        styleID = attr("styleID").map { Int($0).flatMap { (0...255).contains($0) ? $0 : nil } ?? Self.noStyle } ?? 0
         foreground = attr("fgColor").flatMap(scintillaColour(fromHex:))
         background = attr("bgColor").flatMap(scintillaColour(fromHex:))
         fontName = attr("fontName")
         fontStyle = attr("fontStyle").flatMap { Int($0) }.flatMap { $0 < 0 ? nil : $0 }
-        fontSize = attr("fontSize").flatMap { Int($0) }.flatMap { $0 <= 0 ? nil : $0 }
+        fontSize = attr("fontSize").flatMap { Int($0) }.flatMap { (1...200).contains($0) ? $0 : nil }
         keywordClass = attr("keywordClass")
         userWords = (e.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -70,7 +74,7 @@ final class StyleTheme {
         let lexers = (try? doc.nodes(forXPath: "/NotepadPlus/LexerStyles/LexerType")) as? [XMLElement] ?? []
         for lexer in lexers {
             guard let name = lexer.attribute(forName: "name")?.stringValue else { continue }
-            lexerStyles[name] = lexer.elements(forName: "WordsStyle").map(StyleEntry.init)
+            lexerStyles[name] = lexer.elements(forName: "WordsStyle").map(StyleEntry.init).filter { $0.styleID != StyleEntry.noStyle }
             lexerDescriptions[name] = lexer.attribute(forName: "desc")?.stringValue ?? name
             let ext = (lexer.attribute(forName: "ext")?.stringValue ?? "").split(separator: " ").map { $0.lowercased() }
             if !ext.isEmpty { userExtensions[name] = ext }

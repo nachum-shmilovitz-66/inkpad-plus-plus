@@ -343,10 +343,14 @@ private const val MOST_PIXELS = 4096
 private fun pastedImage(context: Context): ByteArray? {
     val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return null
     val uri = (0 until clip.itemCount).firstNotNullOfOrNull { clip.getItemAt(it).uri } ?: return null
+    return imageAt(uri, context.contentResolver)
+}
+
+internal fun imageAt(uri: Uri, resolver: ContentResolver): ByteArray? {
     // Only what another app lends: a file: address could name Inkpad's own files.
-    if (uri.scheme != ContentResolver.SCHEME_CONTENT || context.contentResolver.getType(uri)?.startsWith("image/") != true) return null
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT || resolver.getType(uri)?.startsWith("image/") != true) return null
     return try {
-        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val longest = maxOf(info.size.width, info.size.height)
             if (longest > MOST_PIXELS) decoder.setTargetSampleSize((longest + MOST_PIXELS - 1) / MOST_PIXELS)
@@ -354,7 +358,7 @@ private fun pastedImage(context: Context): ByteArray? {
         ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     } catch (_: IOException) {
         null
-    } catch (_: SecurityException) {
+    } catch (_: RuntimeException) { // the other app's own fault can be any of them
         null
     }
 }

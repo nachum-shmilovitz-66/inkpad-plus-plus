@@ -58,6 +58,16 @@ class SafeXmlTest {
     }
 
     @Test
+    fun deeplyNestedXmlIsRefused() {
+        fun nested(depth: Int) = ("<a>".repeat(depth) + "</a>".repeat(depth)).toByteArray()
+        assertEquals("a", SafeXml.parse(nested(100)).documentElement.tagName)
+        for (depth in listOf(101, 200_000)) assertThrows(SAXException::class.java) { SafeXml.parse(nested(depth)) }
+        val deepLater = "<a><b/><c>x</c>${"<d>".repeat(100)}${"</d>".repeat(100)}</a>"
+        assertThrows(SAXException::class.java) { SafeXml.parse(deepLater.toByteArray()) }
+        SafeXml.parse("<a>${"<b><c/></b>".repeat(1000)}</a>".toByteArray())
+    }
+
+    @Test
     fun oversizedFilesAreNotParsed() {
         val big = ByteArray(SafeXml.MAXIMUM_SIZE + 10)
         val fromBytes = assertThrows(SafeXmlException.TooLarge::class.java) { SafeXml.parse(big) }

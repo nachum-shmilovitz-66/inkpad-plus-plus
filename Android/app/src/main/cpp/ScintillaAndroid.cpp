@@ -62,6 +62,11 @@ sptr_t ScintillaAndroid::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam)
 			return 0;
 		case Message::GetAccessibility:
 			return static_cast<sptr_t>(Accessibility::Disabled);
+		case Message::InsertText:
+			// Scintilla does not check the position, which a hand-edited macro can carry; -1 is the caret's.
+			if (static_cast<Sci::Position>(wParam) < -1 || static_cast<Sci::Position>(wParam) > pdoc->Length())
+				return 0;
+			return ScintillaBase::WndProc(iMessage, wParam, lParam);
 		case Message::TargetAsUTF8: {
 			const std::string s = UTF8FromEncoded(RangeText(targetRange.start.Position(), targetRange.end.Position()));
 			if (lParam)

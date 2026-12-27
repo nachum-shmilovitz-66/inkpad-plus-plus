@@ -199,7 +199,7 @@ class SettingsFeature(
                 themes.importTheme(name, data)
             } catch (_: IOException) {
                 null
-            } catch (_: SecurityException) {
+            } catch (_: RuntimeException) {   // the other app's own fault can be any of them
                 null
             }
         }

@@ -86,6 +86,31 @@ class PanelsFeatureTest {
         await({ "the new function, got ${titles()}" }) { "delta(void)" in titles() }
     }
 
+    /** The pattern for C tries nearly every way to split a run of blanks: this file took a minute. */
+    @Test fun aFileTheSearchGivesUpOnShowsWhatWasFoundAndIsReadOnce() {
+        val document = open("blanks.c", "int alpha(void) {\n    return 1;\n}\n\nint" + " ".repeat(20_000) + "\n", "c")
+        val other = open("plain.txt", "text", "normal")
+        run("toggleFunctionList")
+        fun shown(name: String): Long {
+            val start = System.nanoTime()
+            await({ "the list of $name, got ${titles()}" }) { !panels.isParsing && titles().firstOrNull() == name.takeIf { it != "plain.txt" } }
+            return (System.nanoTime() - start) / 1_000_000
+        }
+        shown("plain.txt")
+        onMain { bench.focus(document) }
+        val first = shown("blanks.c")
+        assertEquals(listOf("blanks.c", "alpha(void)"), onMain { titles() })
+        assertTrue("$first ms", first in 900..6000)
+        onMain { bench.focus(other) }
+        shown("plain.txt")
+        onMain { bench.focus(document) }
+        val again = shown("blanks.c")
+        assertTrue("nothing changed, so it isn't searched again: $again ms", again < 800)
+        assertEquals(listOf("blanks.c", "alpha(void)"), onMain { titles() })
+        onMain { document.view.setUtf8(source.toByteArray()) }
+        awaitTitles("blanks.c", "alpha(void)", "beta(int x)", "gamma(int y)")
+    }
+
     @Test fun theListFollowsTheActiveDocumentAndItsLanguage() {
         val first = open("code.c", source, "c")
         run("toggleFunctionList")

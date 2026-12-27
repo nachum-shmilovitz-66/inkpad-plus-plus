@@ -136,7 +136,7 @@ class FeedbackModel(
         file.open().use { it.readAtMost(room + 1) }
     } catch (_: IOException) {
         null
-    } catch (_: SecurityException) {
+    } catch (_: RuntimeException) { // the other app's own fault can be any of them
         null
     }.also { if (it == null) scope.launch { refusal = AttachmentRefusal.Unreadable(file.name) } }
 

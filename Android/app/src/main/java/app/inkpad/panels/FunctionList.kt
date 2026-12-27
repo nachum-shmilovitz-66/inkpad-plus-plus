@@ -96,11 +96,14 @@ data class Span(val start: Int, val end: Int) {
     val isEmpty: Boolean get() = start >= end
 }
 
+/** The engine gave a search up: this text and this expression would hold the main thread for minutes. */
+class SearchGaveUpException : Exception()
+
 /** The document as the parser sees it: regex searches as Scintilla does them, and text to read. */
 interface SearchText {
     val length: Int
 
-    /** The first match in [from, to), or null. */
+    /** The first match in [from, to), or null. Throws [SearchGaveUpException] when that took too long. */
     fun search(pattern: String, from: Int, to: Int): Span?
     fun text(from: Int, to: Int): String
 }
@@ -119,6 +122,11 @@ class FunctionListParser(
     private val pause: suspend () -> Unit = {},
 ) {
     private val length = document.length
+    private val entries = mutableListOf<FunctionEntry>()
+
+    /** The engine gave a search up, so [parse] read only the first part of the document. */
+    var gaveUp = false
+        private set
 
     private suspend fun search(pattern: String, from: Int, to: Int): Span? {
         if (from >= to) return null
@@ -176,18 +184,17 @@ class FunctionListParser(
         return low < comments.size && comments[low].start <= position
     }
 
-    /** funcParse over [begin, end). */
+    /** funcParse over [begin, end), into [entries]. */
     private suspend fun functions(
         function: FunctionParserDefinition.Function, begin: Int, end: Int, className: String, comments: List<Span>?,
-    ): List<FunctionEntry> {
-        val result = mutableListOf<FunctionEntry>()
+    ) {
         var from = begin
         while (true) {
             val match = search(function.mainExpr, from, end) ?: break
             if (match.end >= end) break   // ending exactly at the range end: dropped, as upstream
             val next = maxOf(match.end, from + 1)
             if (function.nameExprs.isEmpty() && function.classNameExprs.isEmpty()) {
-                result += FunctionEntry(text(match), className, match.start)
+                entries += FunctionEntry(text(match), className, match.start)
             } else {
                 val (name, position) = subLevel(match, function.nameExprs)
                 var owner = className
@@ -199,11 +206,10 @@ class FunctionListParser(
                 }
                 val found = position != -1 || ownerPosition != -1
                 val commented = comments != null && (isInComment(position, comments) || isInComment(ownerPosition, comments))
-                if (found && !commented) result += FunctionEntry(name, owner, position)
+                if (found && !commented) entries += FunctionEntry(name, owner, position)
             }
             from = next
         }
-        return result
     }
 
     /** getBodyClosePos: open / close symbols counted (outside comments) to the end of the document. */
@@ -227,8 +233,7 @@ class FunctionListParser(
     /** classParse over [begin, end); [scanned] collects the class ranges. */
     private suspend fun classes(
         range: FunctionParserDefinition.ClassRange, begin: Int, end: Int, comments: List<Span>, scanned: MutableList<Span>,
-    ): List<FunctionEntry> {
-        val result = mutableListOf<FunctionEntry>()
+    ) {
         var from = begin
         while (true) {
             val header = search(range.mainExpr, from, end) ?: break
@@ -238,28 +243,35 @@ class FunctionListParser(
             scanned += Span(header.start, rangeEnd)
             if (rangeEnd == end) break
             if (!isInComment(header.start, comments)) {
-                result += functions(range.function, header.start, rangeEnd, className, comments)
+                functions(range.function, header.start, rangeEnd, className, comments)
             }
             from = maxOf(rangeEnd, from + 1)
         }
-        return result
     }
 
-    /** The document's functions, upstream's order: class methods first, then top-level functions. */
+    /** The document's functions, upstream's order: class methods first, then top-level functions. Those found so far when a search gave up. */
     suspend fun parse(): List<FunctionEntry> {
+        try {
+            read()
+        } catch (_: SearchGaveUpException) {
+            gaveUp = true
+        }
+        return entries
+    }
+
+    private suspend fun read() {
         val comments = zones(definition.commentExpr, 0, length)
         val classRange = definition.classRange
         val function = definition.function
         if (classRange != null) {
             val scanned = mutableListOf<Span>()
-            val result = classes(classRange, 0, length, comments, scanned).toMutableList()
+            classes(classRange, 0, length, comments, scanned)
             if (function != null) {   // Mix: functions outside the classes
-                for (gap in invert(scanned, 0, length)) result += functions(function, gap.start, gap.end, "", comments)
+                for (gap in invert(scanned, 0, length)) functions(function, gap.start, gap.end, "", comments)
             }
-            return result
+        } else if (function != null) {
+            for (gap in invert(comments, 0, length)) functions(function, gap.start, gap.end, "", null)
         }
-        if (function == null) return emptyList()
-        return invert(comments, 0, length).flatMap { functions(function, it.start, it.end, "", null) }
     }
 
     private companion object {

@@ -8,6 +8,8 @@ import app.inkpad.help.temporaryFolder
 import java.io.File
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,14 +156,37 @@ class FeedbackModelTest {
         assertFalse(opened)
         model.attach(listOf(picked("lies.txt", FeedbackAttachments.MAX_BYTES.toInt() + 5, told = null)))
         assertEquals(AttachmentRefusal.TooBig("lies.txt"), model.refusal)
-        model.attach(listOf(PickedFile("gone.txt", 1) { throw IOException("x") }))
-        assertEquals(AttachmentRefusal.Unreadable("gone.txt"), model.refusal)
+        // The other app's own fault reaches this one as a RuntimeException.
+        for (fault in listOf(IOException("x"), SecurityException("x"), IllegalStateException("x"))) {
+            model.attach(listOf(PickedFile("gone.txt", 1) { throw fault }))
+            assertEquals(AttachmentRefusal.Unreadable("gone.txt"), model.refusal)
+        }
         assertTrue(model.attachments.items.isEmpty())
         model.attach(listOf(picked("a.txt", 5), picked("a.txt", 5)))
         assertEquals(listOf("a.txt", "a-2.txt"), model.attachments.items.map { it.name })
         assertNull(model.refusal)
         model.paste(byteArrayOf(1))
         assertEquals("pasted-1.png", model.attachments.items.last().name)
+    }
+
+    @Test
+    fun startingTheAppDeletesOldZipsOnly() {
+        http.script += answer(503)
+        model.write("It broke")
+        model.send()
+        val zips = File(folder, "zips")
+        val fresh = zips.listFiles()!!.single()
+        val old = File(zips, "old.zip").apply { writeText("log and screenshot") }
+        old.setLastModified(System.currentTimeMillis() - 25 * 3600_000L)
+        // As old as a report can wait: the outbox isn't tidied.
+        File(folder, "outbox").listFiles()!!.forEach { it.setLastModified(old.lastModified()) }
+        http.script += answer(503)
+        val done = CountDownLatch(1)
+        later.onChange = { done.countDown() }
+        later.start()
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+        assertEquals(listOf(fresh), zips.listFiles()!!.toList())
+        assertEquals(1, outbox.items().size)
     }
 
     @Test
