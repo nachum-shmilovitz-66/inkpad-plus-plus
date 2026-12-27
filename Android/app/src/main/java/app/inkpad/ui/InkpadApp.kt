@@ -3,6 +3,7 @@ package app.inkpad.ui
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import app.inkpad.R
 import app.inkpad.app.Document
@@ -17,10 +18,13 @@ import app.inkpad.commands.ShortcutKeys
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.commands.commandId
 import app.inkpad.edit.EditFeature
+import app.inkpad.help.HelpCard
+import app.inkpad.help.HelpFeature
 import app.inkpad.panels.PanelsFeature
 import app.inkpad.settings.AppTheme
 import app.inkpad.settings.SettingsFeature
 import app.inkpad.settings.SettingsLook
+import app.inkpad.update.GearIcon
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 
@@ -29,15 +33,20 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     // The window asks for its documents' look while it is made, so the settings come first.
     private lateinit var settings: SettingsFeature
     val window = EditorWindow(context, scope, folder, values, makeLook = { window ->
-        settings = SettingsFeature(window, pickThemeFile = host::pickFile)
+        settings = SettingsFeature(window, pickThemeFile = host::pickFile, extraCards = { if (help.updateKnown) help.UpdatesCard() }) {
+            if (!help.updateKnown) help.UpdatesCard()
+            HelpCard(help)
+        }
         SettingsLook(settings)
     })
     private val files = WindowMenus(window)
     private val edit = EditFeature(window)
     private val panels = PanelsFeature(window, pickFolder = host::pickFolder)
 
+    val help: HelpFeature = HelpFeature(window, openSettings = { settings.open() })
+
     init {
-        val features = listOf<Feature>(files, edit, settings, panels)
+        val features = listOf<Feature>(files, edit, settings, panels, help)
         features.forEach { it.register(window.commands) }
         window.features = features
         window.host = host
@@ -77,18 +86,24 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
         SubmenuEntry(text(R.string.menu_language), ::languageMenu),
         SubmenuEntry(text(R.string.menu_settings)) { settings.settingsMenu() + CommandEntry(commandId("showShortcutMapper:")) },
         SubmenuEntry(text(R.string.menu_macro)) { edit.macroMenu() },
+        SubmenuEntry(text(R.string.help_menu)) { help.menu() },
     )
 
     private fun languageMenu() = window.active.let { document -> settings.languageMenu(document.language, document::chooseLanguage) }
 
+    private fun tool(icon: Int, title: Int, action: String, isEnabled: Boolean = true) =
+        Tool(icon, title, isEnabled) { window.commands.perform(commandId(action)) }
+
     @Composable
     override fun tools(isWide: Boolean): List<Tool> = listOf(
-        Tool(R.drawable.ic_open, R.string.open) { window.commands.perform("openDocument:#0") },
-        Tool(R.drawable.ic_save, R.string.save, window.active.isModified || window.active.uri == null) { window.commands.perform("saveDocument:#0") },
+        tool(R.drawable.ic_open, R.string.open, "openDocument:"),
+        tool(R.drawable.ic_save, R.string.save, "saveDocument:", window.active.isModified || window.active.uri == null),
+        tool(R.drawable.ic_undo, R.string.edit_undo, "undo:", window.active.canUndo),
+        tool(R.drawable.ic_redo, R.string.edit_redo, "redo:", window.active.canRedo),
     )
 
     @Composable
-    override fun Gear() = Unit
+    override fun Gear() = IconButton(onClick = { settings.open() }) { GearIcon(help.updateKnown) }
 
     override fun describe(id: String): String? = window.commands.shortcut(id)?.let(ShortcutKeys::describe)
 
@@ -102,7 +117,7 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     override fun tabMenu(document: Document) = Menu(document.name) { files.tabMenu(document) }
 
     @Composable
-    override fun Cards() = Unit
+    override fun Cards() = help.FirstScreenCards()
 
     @Composable
     override fun LeftDock() = panels.LeftDock()

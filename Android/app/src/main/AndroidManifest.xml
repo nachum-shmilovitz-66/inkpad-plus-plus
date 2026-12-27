@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No permissions: files come through Android's own file picker or from other apps. -->
+<!-- No permission for files: they come through Android's own file picker or from other apps. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only to the feedback service, and to GitHub for updates. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A report that couldn't be sent goes when there is a network again. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Opens Android's installer for an update; Android itself asks each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -55,6 +62,23 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Sends a waiting feedback report; scheduled only while one waits. -->
+        <service
+            android:name=".feedback.FeedbackJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- A report's zip for an email app, and a checked update for Android's installer. -->
+        <provider
+            android:name=".help.HelpFiles"
+            android:authorities="${applicationId}.help.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/help_shared_files" />
         </provider>
     </application>
 </manifest>

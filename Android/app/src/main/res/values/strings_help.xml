@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menu and commands -->
+    <string name="help_menu">Help</string>
+    <string name="help_feedback_command">Send Feedback…</string>
+    <string name="help_command">Inkpad++ Help</string>
+    <string name="help_updates_command">Check for Updates…</string>
+    <string name="help_about_command">About Inkpad++</string>
+
+    <!-- The settings button, for screen readers -->
+    <string name="help_gear">Settings</string>
+    <string name="help_gear_update">Settings, update available</string>
+
+    <!-- Send Feedback -->
+    <string name="help_feedback_title">Send Feedback</string>
+    <string name="help_feedback_intro">Tell us what happened, what you expected, or what you’d like Inkpad++ to do.</string>
+    <string name="help_feedback_message">Your message</string>
+    <string name="help_feedback_impact">How bad is it? (optional)</string>
+    <string name="help_impact_blocked">Can’t work</string>
+    <string name="help_impact_annoying">Annoying</string>
+    <string name="help_impact_idea">Just an idea</string>
+    <string name="help_feedback_attachments">Attachments</string>
+    <string name="help_feedback_add_images">Add Images…</string>
+    <string name="help_feedback_add_files">Add Files…</string>
+    <string name="help_feedback_paste">Paste Image</string>
+    <string name="help_feedback_remove">Remove %1$s</string>
+    <string name="help_feedback_not_allowed">%1$s isn’t attached: only images and text files (%2$s) can be sent.</string>
+    <string name="help_feedback_too_big">%1$s isn’t attached: attachments are limited to %2$d MB in all.</string>
+    <string name="help_feedback_unreadable">%1$s isn’t attached: it could not be read. If it is stored online, check the connection and try again.</string>
+    <string name="help_feedback_no_image">There is no image to paste. Copy one first.</string>
+    <string name="help_feedback_logs">Include Inkpad++’s log</string>
+    <string name="help_feedback_view_log">View</string>
+    <string name="help_feedback_screenshot">Include a screenshot of Inkpad++</string>
+    <string name="help_feedback_screenshot_hint">This picture is sent. It shows the text that was on the screen.</string>
+    <string name="help_feedback_screenshot_preview">The screenshot that is sent</string>
+    <string name="help_feedback_contact">Your name or email (optional)</string>
+    <string name="help_feedback_contact_hint">Lets the developer know who sent this and reply. Remembered for next time.</string>
+    <string name="help_feedback_how">Send delivers your message, the app’s version, this device’s name and Android version, and what you ticked above to the Inkpad++ developer. Reports are kept in the developer’s private store and deleted after 12 months. The log never contains your files’ names or text.</string>
+    <string name="help_feedback_send">Send</string>
+    <string name="help_feedback_packing">Step 1 of 2: Packing your report…</string>
+    <string name="help_feedback_uploading">Step 2 of 2: Uploading %1$s to the feedback service…</string>
+    <string name="help_feedback_seconds">%1$d s so far. On a slow connection this can take some minutes.</string>
+    <string name="help_feedback_sent">Sent. Thank you.</string>
+    <string name="help_feedback_kept">Saved. It will be sent when you’re online.</string>
+    <string name="help_feedback_refused">The feedback service didn’t take it (%1$s). You can send it by email instead.</string>
+    <string name="help_feedback_zip_too_big">The report is bigger than %1$d MB, the most the feedback service takes. Remove an attachment, or send it by email instead.</string>
+    <string name="help_feedback_full">It couldn’t be sent, and no more can wait (at most %1$d reports and %2$d MB). You can send it by email instead.</string>
+    <string name="help_feedback_not_kept">It couldn’t be sent. You can send it by email instead.</string>
+    <string name="help_feedback_failed">The report could not be prepared. Check that the device has free space, then try again.</string>
+    <string name="help_feedback_email_instead">Send by Email Instead</string>
+    <string name="help_mail_title">Can’t open an email</string>
+    <string name="help_mail_no_app">This device has no app for sending email. Your report can still go with Send.</string>
+
+    <!-- Reports that wait -->
+    <string name="help_waiting_title">Waiting to be sent</string>
+    <string name="help_waiting_no_text">(no text)</string>
+    <string name="help_waiting_send_now">Send Now</string>
+    <string name="help_waiting_sending">Sending…</string>
+    <string name="help_waiting_email">Send by Email</string>
+    <string name="help_waiting_delete">Delete</string>
+    <string name="help_waiting_refused">The feedback service didn’t take it (%1$s). Send it by email, or delete it.</string>
+    <string name="help_waiting_tries">Not sent after %1$d tries. Send it by email, or try again with Send Now.</string>
+    <string name="help_waiting_expired">Not sent within %1$d days. It is deleted when you leave this page.</string>
+    <string name="help_waiting_hint">After you sent one by email, delete it here.</string>
+    <string name="help_log_title">Inkpad++’s log</string>
+    <string name="help_log_empty">The log is empty.</string>
+
+    <!-- Help -->
+    <string name="help_title">Help</string>
+    <string name="help_search">Search help</string>
+    <string name="help_search_clear">Clear the search</string>
+    <string name="help_nothing_found">Nothing found for “%1$s”. Try another word, or ask with Send Feedback.</string>
+    <string name="help_no_browser">This device has no app for opening web pages.</string>
+
+    <!-- About -->
+    <string name="help_about_title">About</string>
+    <string name="help_about_version">Version %1$s</string>
+    <string name="help_about_what">A text and source code editor.</string>
+    <string name="help_about_maker">By Shmilovitz</string>
+    <string name="help_about_free">Free software under the GNU General Public License, version 3.</string>
+    <string name="help_about_source">Source code</string>
+    <string name="help_about_licences">Licences</string>
+    <string name="help_licences_title">Licences</string>
+    <string name="help_licences_libraries">The Android version also uses AndroidX, Jetpack Compose, Kotlin and kotlinx.serialization, under the Apache License 2.0 (www.apache.org/licenses/LICENSE-2.0).</string>
+
+    <!-- What changed, once after an update -->
+    <string name="help_changes_since">What changed since %1$s</string>
+    <string name="help_changes_in">What changed in %1$s</string>
+
+    <!-- Updates: the same words in all the maker's Android apps -->
+    <string name="help_updates">Updates</string>
+    <string name="help_update_available">Version %1$s is available</string>
+    <string name="help_update_you_have">You have %1$s</string>
+    <string name="help_update_now">Update</string>
+    <string name="help_update_later">Later</string>
+    <string name="help_update_download">Download and install</string>
+    <string name="help_update_downloading">Downloading version %1$s</string>
+    <string name="help_update_percent">%1$d%%</string>
+    <string name="help_update_ready">Version %1$s is ready</string>
+    <string name="help_update_ready_hint">Android will ask you to install it.</string>
+    <string name="help_update_no_installer">Android’s installer could not be opened. Try again, or get the file from the release page.</string>
+    <string name="help_update_install">Install</string>
+    <string name="help_update_newest">You have the newest version, %1$s</string>
+    <string name="help_update_last_checked">Last checked: %1$s</string>
+    <string name="help_update_check">Check now</string>
+    <string name="help_update_checking">Checking for updates…</string>
+    <string name="help_update_never">Not checked yet</string>
+    <string name="help_update_check_failed">Couldn’t check for updates</string>
+    <string name="help_update_connection">Check the connection and try again.</string>
+    <string name="help_update_limited">Too many questions came from this network. Try again after %1$s.</string>
+    <string name="help_update_no_file">The newest release has no file for Android yet. Try again later.</string>
+    <string name="help_update_unclear">The answer could not be read. Try again later.</string>
+    <string name="help_update_try_again">Try again</string>
+    <string name="help_update_download_failed">Couldn’t download the update</string>
+    <string name="help_update_no_room">There isn’t enough free space on the device.</string>
+    <string name="help_update_rejected">The file didn’t pass the safety checks, so it was deleted.</string>
+    <string name="help_update_page">Open the release page</string>
+    <string name="help_update_permission">Android asks once to allow installs from Inkpad++. Switch it on there and come back; the download then starts.</string>
+    <string name="help_update_permission_open">Open Android’s settings</string>
+    <string name="help_update_look">Look for updates when the app opens</string>
+</resources>

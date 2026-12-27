@@ -76,6 +76,9 @@ class MainActivity : ComponentActivity(), WindowHost {
             }
             app.Content()
         }
+        // A window made again for the same run of the app is no new start.
+        if (savedInstanceState == null || !wasOpened) app.help.opened()
+        wasOpened = true
         restoring = lifecycleScope.launch { editor.restoreLastRun() }
         // After a restart by the system the intent is an old one: its file is one of the last run's.
         if (savedInstanceState == null) openFrom(intent)
@@ -96,6 +99,11 @@ class MainActivity : ComponentActivity(), WindowHost {
         super.onNewIntent(intent)
         setIntent(intent)
         openFrom(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.help.resumed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -167,6 +175,7 @@ class MainActivity : ComponentActivity(), WindowHost {
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean = app.onKey(event) || super.onKeyShortcut(keyCode, event)
 
     private companion object {
+        var wasOpened = false
         const val SAVING_AS = "savingAs"
         const val KEEP_EVERY = 2_000L
 

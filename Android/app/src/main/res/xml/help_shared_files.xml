@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the FileProvider may hand out, one file at a time: a report's zip to an email app, a checked APK to Android's installer. -->
+<paths>
+    <cache-path name="feedback" path="feedback/" />
+    <cache-path name="updates" path="updates/" />
+</paths>
