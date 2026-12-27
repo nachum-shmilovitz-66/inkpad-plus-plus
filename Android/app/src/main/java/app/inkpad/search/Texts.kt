@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import app.inkpad.R
+import app.inkpad.engine.plainText
 
 /** The words of a [Phrase] from the resources. */
 fun Context.resolve(phrase: Phrase): String {
@@ -50,21 +51,22 @@ class ResourceTexts(private val context: Context) : ResultsTexts {
 
 /** What the search commands put on and take from the clipboard. */
 interface SearchClipboard {
-    fun copy(text: String)
+    /** False when the text was refused; the user has been told. */
+    fun copy(text: String): Boolean
     fun paste(): String?
 }
 
 /** The system's clipboard; [refused] hears that a text is too large for it. */
-class SystemClipboard(private val context: Context, private val refused: () -> Unit) : SearchClipboard {
-    private val manager get() = context.getSystemService(ClipboardManager::class.java)
+class SystemClipboard(context: Context, private val refused: () -> Unit) : SearchClipboard {
+    private val manager = context.getSystemService(ClipboardManager::class.java)
 
-    override fun copy(text: String) {
-        try {
-            manager.setPrimaryClip(ClipData.newPlainText(null, text))
-        } catch (_: RuntimeException) {
-            refused()
-        }
+    override fun copy(text: String): Boolean = try {
+        manager.setPrimaryClip(ClipData.newPlainText(null, text))
+        true
+    } catch (_: RuntimeException) {
+        refused()
+        false
     }
 
-    override fun paste(): String? = manager.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    override fun paste(): String? = manager.primaryClip?.plainText()
 }

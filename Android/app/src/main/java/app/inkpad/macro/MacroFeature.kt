@@ -1,9 +1,29 @@
 package app.inkpad.macro
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import app.inkpad.R
 import app.inkpad.app.OpenDocument
 import app.inkpad.app.Workbench
@@ -17,10 +37,15 @@ import app.inkpad.engine.EditorNotification
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 
 /** The Macro menu: recording, playback and the saved macros. */
-class MacroFeature(private val bench: Workbench, private val shortcuts: ShortcutStore, private val playSearch: (JsonObject) -> Unit) {
+class MacroFeature(private val bench: Workbench, private val shortcuts: ShortcutStore, private val playSearch: suspend (JsonObject) -> Boolean) {
     val recorder = MacroRecorder()
     val store = MacroStore(File(bench.folder, "macros.json"), defaults())
 
@@ -29,6 +54,12 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
     var isRunShown by mutableStateOf(false)
         private set
     private var toldAside = false
+
+    /** A macro is being played; it may wait for a file to be written, or for an answer. */
+    var isPlaying by mutableStateOf(false)
+        private set
+    private var playback: Job? = null
+    private val undoGroups = UndoGroups(bench)
 
     val hasRecording: Boolean get() = !recorder.isRecording && recorder.steps.isNotEmpty()
 
@@ -59,6 +90,7 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
 
     fun startRecording() {
         if (recorder.isRecording) return
+        if (isPlaying) return bench.beep()
         editors.forEach { it.finishComposing() }
         recorder.start()
         editors.forEach { it.send(Sci.SCI_STARTRECORD) }
@@ -102,38 +134,96 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
     }
 
     /**
+     * The undo groups of a playback, one per text: the two tabs of a cloned document share their history, and either
+     * may be closed on the way.
+     */
+    private class UndoGroups(private val bench: Workbench) {
+        private val texts = HashSet<Long>()
+
+        private fun textOf(view: ScintillaView) = view.send(Sci.SCI_GETDOCPOINTER)
+
+        fun begin(view: ScintillaView) {
+            if (texts.add(textOf(view))) view.send(Sci.SCI_BEGINUNDOACTION)
+        }
+
+        /** Closed texts are gone; the engine may give the address of one to a new text. */
+        fun forgetClosed() {
+            texts.retainAll(bench.allDocuments.mapTo(HashSet()) { textOf(it.view) })
+        }
+
+        fun end() {
+            for (document in bench.allDocuments) if (texts.remove(textOf(document.view))) document.view.send(Sci.SCI_ENDUNDOACTION)
+            texts.clear()
+        }
+    }
+
+    /**
      * Plays [steps] [times] times (null: until the end of the file); each document touched is one undo step for the
-     * whole run, as in upstream.
+     * whole run, as in upstream. Commands that ask, or read and write files, are waited for; when one of them is
+     * cancelled or fails, the macro ends there.
      */
     fun play(steps: List<MacroStep>, times: Int?) {
-        if (recorder.isRecording || steps.isEmpty()) {
+        if (recorder.isRecording || isPlaying || steps.isEmpty()) {
             bench.beep()
             return
         }
-        val touched = LinkedHashSet<ScintillaView>()
+        isPlaying = true
+        // Undispatched: a macro that has nothing to wait for is over when this returns.
+        playback = bench.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var isDone = false
+            try {
+                isDone = playAll(steps, times)
+            } finally {
+                undoGroups.end()
+                isPlaying = false
+                bench.active.view.reportSelection()
+                if (!isDone) bench.showStatus(bench.context.getString(R.string.edit_macro_cut_short))
+            }
+        }
+    }
+
+    private suspend fun playAll(steps: List<MacroStep>, times: Int?): Boolean {
         fun active(): ScintillaView = bench.active.view
-        fun target(): MacroTarget? {
+        var rested = System.nanoTime()
+        suspend fun target(): MacroTarget? {
+            // The screen, Escape and the Stop button stay live during a long run.
+            if (System.nanoTime() - rested > REST_EVERY) {
+                yield()
+                rested = System.nanoTime()
+                undoGroups.forgetClosed()
+            }
             val view = active()
             if (view.isReleased || !view.takesInput) return null
-            if (touched.add(view)) view.send(Sci.SCI_BEGINUNDOACTION)
+            view.finishComposing()
+            undoGroups.begin(view)
             return Editor(view)
         }
-        active().finishComposing()
-        val once = { recorder.play(steps, ::target, bench.commands::play, playSearch) }
-        try {
-            if (times != null) {
-                repeat(maxOf(times, 1)) { once() }
-            } else {
-                MacroRecorder.runUntilEndOfFile(
-                    lineCount = { active().send(Sci.SCI_GETLINECOUNT) },
-                    caretLine = { active().send(Sci.SCI_LINEFROMPOSITION, active().send(Sci.SCI_GETCURRENTPOS)) },
-                    play = once,
-                )
-            }
-        } finally {
-            touched.forEach { it.send(Sci.SCI_ENDUNDOACTION) }
-            active().reportSelection()
+        val once: suspend () -> Boolean = {
+            recorder.play(
+                steps, ::target,
+                command = { action, tag -> bench.commands.play(action, tag).also { undoGroups.forgetClosed() } },
+                search = { step -> playSearch(step).also { undoGroups.forgetClosed() } },
+            )
         }
+        if (times != null) return (1..maxOf(times, 1)).all { once() }
+        return MacroRecorder.runUntilEndOfFile(
+            lineCount = { active().send(Sci.SCI_GETLINECOUNT) },
+            caretLine = { active().send(Sci.SCI_LINEFROMPOSITION, active().send(Sci.SCI_GETCURRENTPOS)) },
+            play = once,
+        )
+    }
+
+    /** Ends the playback after its current step; false when none was going on. A file being written is written to its end. */
+    fun stopPlaying(): Boolean {
+        if (!isPlaying) return false
+        playback?.cancel()
+        return true
+    }
+
+    /** The window closes. */
+    fun release() {
+        stopPlaying()
+        undoGroups.end()
     }
 
     fun runSaved(index: Int) {
@@ -154,6 +244,27 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
             recorder.markSaved()
         } else {
             bench.showMessage(bench.context.getString(R.string.edit_macro_title), bench.context.getString(R.string.edit_macro_not_saved))
+        }
+    }
+
+    /** Says that a macro is playing and offers to stop it; only a playback that takes a while shows it. */
+    @Composable
+    fun PlaybackBar() {
+        if (!isPlaying) return
+        var isLong by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(BAR_AFTER)
+            isLong = true
+        }
+        if (!isLong) return
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+            Column {
+                HorizontalDivider()
+                Row(Modifier.padding(start = 16.dp, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.edit_macro_playing), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                    TextButton({ stopPlaying() }, Modifier.testTag("stopMacro")) { Text(stringResource(R.string.edit_macro_stop_playing)) }
+                }
+            }
         }
     }
 
@@ -187,5 +298,13 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
                 play(steps, times)
             }
         }
+    }
+
+    private companion object {
+        /** How long a playback may keep the main thread, in nanoseconds. */
+        const val REST_EVERY = 200_000_000L
+
+        /** In milliseconds. */
+        const val BAR_AFTER = 400L
     }
 }

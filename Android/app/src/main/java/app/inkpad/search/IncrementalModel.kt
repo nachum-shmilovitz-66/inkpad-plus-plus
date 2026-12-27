@@ -9,12 +9,20 @@ import app.inkpad.app.Workbench
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
 
-/** upstream's setFindStatus text; null for none. */
+/** upstream's setFindStatus text; null for none. A [total] above the limit is shown as "10,000+". */
 fun incrementalStatus(status: IncrementalSearch.Status, nth: Int?, total: Int?): Phrase? {
     if (status == IncrementalSearch.Status.NOT_FOUND) return Phrase.of(R.string.search_phrase_not_found)
-    val counted = if (total != null && total > 0 && nth != null) {
-        Phrase.of(R.string.search_nth_of, SearchResultsFormat.commafy(nth), SearchResultsFormat.commafy(total))
-    } else null
+    if (status == IncrementalSearch.Status.GIVEN_UP) return SearchMessages.tooComplex.text
+    val limit = IncrementalSearch.LIMIT
+    val counted = when {
+        total == null || total == 0 -> null
+        total > limit -> {
+            val many = Phrase.of(R.string.search_or_more, SearchResultsFormat.commafy(limit))
+            if (nth == null || nth > limit) many else Phrase.of(R.string.search_nth_of, SearchResultsFormat.commafy(nth), many)
+        }
+        nth == null -> null
+        else -> Phrase.of(R.string.search_nth_of, SearchResultsFormat.commafy(nth), SearchResultsFormat.commafy(total))
+    }
     val note = when (status) {
         IncrementalSearch.Status.END_REACHED -> Phrase.of(R.string.search_incremental_end)
         IncrementalSearch.Status.TOP_REACHED -> Phrase.of(R.string.search_incremental_top)
@@ -42,7 +50,7 @@ class IncrementalModel(private val bench: Workbench) {
     var lastStatus = IncrementalSearch.Status.FOUND
         private set
 
-    /** Count's cache: every match of the current text, dropped when the text, the case option or the document changes. */
+    /** Count's cache: the matches of the current text, dropped when the text, the case option or the document changes. */
     private var matches: List<Span>? = null
 
     private val editor: ScintillaView? get() = bench.active.view.takeIf { it.takesInput && !it.isReleased }
@@ -119,7 +127,7 @@ class IncrementalModel(private val bench: Workbench) {
         }
         var nth: Int? = null
         var total: Int? = null
-        if (counts && lastStatus != IncrementalSearch.Status.NOT_FOUND) {
+        if (counts && lastStatus != IncrementalSearch.Status.NOT_FOUND && lastStatus != IncrementalSearch.Status.GIVEN_UP) {
             val found = matches ?: search.matches(text, matchCase).also { matches = it }
             total = found.size
             val at = found.binarySearchBy(editor.selectionStart) { it.start }

@@ -3,6 +3,7 @@ package app.inkpad.edit
 import app.inkpad.core.LanguageDefinition
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import java.util.stream.IntStream
 import kotlin.math.max
 import kotlin.math.min
 
@@ -19,6 +20,41 @@ data class CommentTokens(val line: String? = null, val start: String? = null, va
 
 /** Where Begin/End Select started, and in which of its two modes. */
 data class SelectionBegin(val position: Long, val column: Boolean)
+
+/** Where [token] stands in a text that was read once, kept up to date while pieces of the text are deleted. */
+private class Places(private val token: ByteArray, text: ByteArray) {
+    /** In order; only the first [size] count. */
+    private var places = find(text)
+    private var size = places.size
+
+    private fun find(text: ByteArray): IntArray =
+        IntStream.rangeClosed(0, text.size - token.size).filter { at -> token.indices.all { text[at + it] == token[it] } }.toArray()
+
+    /** The number of places before [position]. */
+    private fun before(position: Int): Int = places.binarySearch(position, 0, size).let { if (it < 0) -it - 1 else it }
+
+    private fun at(index: Int): Int? = if (index in 0 until size) places[index] else null
+
+    /** The last one that ends at or before [position]. */
+    fun last(position: Int): Int? = at(before(position - token.size + 1) - 1)
+
+    fun next(from: Int): Int? = at(before(from))
+
+    /** [count] bytes at [at] are gone from [editor]'s text, and what stood around them may make a token now. */
+    fun deleted(at: Int, count: Int, editor: ScintillaView) {
+        val from = max(at - token.size + 1, 0)
+        val joined = find(editor.utf8(from.toLong(), min(at + token.size - 1L, editor.length)))
+        val first = before(from)
+        val rest = before(at + count)
+        val moved = first + joined.size
+        val newSize = moved + size - rest
+        if (newSize > places.size) places = places.copyOf(newSize)
+        places.copyInto(places, moved, rest, size)
+        for (i in joined.indices) places[first + i] = joined[i] + from
+        for (i in moved until newSize) places[i] -= count
+        size = newSize
+    }
+}
 
 /** Edit menu commands on one editor. */
 class EditCommands(private val editor: ScintillaView) {
@@ -219,35 +255,39 @@ class EditCommands(private val editor: ScintillaView) {
         if (open == null || close == null) {
             return tokens.line != null && lineComment(CommentMode.UNCOMMENT, CommentTokens(line = tokens.line), language)
         }
+        // The text is read once: a large one would otherwise be copied and searched again for each comment.
+        val bytes = editor.utf8()
+        val opens = Places(open, bytes)
+        val closes = Places(close, bytes)
+        fun enclosing(p: Int): Pair<Int, Int>? {
+            val s = opens.last(p) ?: return null
+            val e = closes.next(max(p, s + open.size)) ?: return null
+            closes.last(p)?.let { if (it > s) return null }
+            opens.next(p)?.let { if (it < e) return null }
+            return s to e
+        }
+        fun isSpace(at: Int) = send(Sci.SCI_GETCHARAT, at.toLong()) == ' '.code.toLong()
+        fun remove(at: Int, count: Int) {
+            delete(at.toLong(), count.toLong())
+            opens.deleted(at, count, editor)
+            closes.deleted(at, count, editor)
+        }
         var removed = false
         undoGroup {
             for (turn in 0 until 1000) {
-                val bytes = editor.utf8()
                 val selStart = editor.selectionStart.toInt()
                 val selEnd = editor.selectionEnd.toInt()
-                fun at(needle: ByteArray, index: Int): Boolean =
-                    index >= 0 && index + needle.size <= bytes.size && needle.indices.all { bytes[index + it] == needle[it] }
-                fun last(needle: ByteArray, before: Int): Int? =
-                    if (before <= 0) null else (min(before, bytes.size) - needle.size downTo 0).firstOrNull { at(needle, it) }
-                fun next(needle: ByteArray, from: Int): Int? = (max(from, 0)..bytes.size - needle.size).firstOrNull { at(needle, it) }
-                fun enclosing(p: Int): Pair<Int, Int>? {
-                    val s = last(open, p) ?: return null
-                    val e = next(close, max(p, s + open.size)) ?: return null
-                    last(close, p)?.let { if (it > s) return null }
-                    next(open, p)?.let { if (it < e) return null }
-                    return s to e
-                }
                 var pair = enclosing(selStart) ?: enclosing(selEnd)
                 if (pair == null) {
-                    val s = next(open, selStart)
-                    if (s != null && s < selEnd) pair = next(close, s + open.size)?.let { s to it }
+                    val s = opens.next(selStart)
+                    if (s != null && s < selEnd) pair = closes.next(s + open.size)?.let { s to it }
                 }
                 val (s, e) = pair ?: break
-                val space = ' '.code.toByte()
-                val spaceBefore = e > 0 && bytes[e - 1] == space && e - 1 >= s + open.size
-                delete((if (spaceBefore) e - 1 else e).toLong(), (close.size + if (spaceBefore) 1 else 0).toLong())
-                val spaceAfter = s + open.size < bytes.size && bytes[s + open.size] == space
-                delete(s.toLong(), (open.size + if (spaceAfter) 1 else 0).toLong())
+                val inside = s + open.size
+                val end = if (e > inside && isSpace(e - 1)) e - 1 else e
+                val start = if (inside < end && isSpace(inside)) inside + 1 else inside
+                remove(end, e + close.size - end)
+                remove(s, start - s)
                 removed = true
             }
         }

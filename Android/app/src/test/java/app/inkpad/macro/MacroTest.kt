@@ -3,6 +3,7 @@ package app.inkpad.macro
 import app.inkpad.generated.Sci
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -72,31 +73,57 @@ class MacroRecorderTest {
         }
     }
 
-    @Test fun playbackSkipsWhatCannotBeRecorded() {
+    @Test fun aSearchsOwnMessagesAreNotRecorded() {
+        val search = JsonObject(mapOf("operation" to JsonPrimitive("findNext")))
+        recorder.start()
+        recorder.record(search) { recorder.scintillaMessage(Sci.SCI_GOTOPOS, 40, 0, null, 0) }
+        recorder.scintillaMessage(Sci.SCI_LINEDOWN, 0, 0, null, 0)
+        recorder.stop()
+        assertEquals(listOf(StepKind.SEARCH, StepKind.SCINTILLA), recorder.steps.map { it.kind })
+        assertEquals(Sci.SCI_LINEDOWN, recorder.steps[1].message)
+    }
+
+    @Test fun aCancelledStepEndsThePlayback() = runBlocking {
+        val target = Sent()
+        val steps = listOf(MacroStep.command("saveDocument:"), MacroStep.scintilla(Sci.SCI_LINEDOWN))
+        assertFalse(recorder.play(steps, { target }, { _, _ -> false }, { true }))
+        assertEquals(emptyList<String>(), target.messages)
+        val search = listOf(MacroStep(StepKind.SEARCH, search = JsonObject(emptyMap())), MacroStep.command("saveDocument:"))
+        var saves = 0
+        assertFalse(recorder.play(search, { target }, { _, _ -> true.also { saves++ } }, { false }))
+        assertEquals(0, saves)
+        assertFalse("no editor", recorder.play(steps, { null }, { _, _ -> true }, { true }))
+        var plays = 0
+        assertFalse(MacroRecorder.runUntilEndOfFile({ 9 }, { 0 }, { false.also { plays++ } }))
+        assertEquals(1, plays)
+    }
+
+    @Test fun playbackSkipsWhatCannotBeRecorded() = runBlocking {
         val target = Sent()
         val commands = mutableListOf<String>()
         val searches = mutableListOf<JsonObject>()
-        recorder.play(
+        val isDone = recorder.play(
             listOf(
                 MacroStep.scintilla(Sci.SCI_SETREADONLY, 1), MacroStep.text(Sci.SCI_SETTEXT, "zzz"),
                 MacroStep.scintilla(Sci.SCI_DOCUMENTEND), MacroStep.text(Sci.SCI_ADDTEXT, "é"),
                 MacroStep.command("orderFrontStandardAboutPanel:"), MacroStep.command("undo:"),
                 MacroStep(StepKind.SEARCH, search = JsonObject(emptyMap())),
             ),
-            { target }, { action, tag -> commands += "$action$tag" }, { searches += it },
+            { target }, { action, tag -> commands.add("$action$tag") }, { searches.add(it) },
         )
         assertEquals(listOf("${Sci.SCI_DOCUMENTEND} 0 0", "${Sci.SCI_ADDTEXT} 2 é"), target.messages)
         assertEquals(listOf("undo:0"), commands)
         assertEquals(1, searches.size)
-        assertFalse(recorder.isPlayingBack)
+        assertTrue(isDone)
     }
 
-    @Test fun runUntilTheEndVisitsEveryLineOnce() {
+    @Test fun runUntilTheEndVisitsEveryLineOnce() = runBlocking {
         var line = 0L
         var plays = 0
         MacroRecorder.runUntilEndOfFile({ 3 }, { line }, {
             plays++
             if (line < 2) line++
+            true
         })
         assertEquals(3, plays)
     }

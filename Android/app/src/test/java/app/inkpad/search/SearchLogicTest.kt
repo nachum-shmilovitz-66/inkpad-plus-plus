@@ -1,5 +1,6 @@
 package app.inkpad.search
 
+import app.inkpad.R
 import app.inkpad.generated.Sci
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -90,6 +91,12 @@ class SearchMessagesTest {
         assertNotNull(incrementalStatus(IncrementalSearch.Status.NOT_FOUND, null, null))
         assertEquals(listOf("2", "5"), incrementalStatus(IncrementalSearch.Status.FOUND, 2, 5)?.args)
         assertEquals(2, incrementalStatus(IncrementalSearch.Status.END_REACHED, 1, 5)?.args?.size)
+        // Right up to the limit, then only that there are more.
+        assertEquals(listOf("9,999", "10,000"), incrementalStatus(IncrementalSearch.Status.FOUND, 9_999, 10_000)?.args)
+        val many = Phrase.of(R.string.search_or_more, "10,000")
+        assertEquals(Phrase.of(R.string.search_nth_of, "3", many), incrementalStatus(IncrementalSearch.Status.FOUND, 3, 10_001))
+        assertEquals(many, incrementalStatus(IncrementalSearch.Status.FOUND, null, 10_001))
+        assertEquals(SearchMessages.tooComplex.text, incrementalStatus(IncrementalSearch.Status.GIVEN_UP, null, null))
     }
 
     @Test fun goToReadsLeadingDigits() {

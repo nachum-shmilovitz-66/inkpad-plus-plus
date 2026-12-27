@@ -23,6 +23,7 @@ import app.inkpad.help.HelpCard
 import app.inkpad.help.HelpFeature
 import app.inkpad.panels.PanelsFeature
 import app.inkpad.search.SearchFeature
+import app.inkpad.search.SearchMacroStep
 import app.inkpad.settings.AppTheme
 import app.inkpad.settings.SettingsFeature
 import app.inkpad.settings.SettingsLook
@@ -57,7 +58,7 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
         val features = listOf<Feature>(files, search, edit, settings, panels, help)
         features.forEach { it.register(window.commands) }
         window.features = features
-        search.onSearchPerformed = { edit.recordSearch(json.encodeToJsonElement(it).jsonObject) }
+        search.record = { step, run -> edit.recordSearch(json.encodeToJsonElement(step).jsonObject, run) }
         window.host = host
         settings.addAppearanceListener {
             window.recent.trim()
@@ -65,12 +66,14 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
         }
     }
 
-    private fun playSearch(step: JsonObject) {
-        try {
-            search.perform(json.decodeFromJsonElement(step))
+    private suspend fun playSearch(step: JsonObject): Boolean {
+        val known = try {
+            json.decodeFromJsonElement<SearchMacroStep>(step)
         } catch (_: IllegalArgumentException) {
             window.beep() // a step this version doesn't know
+            return true
         }
+        return search.play(known)
     }
 
     private fun text(id: Int) = window.context.getString(id)
@@ -90,8 +93,8 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     /** Something is open that Back closes before it leaves the app. */
     val takesBack: Boolean get() = window.features.any { it.takesBack }
 
-    /** True when a part of the app closed something of its own. */
-    fun onBack(): Boolean = window.features.any { it.onBack() }
+    /** True when a part of the app closed something of its own; a macro that plays is stopped before any panel closes. */
+    fun onBack(): Boolean = edit.onBack() || window.features.any { it.onBack() }
 
     fun onKey(event: KeyEvent): Boolean = edit.handleKey(event)
 

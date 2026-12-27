@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.text.Html
 import android.os.SystemClock
 import android.text.InputType
 import android.view.ActionMode
@@ -105,7 +106,11 @@ class ScintillaView(context: Context) : View(context) {
 
     // region Messages
 
-    fun send(message: Int, wParam: Long = 0, lParam: Long = 0): Long = if (isReleased) 0 else Engine.send(editor, message, wParam, lParam)
+    fun send(message: Int, wParam: Long = 0, lParam: Long = 0): Long = when {
+        isReleased -> 0
+        message == Sci.SCI_CUT || message == Sci.SCI_LINECUT -> cut(message)
+        else -> Engine.send(editor, message, wParam, lParam)
+    }
 
     fun send(message: Int, wParam: Int, lParam: Int = 0): Int = send(message, wParam.toLong(), lParam.toLong()).toInt()
 
@@ -577,7 +582,14 @@ class ScintillaView(context: Context) : View(context) {
 
     private fun command(key: Int, modifiers: Int): Boolean {
         finishComposing()
-        val handled = Engine.key(editor, key, modifiers)
+        // Scintilla's own keys for Cut and Cut Line delete without asking the clipboard.
+        val cutting = when {
+            key == Sci.SCK_DELETE && modifiers == Sci.SCMOD_SHIFT || key == 'X'.code && modifiers == Sci.SCMOD_CTRL -> Sci.SCI_CUT
+            key == 'L'.code && modifiers == Sci.SCMOD_CTRL -> Sci.SCI_LINECUT
+            else -> null
+        }
+        if (cutting != null) send(cutting)
+        val handled = cutting != null || Engine.key(editor, key, modifiers)
         if (handled) showsHandles = false
         reportSelection()
         return handled
@@ -853,11 +865,38 @@ class ScintillaView(context: Context) : View(context) {
 
     @Suppress("unused")
     private fun fromEngineSetClipboard(text: ByteArray) {
+        if (!isCutting) copy(text)
+    }
+
+    private fun copy(text: ByteArray): Boolean = try {
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, String(text, Charsets.UTF_8)))
+        true
+    } catch (_: RuntimeException) {
+        // Too large for the system's clipboard (about 1 MB): say so instead of failing silently.
+        onClipboardRefused?.invoke()
+        false
+    }
+
+    /** The clipboard already has the text that the engine is cutting. */
+    private var isCutting = false
+
+    /** The engine deletes the text whatever the clipboard says, so it goes there first, and stays when it was refused. */
+    private fun cut(message: Int): Long {
+        val text = when {
+            send(Sci.SCI_GETREADONLY) != 0L -> ByteArray(0)
+            message == Sci.SCI_CUT -> bytes(Sci.SCI_GETSELTEXT)
+            else -> {
+                val first = send(Sci.SCI_LINEFROMPOSITION, selectionStart)
+                val next = send(Sci.SCI_LINEFROMPOSITION, selectionEnd) + 1
+                utf8(send(Sci.SCI_POSITIONFROMLINE, first), if (next < send(Sci.SCI_GETLINECOUNT)) send(Sci.SCI_POSITIONFROMLINE, next) else length)
+            }
+        }
+        if (text.isNotEmpty() && !copy(text)) return 0
+        isCutting = true
         try {
-            clipboard.setPrimaryClip(ClipData.newPlainText(null, String(text, Charsets.UTF_8)))
-        } catch (_: RuntimeException) {
-            // Too large for the system's clipboard (about 1 MB): say so instead of failing silently.
-            onClipboardRefused?.invoke()
+            return Engine.send(editor, message, 0, 0)
+        } finally {
+            isCutting = false
         }
     }
 
@@ -865,10 +904,7 @@ class ScintillaView(context: Context) : View(context) {
     var onClipboardRefused: (() -> Unit)? = null
 
     @Suppress("unused")
-    private fun fromEngineClipboardText(): ByteArray? {
-        val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return null
-        return item.coerceToText(context)?.toString()?.toByteArray()
-    }
+    private fun fromEngineClipboardText(): ByteArray? = clipboard.primaryClip?.plainText()?.toByteArray()
 
     /** Asks for the kind only: reading the text itself makes Android 12 and later announce a paste. */
     @Suppress("unused")
@@ -907,3 +943,12 @@ class ScintillaView(context: Context) : View(context) {
         const val ACCESSIBLE_TEXT = 20_000L
     }
 }
+
+/**
+ * The text a clip carries itself; null when it has none. Never what its address leads to (coerceToText would read that):
+ * the app behind the address could keep the main thread waiting, or send text without end.
+ */
+internal fun ClipData.plainText(): String? = if (itemCount > 0) getItemAt(0).let { plainText(it.text, it.htmlText) } else null
+
+internal fun plainText(text: CharSequence?, html: String?): String? =
+    text?.toString() ?: html?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }

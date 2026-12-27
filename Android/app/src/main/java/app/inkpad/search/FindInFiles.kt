@@ -35,13 +35,19 @@ class FindInFilesJob(
     private val isCancelled: () -> Boolean = { false },
 ) {
     sealed interface Outcome {
-        data class Found(val block: SearchResultsBlock) : Outcome
+        /** The expression takes too long for these files: they were not searched to their end, and nothing in them is replaced. */
+        val givenUp: List<String> get() = emptyList()
+
+        data class Found(val block: SearchResultsBlock, override val givenUp: List<String> = emptyList()) : Outcome
 
         /**
          * [failed] could not be written and are as before; [damaged] were partly written; [unsaved] are
          * open and hold the replacements but are not saved.
          */
-        data class Replaced(val count: Int, val failed: List<String>, val damaged: List<String>, val unsaved: List<String>) : Outcome
+        data class Replaced(
+            val count: Int, val failed: List<String>, val damaged: List<String>, val unsaved: List<String>,
+            override val givenUp: List<String> = emptyList(),
+        ) : Outcome
         data object InvalidRegex : Outcome
     }
 
@@ -53,6 +59,7 @@ class FindInFilesJob(
     private val failed = ArrayList<String>()
     private val damaged = ArrayList<String>()
     private val unsaved = ArrayList<String>()
+    private val givenUp = ArrayList<String>()
 
     private class Loaded(val utf8: ByteArray, val encoding: TextEncoding)
 
@@ -74,9 +81,9 @@ class FindInFilesJob(
     }
 
     private fun outcome(): Outcome {
-        if (replacement != null) return Outcome.Replaced(replaced, failed, damaged, unsaved)   // a cancelled run reports what it did
+        if (replacement != null) return Outcome.Replaced(replaced, failed, damaged, unsaved, givenUp)   // a cancelled run reports what it did
         val header = SearchResultsFormat.searchHeader(texts, text, hits, results.size, files.size, false, options)
-        return Outcome.Found(SearchResultsBlock(header, results, hits))
+        return Outcome.Found(SearchResultsBlock(header, results, hits), givenUp)
     }
 
     private fun openDocument(id: String): OpenDocument? =
@@ -110,6 +117,7 @@ class FindInFilesJob(
             val address = (open?.uri ?: tree.uri(id)).toString()
             when (val outcome = engine.findAll(text, options, path, address, texts)) {
                 SearchEngine.FindAllOutcome.InvalidRegex -> return false
+                SearchEngine.FindAllOutcome.TooComplex -> givenUp += path
                 is SearchEngine.FindAllOutcome.Found -> if (outcome.hits.isNotEmpty()) {
                     val count = outcome.hits.sumOf { it.ranges.size }
                     results += SearchResultsFile(path, address, texts.fileHeader(path, count), outcome.hits)
@@ -126,6 +134,10 @@ class FindInFilesJob(
         }
         val count = when (val outcome = engine.replaceAll(text, replacement, options)) {
             SearchEngine.AllOutcome.InvalidRegex -> return false
+            SearchEngine.AllOutcome.TooComplex -> {
+                givenUp += path   // half replaced in the job's own editor, as before in an open one: neither is written
+                return true
+            }
             SearchEngine.AllOutcome.ReadOnly -> 0
             is SearchEngine.AllOutcome.Done -> outcome.count
         }

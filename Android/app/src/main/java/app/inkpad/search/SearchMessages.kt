@@ -38,6 +38,8 @@ object SearchMessages {
     val endReached = status(SearchStatusKind.WRAPPED, R.string.search_end_reached)
     val topReached = status(SearchStatusKind.WRAPPED, R.string.search_top_reached)
     val invalidRegex = status(SearchStatusKind.NOT_FOUND, R.string.search_invalid_regex)
+    val tooComplex = status(SearchStatusKind.NOT_FOUND, R.string.search_too_complex)
+    val replaceAllTooComplex = status(SearchStatusKind.NOT_FOUND, R.string.search_replace_all_too_complex)
     val regexBackward = status(SearchStatusKind.NOT_FOUND, R.string.search_regex_backward)
 
     private fun counted(plural: Int, n: Int, vararg args: Any) = SearchStatus(SearchStatusKind.MESSAGE, Phrase.count(plural, n, *args))

@@ -1,9 +1,12 @@
 package app.inkpad.edit
 
+import android.util.Log
 import app.inkpad.EditorHost
 import app.inkpad.editorTest
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import kotlin.random.Random
+import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -179,6 +182,55 @@ class EditCommandsDeviceTest {
         comment("/* a */ b /* c */", "a b c", 0, 17) { blockUncomment(c) }
         comment("a /* é */", "a é", 0, 10) { blockUncomment(c) }
         comment("x", "# x") { blockComment(CommentTokens(line = "#")) }
+        comment("/* */x", "x", 0, 6) { blockUncomment(c) }
+    }
+
+    /** What Block Uncomment did when it read the whole text again for each comment. */
+    private fun EditorHost.uncommentSlowly() {
+        for (turn in 0 until 1000) {
+            val now = view.utf8().toString(Charsets.ISO_8859_1)
+            val (from, to) = view.selectionStart.toInt() to view.selectionEnd.toInt()
+            fun last(token: String, before: Int) = if (before < 2) -1 else now.lastIndexOf(token, before - 2)
+            fun enclosing(p: Int): Pair<Int, Int>? {
+                val open = last("/*", p)
+                val close = if (open < 0) -1 else now.indexOf("*/", maxOf(p, open + 2))
+                val next = now.indexOf("/*", p)
+                return if (close < 0 || last("*/", p) > open || next in 0 until close) null else open to close
+            }
+            val first = now.indexOf("/*", from)
+            val inside = if (first < 0 || first >= to) -1 else now.indexOf("*/", first + 2)
+            val (open, close) = enclosing(from) ?: enclosing(to) ?: if (inside < 0) return else first to inside
+            val end = if (close > open + 2 && now[close - 1] == ' ') close - 1 else close
+            val start = if (open + 2 < end && now[open + 2] == ' ') open + 3 else open + 2
+            view.send(Sci.SCI_DELETERANGE, end.toLong(), close + 2L - end)
+            view.send(Sci.SCI_DELETERANGE, open.toLong(), start.toLong() - open)
+        }
+    }
+
+    @Test fun uncommentingFindsWhatReadingTheTextAgainWouldFind() = editorTest {
+        val random = Random(7)
+        val pieces = listOf("/*", "*/", "/* ", " */", "/", "*", " ", "a", "é", "\n")
+        repeat(1500) {
+            val original = List(random.nextInt(1, 25)) { pieces.random(random) }.joinToString("")
+            val ends = List(2) { random.nextInt(original.length + 1) }.map { original.take(it).toByteArray().size.toLong() }.sorted()
+            fun result(work: () -> Unit): Pair<String, Pair<Long, Long>> {
+                text = original
+                select(ends[0], ends[1])
+                work()
+                return text to selection()
+            }
+            assertEquals("$original $ends", result { uncommentSlowly() }, result { EditCommands(view).blockUncomment(c) })
+        }
+    }
+
+    @Test fun uncommentingALargeTextReadsItOnce() = editorTest {
+        text = "/* a comment */ and some code that follows it\n".repeat(400_000)
+        view.send(Sci.SCI_SELECTALL)
+        val time = measureTimeMillis { EditCommands(view).blockUncomment(c) }
+        Log.i("EditPerf", "uncomment 1000 of 400,000 comments in ${view.length shr 20} MB: $time ms")
+        assertTrue(text.startsWith("a comment and some code"))
+        assertEquals("a thousand at a time", 399_000, Regex.fromLiteral("/*").findAll(text).count())
+        assertTrue("$time ms", time < 10_000)
     }
 
     @Test fun beginEndSelect() = editorTest {

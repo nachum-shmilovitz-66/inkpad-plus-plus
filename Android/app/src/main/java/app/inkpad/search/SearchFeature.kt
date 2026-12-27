@@ -20,6 +20,8 @@ import app.inkpad.engine.MarkIndicator
 import app.inkpad.files.DocumentFiles
 import app.inkpad.generated.Sci
 import java.io.File
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** The Search menu: find, replace, find in files, mark, incremental search, results, Go To, styles and bookmarks. */
 class SearchFeature(
@@ -40,15 +42,14 @@ class SearchFeature(
     val incremental = IncrementalModel(bench)
     val goTo = GoToModel(bench)
 
-    /** Hears of the dialog operations a macro records. */
-    var onSearchPerformed: ((SearchMacroStep) -> Unit)?
-        get() = find.onRecord
-        set(value) {
-            find.onRecord = value
-        }
+    /** Runs the panel's searches, after a macro being recorded has taken them down. */
+    var record: (step: SearchMacroStep, run: () -> Unit) -> Unit by find::record
 
-    /** Replays a recorded dialog operation; [done] runs when it has finished (Find in Files takes a while). */
-    fun perform(step: SearchMacroStep, done: () -> Unit = {}) = find.perform(step, done)
+    /** Replays a recorded search to its end, questions and files included; false when it was cancelled or given up. */
+    suspend fun play(step: SearchMacroStep): Boolean = suspendCancellableCoroutine { waiting ->
+        waiting.invokeOnCancellation { find.cancelFindInFiles() }
+        find.perform(step) { if (waiting.isActive) waiting.resume(it) }
+    }
 
     /** Frees the results panel's editor. */
     override fun release() = results.release()
@@ -163,7 +164,7 @@ class SearchFeature(
 
     override fun register(commands: CommandRegistry) {
         fun add(action: String, title: Int, shortcut: Shortcut? = null, category: Int = R.string.search_menu, tag: Int = 0, run: () -> Unit) =
-            commands.register(action, title, category, shortcut, tag, run)
+            commands.register(action, title, category, shortcut, tag, run = run)
         fun f(number: Int, shift: Boolean = false) = Shortcut.plain(Shortcut.f(number), shift)
 
         add("showFindPanel:", R.string.search_find_command, Shortcut.ctrl("f")) { find.show(FindReplaceModel.Tab.FIND) }
@@ -221,8 +222,8 @@ class SearchFeature(
         add("cutBookmarkedLines:", R.string.search_cut_bookmarked, category = bookmark) {
             editing {
                 if (bookmarkedLines.isEmpty()) return@editing
-                clipboard.copy(bookmarkedLinesText())
-                removeBookmarkedLines()
+                // What the clipboard refused stays in the document.
+                if (clipboard.copy(bookmarkedLinesText())) removeBookmarkedLines()
             }
         }
         add("copyBookmarkedLines:", R.string.search_copy_bookmarked, category = bookmark) {

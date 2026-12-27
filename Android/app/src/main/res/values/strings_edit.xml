@@ -114,6 +114,9 @@
     <string name="edit_macro_trim_save">Trim Trailing Space and Save</string>
     <string name="edit_macro_recording">Recording a macro</string>
     <string name="edit_macro_stopped">Macro recording stopped</string>
+    <string name="edit_macro_playing">Playing a macro…</string>
+    <string name="edit_macro_stop_playing">Stop</string>
+    <string name="edit_macro_cut_short">The macro was stopped before its end</string>
     <string name="edit_macro_run_title">Run a Macro Multiple Times</string>
     <string name="edit_macro_to_run">Macro to run</string>
     <string name="edit_macro_current">Current recorded macro</string>

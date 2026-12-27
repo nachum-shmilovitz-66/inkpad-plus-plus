@@ -152,6 +152,21 @@ class FindInFilesTest {
         assertEquals(1, outcome.count)
         assertEquals(listOf("y", "x"), listOf(tree.text("a.txt"), tree.text("b.txt")))
     }
+
+    @Test fun aFileTheExpressionTakesTooLongForIsListedAndNotWritten() {
+        val hard = "x x " + "a".repeat(60)
+        val tree = tree("a.txt" to hard, "b.txt" to "x", "open.txt" to hard)
+        val document = open(tree, "open.txt", hard)
+        val regex = SearchOptions(mode = SearchMode.REGEX)
+        val outcome = run(tree, "x|(a+)+b", "y", regex) as FindInFilesJob.Outcome.Replaced
+        assertEquals(listOf("folder/a.txt", "folder/open.txt"), outcome.givenUp)
+        assertEquals(1, outcome.count)
+        assertEquals(listOf("b.txt"), tree.writes)
+        assertEquals(hard, onMain { document.text })
+        assertTrue(saved.isEmpty())
+        val found = run(tree, "x|(a+)+b", options = regex) as FindInFilesJob.Outcome.Found
+        assertEquals(outcome.givenUp, found.givenUp)
+    }
 }
 
 /** A tree behind a provider, asked as the system's picker hands folders out. */
