@@ -17,6 +17,7 @@ import app.inkpad.files.StalledException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -138,6 +139,33 @@ class DocumentFilesTest {
         assertThrows(StalledException::class.java) { runBlocking { patience.run(Dispatchers.IO) { Thread.sleep(700) } } }
         assertThrows(IOException::class.java) { files.write(uri, "new".toByteArray(), patience) }
         assertEquals("the old and longer text", provider.file.readText())
+    }
+
+    @Test fun aSaveThatHangsWhileOpeningKeepsLaterOnesAwayUntilItEnds() {
+        val answer = CountDownLatch(1)
+        provider.onWrite = { answer.await() }
+        fun save(text: String) = runBlocking { Patience(300).run(Dispatchers.IO, "write test") { files.write(uri, text.toByteArray(), it) } }
+        try {
+            assertThrows(StalledException::class.java) { save("first") }
+            assertThrows("it would be emptied when the first one goes on", StalledException::class.java) { save("second") }
+        } finally {
+            answer.countDown()
+        }
+        provider.onWrite = {}
+        // The first save opens the file now, which may empty it, and ends.
+        val end = System.currentTimeMillis() + 10_000
+        while (true) {
+            try {
+                save("third")
+                break
+            } catch (e: StalledException) {
+                if (System.currentTimeMillis() > end) throw e
+            }
+        }
+        assertEquals("third", provider.file.readText())
+        Thread.sleep(300)
+        assertEquals("third", provider.file.readText())
+        assertEquals("the old and longer text", files.leftoverCopies().single().readText())
     }
 
     @Test fun aProvidersNameIsCutAndPlain() {

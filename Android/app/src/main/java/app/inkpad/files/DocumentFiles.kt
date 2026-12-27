@@ -91,14 +91,14 @@ class DocumentFiles(
             val hasCopy = copyTo(copy, uri, patience)
             patience.step()
             try {
-                guarded { overwrite(uri) { bytes.inputStream().copyTo(it, patience) } }
+                guarded { overwrite(uri, patience) { bytes.inputStream().copyTo(it, patience) } }
             } catch (e: NotOpenedException) {
                 forget(copy)
                 throw SaveException(restored = true, e)
             } catch (e: IOException) {
                 // Given up: the user may have saved again, so the old contents only stay as a copy.
                 val restored = hasCopy && !patience.isOver && try {
-                    guarded { overwrite(uri) { out -> copy.inputStream().use { it.copyTo(out, patience) } } }
+                    guarded { overwrite(uri, patience) { out -> copy.inputStream().use { it.copyTo(out, patience) } } }
                     true
                 } catch (_: IOException) {
                     false
@@ -136,10 +136,10 @@ class DocumentFiles(
         }
     }
 
-    /** Gives back access to picked documents that nothing lists any more: Android keeps a limited number. Folders stay. */
-    fun releaseAccess(keep: Set<String>) {
+    /** Gives back access to picked documents, except those to [keep]: Android keeps a limited number. Folders stay. */
+    fun releaseAccess(keep: (String) -> Boolean) {
         for (permission in resolver.persistedUriPermissions) {
-            if (permission.uri.toString() in keep || DocumentsContract.isTreeUri(permission.uri)) continue
+            if (keep(permission.uri.toString()) || DocumentsContract.isTreeUri(permission.uri)) continue
             val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
                 (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
             try {
@@ -162,7 +162,7 @@ class DocumentFiles(
         } ?: return false
         try {
             copy.parentFile?.mkdirs()
-            guarded { input.use { copy.outputStream().use { out -> it.copyTo(out, patience, TextFile.MAXIMUM_OPEN_SIZE) } } }
+            guarded { input.use { copy.outputStream().use { out -> it.copyTo(out, patience, LARGEST_COPY) } } }
             return true
         } catch (e: IOException) {
             forget(copy)
@@ -170,7 +170,7 @@ class DocumentFiles(
         }
     }
 
-    private fun overwrite(uri: Uri, write: (OutputStream) -> Unit) {
+    private fun overwrite(uri: Uri, patience: Patience, write: (OutputStream) -> Unit) {
         var refused: Exception? = null
         // "w" does not promise to shorten a longer file, and some providers know only that mode.
         for (mode in listOf("rwt", "wt", "w")) {
@@ -183,7 +183,10 @@ class DocumentFiles(
                 refused = e
                 null
             } ?: continue
-            descriptor.use { write(it, write) }
+            descriptor.use {
+                patience.step()   // opening is where a provider hangs, and the next thing is to empty the file
+                write(it, write)
+            }
             return
         }
         throw NotOpenedException(refused)
@@ -244,6 +247,9 @@ class DocumentFiles(
 
     companion object {
         private const val LONGEST_NAME = 255
+
+        /** Files too large to open can still be saved over: a text grows, and UTF-16 doubles it. But a provider's file may have no end. */
+        private const val LARGEST_COPY = 4 * TextFile.MAXIMUM_OPEN_SIZE
 
         /** The copies of saves that are under way, of every instance. */
         private val inUse: MutableSet<File> = ConcurrentHashMap.newKeySet()

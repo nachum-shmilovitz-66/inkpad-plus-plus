@@ -32,6 +32,18 @@ class PatienceTest {
         assertThrows(StalledException::class.java) { patience.step() }
     }
 
+    @Test fun worksOfOneNameFollowEachOther() = runBlocking {
+        val first = CountDownLatch(1)
+        assertThrows(StalledException::class.java) { runBlocking { Patience(100).run(Dispatchers.IO, "a") { first.await() } } }
+        // The one left behind still holds the name; others go on.
+        assertThrows(StalledException::class.java) { runBlocking { Patience(100).run(Dispatchers.IO, "a") { } } }
+        assertEquals("b", Patience(100).run(Dispatchers.IO, "b") { "b" })
+        first.countDown()
+        assertEquals("a", Patience(2000).run(Dispatchers.IO, "a") { "a" })
+        assertThrows(IOException::class.java) { runBlocking { Patience().run(Dispatchers.IO, "a") { throw IOException("no") } } }
+        assertEquals("a failure frees the name too", "a", Patience(2000).run(Dispatchers.IO, "a") { "a" })
+    }
+
     @Test fun slowWorkThatGoesOnIsWaitedFor() = runBlocking {
         val result = Patience(400).run(Dispatchers.IO) { patience ->
             repeat(8) {

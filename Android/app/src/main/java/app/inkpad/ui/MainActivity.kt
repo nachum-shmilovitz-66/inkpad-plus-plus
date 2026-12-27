@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity(), WindowHost {
             else -> return
         }
         // Only what the other app lends through its provider: a file: address or Inkpad's own provider would name Inkpad's own files.
-        val lent = files.filter { it.scheme == "content" && it.authority.orEmpty().substringAfter('@').let { !it.startsWith("$packageName.") } }
+        val lent = files.filter { it.scheme == "content" && it.authority.orEmpty().substringAfterLast('@').let { !it.startsWith("$packageName.") } }
             .distinct().take(MOST_FILES)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         when {

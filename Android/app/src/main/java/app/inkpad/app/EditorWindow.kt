@@ -42,6 +42,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.resume
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -332,7 +333,13 @@ class EditorWindow(
             shown(uri)?.also(::focus) ?: run {
                 val reused = active.takeIf { it.isPristine }
                 val document = reused ?: forFile()
-                document.show(loaded.text, uri, loaded.name, loaded.disk, loaded.digest)
+                try {
+                    document.show(loaded.text, uri, loaded.name, loaded.disk, loaded.digest)
+                } catch (_: OutOfMemoryError) {
+                    if (reused == null) document.close() else discard(reused)
+                    showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_no_memory, loaded.name))
+                    return null
+                }
                 if (reused == null) add(document, activeView)
                 recent.record(RecentFile(uri.toString(), loaded.name, uri.folderLabel))
                 activeChanged()
@@ -346,9 +353,13 @@ class EditorWindow(
         class Failed(val message: String) : Loading
     }
 
+    /** The files asked for in this run: the access to them stays, also while they are in no list yet. */
+    private val opened: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** Not one at a time with the other work on files: a provider that never answers must not keep the user from saving. */
     private suspend fun loadAside(uri: Uri): Loading {
         working++
+        opened += uri.toString()
         try {
             return load(uri)
         } finally {
@@ -469,7 +480,8 @@ class EditorWindow(
         var name = document.name
         try {
             val text = document.view.utf8()
-            val (disk, digest) = Patience().run(io) {
+            // One at a time in the whole app, not only in this window.
+            val digest = Patience().run(io, "write ${target.documentKey}") {
                 // Encoded in full before the file is touched: a text that does not fit leaves it as it was.
                 val bytes = TextFile.encode(text, encoding)
                 if (!isOwn) {
@@ -477,8 +489,10 @@ class EditorWindow(
                     name = files.name(target)
                 }
                 files.write(target, bytes, it)
-                (files.look(target) as? FileLook.Found)?.snapshot to digest(bytes)
+                digest(bytes)
             }
+            // The text is in the file, also when its provider stops answering now.
+            val disk = (lookAt(target) as? FileLook.Found)?.snapshot
             // The text is in the file; its editor is gone with the window.
             if (document.isClosed) return@withContext null
             document.saved(target, name, encoding, edits, disk, digest)
@@ -495,6 +509,13 @@ class EditorWindow(
         recent.record(RecentFile(target.toString(), name, target.folderLabel))
         if (document === active.owner) activeChanged() else saveSession()
         null
+    }
+
+    /** Size and time of the file, for as long as its provider answers. */
+    private suspend fun lookAt(uri: Uri): FileLook = try {
+        Patience(Patience.SHORT).run(io, "look ${uri.documentKey}") { files.look(uri) }
+    } catch (_: StalledException) {
+        FileLook.Unknown
     }
 
     suspend fun saveAll() {
@@ -516,7 +537,13 @@ class EditorWindow(
             val isDone = fileWork.withLock {
                 if (owner.isClosed || owner.uri != uri) return
                 // The same edits and no save in between: what was read is still what the user asked for.
-                (owner.edits == edits && owner.digest === digest).also { if (it) owner.reload(loaded.text, loaded.disk, loaded.digest) }
+                try {
+                    (owner.edits == edits && owner.digest === digest).also { if (it) owner.reload(loaded.text, loaded.disk, loaded.digest) }
+                } catch (_: OutOfMemoryError) {
+                    // Without its text it must not stay: it would be saved over the file.
+                    discard(owner)
+                    return showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_no_memory, loaded.name))
+                }
             }
             // Something was typed while the file was read: that is the user's to give up.
             if (isDone || owner.isModified && !confirmsReload(owner)) return
@@ -552,7 +579,7 @@ class EditorWindow(
     /** File › Recent Files; a file that is gone leaves the list. */
     fun openRecent(file: RecentFile) {
         val uri = Uri.parse(file.uri)
-        scope.launch { if (openFile(uri) == null && withContext(io) { files.look(uri) } == FileLook.Gone) recent.remove(file.uri) }
+        scope.launch { if (openFile(uri) == null && lookAt(uri) == FileLook.Gone) recent.remove(file.uri) }
     }
 
     /** Hands the text to another app, as a copy named like the document. */
@@ -617,6 +644,13 @@ class EditorWindow(
         activeChanged()
     }
 
+    /** Closes a document that lost its text for want of memory, in both views. */
+    private fun discard(document: Document) {
+        val twin = document.twin
+        remove(document)
+        twin?.let(::remove)
+    }
+
     // endregion
     // region Changes by other programs
 
@@ -639,7 +673,7 @@ class EditorWindow(
         val before = document.disk
         val known = document.digest
         val (found, now) = try {
-            Patience().run(io) {
+            Patience().run(io, "look ${uri.documentKey}") {
                 val found = files.look(uri)
                 // A new time alone is no change: some providers set it later, on their own.
                 found to if (found is FileLook.Found && before != null && found.snapshot != before) digestOf(uri, it) else null
@@ -804,7 +838,14 @@ class EditorWindow(
                 panes[view].tabs = panes[view].tabs.move(panes[view].tabs.items.lastIndex, place)
                 document
             }
-            target.restoreUnsaved(text, entry)
+            try {
+                target.restoreUnsaved(text, entry)
+            } catch (_: OutOfMemoryError) {
+                withContext(io) { recover(listOf(entry)) }
+                putAside += recoveredName(entry)
+                discard(target)
+                continue
+            }
             if (entry.isActive) {
                 actives[view] = target
                 if (entry.hasFocus) focused = view
@@ -844,7 +885,12 @@ class EditorWindow(
             return null
         }
         val document = forFile()
-        document.show(loaded.text, uri, loaded.name, loaded.disk, loaded.digest)
+        try {
+            document.show(loaded.text, uri, loaded.name, loaded.disk, loaded.digest)
+        } catch (_: OutOfMemoryError) {
+            document.close()
+            return null
+        }
         add(document, view)
         return document
     }
@@ -960,11 +1006,10 @@ class EditorWindow(
     /** [session]'s files count as used: one that can't be read now, with its provider offline, may be back tomorrow. */
     private fun releaseUnusedAccess(session: SessionState?) {
         scope.launch {
-            // Not while a file is being opened: it is in no list yet.
             fileWork.withLock {
                 val last = (session?.documents.orEmpty() + session?.subDocuments.orEmpty()).map { it.path }
                 val used = (allDocuments.mapNotNull { it.uri?.toString() } + recent.files.map { it.uri } + last).toSet()
-                withContext(io) { files.releaseAccess(used) }
+                withContext(io) { files.releaseAccess { it in used || it in opened } }
             }
         }
     }
@@ -994,7 +1039,12 @@ class EditorWindow(
             return showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_no_memory, file.name))
         }
         val document = newDocument()
-        document.showUnsaved(text.utf8)
+        try {
+            document.showUnsaved(text.utf8)
+        } catch (_: OutOfMemoryError) {
+            discard(document)
+            return showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_no_memory, file.name))
+        }
         keepUnsaved(now = true)
         if (document.keptEdits == document.edits) withContext(io) { file.delete() }
         // A copy of a cut-off save has a folder of its own; one with more in it stays.
