@@ -720,6 +720,15 @@ class ScintillaView(context: Context) : View(context) {
             Engine.key(editor, Sci.SCK_BACK, 0)
             return
         }
+        if (after == 0 && selectionStart == selectionEnd && Engine.composingLength(editor) == 0 && send(Sci.SCI_GETSELECTIONS) == 1L) {
+            // A keyboard's "delete word": as the keys would do it, so that a macro records it.
+            val start = move(selectionStart, -before)
+            if (send(Sci.SCI_COUNTCHARACTERS, start, selectionEnd) in 1..LONGEST_WORD) {
+                while (selectionStart > start) send(Sci.SCI_CHARLEFTEXTEND)
+                Engine.key(editor, Sci.SCK_BACK, 0)
+                return
+            }
+        }
         // Around the selection and the composed text, which both stay.
         val end = selectionEnd
         val start = selectionStart - Engine.composingLength(editor)
@@ -876,6 +885,7 @@ class ScintillaView(context: Context) : View(context) {
     // endregion
 
     private companion object {
+        const val LONGEST_WORD = 256
         // Places in the scroll state (Jni.cpp, ScrollState).
         const val X = 0
         const val Y = 1

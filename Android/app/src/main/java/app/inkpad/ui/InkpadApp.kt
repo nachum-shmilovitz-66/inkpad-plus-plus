@@ -8,14 +8,17 @@ import app.inkpad.app.Document
 import app.inkpad.app.EditorWindow
 import app.inkpad.app.Feature
 import app.inkpad.app.WindowMenus
+import app.inkpad.commands.ShortcutKeys
 import app.inkpad.commands.SubmenuEntry
+import app.inkpad.edit.EditFeature
 
 /** The parts of the app put together: one window, its menus, bars and docks. */
 class InkpadApp(private val window: EditorWindow) : Chrome {
     private val files = WindowMenus(window)
+    private val edit = EditFeature(window)
 
     init {
-        val features = listOf<Feature>(files)
+        val features = listOf<Feature>(files, edit)
         features.forEach { it.register(window.commands) }
         window.features = features
     }
@@ -33,10 +36,12 @@ class InkpadApp(private val window: EditorWindow) : Chrome {
     /** True when a part of the app closed something of its own. */
     fun onBack(): Boolean = window.features.any { it.onBack() }
 
-    fun onKey(event: KeyEvent): Boolean = false
+    fun onKey(event: KeyEvent): Boolean = edit.handleKey(event)
 
     override fun menus(): List<SubmenuEntry> = listOf(
         SubmenuEntry(text(R.string.menu_file)) { files.fileMenu() },
+        SubmenuEntry(text(R.string.menu_edit)) { edit.editMenu() },
+        SubmenuEntry(text(R.string.menu_macro)) { edit.macroMenu() },
         SubmenuEntry(text(R.string.menu_view)) { files.viewEntries() },
         SubmenuEntry(text(R.string.menu_encoding)) { files.encodingMenu() },
     )
@@ -50,7 +55,7 @@ class InkpadApp(private val window: EditorWindow) : Chrome {
     @Composable
     override fun Gear() = Unit
 
-    override fun describe(id: String): String? = null
+    override fun describe(id: String): String? = window.commands.shortcut(id)?.let(ShortcutKeys::describe)
 
     override fun statusMenu(field: StatusField): Menu? = when (field) {
         StatusField.ENCODING -> Menu(text(R.string.menu_encoding), files::encodingMenu)
