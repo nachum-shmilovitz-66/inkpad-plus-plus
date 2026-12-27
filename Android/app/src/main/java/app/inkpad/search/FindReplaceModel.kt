@@ -13,11 +13,12 @@ import app.inkpad.app.list
 import app.inkpad.app.setList
 import app.inkpad.engine.MarkIndicator
 import app.inkpad.engine.ScintillaView
+import app.inkpad.files.Patience
+import app.inkpad.files.StalledException
 import app.inkpad.generated.Sci
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /**
@@ -77,7 +78,7 @@ class FindReplaceModel(
     /** A Find in Files run is going on. */
     var isRunning by mutableStateOf(false)
         private set
-    private var cancelled = AtomicBoolean()
+    private var cancelled = Job()
 
     /** Runs a search of the panel, after a macro being recorded has taken it down. */
     var record: (step: SearchMacroStep, run: () -> Unit) -> Unit = { _, run -> run() }
@@ -96,7 +97,7 @@ class FindReplaceModel(
         bench.values[OPTIONS_KEY] = json.encodeToString(options)
     }
 
-    private val editor: ScintillaView? get() = bench.active.view.takeIf { it.takesInput && !it.isReleased }
+    private val editor: ScintillaView? get() = bench.active.view.takeIf { !it.isReleased }
 
     // region Opening
 
@@ -146,21 +147,21 @@ class FindReplaceModel(
 
     private fun execute(step: SearchMacroStep, done: (Boolean) -> Unit = {}) {
         isGivenUp = false
-        when (step.operation) {
-            SearchMacroStep.Operation.FIND_NEXT -> findNext(step = step)
-            SearchMacroStep.Operation.FIND_PREVIOUS -> findNext(reversed = true, step = step)
-            SearchMacroStep.Operation.REPLACE -> replace(step)
-            SearchMacroStep.Operation.REPLACE_ALL -> replaceAll(step)
-            SearchMacroStep.Operation.COUNT -> count(step)
-            SearchMacroStep.Operation.MARK_ALL -> markAll(step)
-            SearchMacroStep.Operation.CLEAR_MARKS -> clearMarks(step)
-            SearchMacroStep.Operation.FIND_ALL_IN_CURRENT -> findAll(false, step)
-            SearchMacroStep.Operation.FIND_ALL_IN_OPENED -> findAll(true, step)
+        val work: () -> Unit = when (step.operation) {
+            SearchMacroStep.Operation.FIND_NEXT -> ({ findNext(step = step) })
+            SearchMacroStep.Operation.FIND_PREVIOUS -> ({ findNext(reversed = true, step = step) })
+            SearchMacroStep.Operation.REPLACE -> ({ replace(step) })
+            SearchMacroStep.Operation.REPLACE_ALL -> ({ replaceAll(step) })
+            SearchMacroStep.Operation.COUNT -> ({ count(step) })
+            SearchMacroStep.Operation.MARK_ALL -> ({ markAll(step) })
+            SearchMacroStep.Operation.CLEAR_MARKS -> ({ clearMarks(step) })
+            SearchMacroStep.Operation.FIND_ALL_IN_CURRENT -> ({ findAll(false, step) })
+            SearchMacroStep.Operation.FIND_ALL_IN_OPENED -> ({ findAll(true, step) })
             SearchMacroStep.Operation.REPLACE_ALL_IN_OPENED -> return replaceAllInOpened(step, done)
             SearchMacroStep.Operation.FIND_IN_FILES -> return findInFiles(false, step, done)
             SearchMacroStep.Operation.REPLACE_IN_FILES -> return findInFiles(true, step, done)
         }
-        done(!isGivenUp)
+        done(bench.commands.inMemory { work().let { !isGivenUp } })
     }
 
     /** Return in a field, or the keyboard's Search key: the tab's main command; Shift searches backward. */
@@ -251,7 +252,7 @@ class FindReplaceModel(
         val text = step.findText
         if (text.isEmpty()) return
         val documents = (if (inOpenedDocuments) bench.openDocuments else listOf(bench.active))
-            .filter { it.view.takesInput && !it.view.isReleased }
+            .filter { !it.view.isReleased }
         if (documents.isEmpty()) return
         remember(text)
         val opts = if (inOpenedDocuments) step.options.copy(inSelection = false) else step.options
@@ -284,31 +285,35 @@ class FindReplaceModel(
         val ask = bench.values.bool("confirmReplaceInAllOpened", true)
         confirmed(ask, Phrase.of(R.string.search_confirm_opened), R.string.search_replace_all, { done(false) }) {
             remember(step.findText, step.replaceText)
-            val opts = step.options.copy(inSelection = false, wrapAround = true)
-            var total = 0
-            val givenUp = ArrayList<String>()
-            for (document in bench.openDocuments) {
-                val view = document.view
-                if (!view.takesInput || view.isReleased) continue
-                when (val outcome = SearchEngine(view).replaceAll(step.findText, step.replaceText, opts)) {
-                    SearchEngine.AllOutcome.InvalidRegex -> {
-                        reportInvalidRegex()
-                        done(true)
-                        return@confirmed
-                    }
-                    SearchEngine.AllOutcome.TooComplex -> givenUp += document.name
-                    is SearchEngine.AllOutcome.Done -> total += outcome.count
-                    SearchEngine.AllOutcome.ReadOnly -> {}
-                }
-            }
-            if (total == 0 && givenUp.isNotEmpty()) {
-                reportReplaceGivenUp()
-            } else {
-                report(SearchMessages.replacedInOpenedFiles(total))
-                showProblems(R.string.search_not_replaced to givenUp)
-            }
-            done(givenUp.isEmpty())
+            done(bench.commands.inMemory { replaceInEach(step) })
         }
+    }
+
+    /** False when the search was given up in one of the documents. */
+    private fun replaceInEach(step: SearchMacroStep): Boolean {
+        val opts = step.options.copy(inSelection = false, wrapAround = true)
+        var total = 0
+        val givenUp = ArrayList<String>()
+        for (document in bench.openDocuments) {
+            val view = document.view
+            if (view.isReleased) continue
+            when (val outcome = SearchEngine(view).replaceAll(step.findText, step.replaceText, opts)) {
+                SearchEngine.AllOutcome.InvalidRegex -> {
+                    reportInvalidRegex()
+                    return true
+                }
+                SearchEngine.AllOutcome.TooComplex -> givenUp += document.name
+                is SearchEngine.AllOutcome.Done -> total += outcome.count
+                SearchEngine.AllOutcome.ReadOnly -> {}
+            }
+        }
+        if (total == 0 && givenUp.isNotEmpty()) {
+            reportReplaceGivenUp()
+        } else {
+            report(SearchMessages.replacedInOpenedFiles(total))
+            showProblems(R.string.search_not_replaced to givenUp)
+        }
+        return givenUp.isEmpty()
     }
 
     /** Asks first when [ask]; [no] runs when the user says no. The safest answer is last. */
@@ -370,7 +375,7 @@ class FindReplaceModel(
     // endregion
     // region Find in Files
 
-    fun cancelFindInFiles() = cancelled.set(true)
+    fun cancelFindInFiles() = cancelled.cancel()
 
     /** Find All / Replace in Files: every file under the folder that matches Filters. */
     private fun findInFiles(replacing: Boolean, step: SearchMacroStep, done: (Boolean) -> Unit) {
@@ -400,26 +405,32 @@ class FindReplaceModel(
         bench.values.setList(DIRECTORY_HISTORY_KEY, directoryHistory.saved)
         bench.values[DIRECTORY_KEY] = step.directory
         val opts = step.options
-        val cancel = AtomicBoolean()
+        val cancel = Job()
         cancelled = cancel
         isRunning = true
         report(SearchStatus(SearchStatusKind.MESSAGE, Phrase.of(R.string.search_reading, name)))
         bench.scope.launch {
             var isDone = false
             try {
-                val files = withContext(bench.io) {
-                    FileCollector.files(tree, filter, opts.inAllSubfolders, opts.inHiddenFolders, cancel::get)
-                }
+                val files = waitUnless(cancel, bench.scope) {
+                    Patience().run(bench.io) { patience ->
+                        FileCollector.files(tree, filter, opts.inAllSubfolders, opts.inHiddenFolders) {
+                            patience.step()
+                            !cancel.isActive
+                        }
+                    }
+                }?.getOrThrow()
                 if (files == null) return@launch report(null)
                 val job = FindInFilesJob(
-                    bench, tree, name, files, step.findText, step.replaceText.takeIf { replacing }, opts, texts, save, cancel::get,
+                    bench, tree, name, files, step.findText, step.replaceText.takeIf { replacing }, opts, texts, save, cancel,
                 )
                 val running = if (replacing) R.string.search_replacing else R.string.search_searching
                 val outcome = job.run { index, total, hits ->
                     status = SearchStatus(SearchStatusKind.MESSAGE, Phrase.of(running, index, total, hits))
                 }
-                finish(outcome)
-                isDone = !cancel.get() && outcome.givenUp.isEmpty()
+                isDone = bench.commands.inMemory { finish(outcome).let { cancel.isActive && isComplete(outcome) } }
+            } catch (_: StalledException) {
+                report(SearchStatus(SearchStatusKind.NOT_FOUND, Phrase.of(R.string.search_folder_silent)))
             } catch (_: IOException) {
                 report(SearchStatus(SearchStatusKind.NOT_FOUND, Phrase.of(R.string.search_folder_unreadable)))
             } finally {
@@ -429,6 +440,12 @@ class FindReplaceModel(
         }
     }
 
+    private fun isComplete(outcome: FindInFilesJob.Outcome): Boolean = when (outcome) {
+        FindInFilesJob.Outcome.InvalidRegex -> true
+        is FindInFilesJob.Outcome.Found -> outcome.left.isEmpty
+        is FindInFilesJob.Outcome.Replaced -> outcome.left.isEmpty
+    }
+
     private fun finish(outcome: FindInFilesJob.Outcome) {
         when (outcome) {
             FindInFilesJob.Outcome.InvalidRegex -> reportInvalidRegex()
@@ -436,7 +453,11 @@ class FindReplaceModel(
                 report(null)
                 results(outcome.block)
                 if (outcome.block.hitCount > 0 && !bench.values.bool("findDialogStaysOpen", false)) close()
-                showProblems(R.string.search_not_searched to outcome.givenUp)
+                showProblems(
+                    R.string.search_not_searched to outcome.left.givenUp,
+                    R.string.search_silent to outcome.left.silent,
+                    isStopped = outcome.left.isStopped,
+                )
             }
             is FindInFilesJob.Outcome.Replaced -> {
                 report(SearchMessages.replacedInFiles(outcome.count))
@@ -444,17 +465,20 @@ class FindReplaceModel(
                     R.string.search_not_written to outcome.failed,
                     R.string.search_partly_written to outcome.damaged,
                     R.string.search_not_saved to outcome.unsaved,
-                    R.string.search_not_replaced to outcome.givenUp,
+                    R.string.search_not_replaced to outcome.left.givenUp,
+                    R.string.search_write_silent to outcome.left.silent,
+                    isStopped = outcome.left.isStopped,
                 )
             }
         }
     }
 
     /** The files that could not be worked on, under what happened to them. */
-    private fun showProblems(vararg problems: Pair<Int, List<String>>) {
+    private fun showProblems(vararg problems: Pair<Int, List<String>>, isStopped: Boolean = false) {
         val context = bench.context
-        val text = problems.filter { it.second.isNotEmpty() }
-            .joinToString("\n\n") { (text, paths) -> context.getString(text, paths.joinToString("\n")) }
+        val texts = problems.filter { it.second.isNotEmpty() }.map { (text, paths) -> context.getString(text, paths.joinToString("\n")) } +
+            listOfNotNull(if (isStopped) context.getString(R.string.search_stopped_silent) else null)
+        val text = texts.joinToString("\n\n")
         if (text.isNotEmpty()) bench.showMessage(context.getString(R.string.search_replace_problems), text)
     }
 

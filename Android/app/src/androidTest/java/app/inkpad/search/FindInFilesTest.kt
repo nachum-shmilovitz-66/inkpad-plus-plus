@@ -6,6 +6,8 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -13,12 +15,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.inkpad.TestWorkbench
 import app.inkpad.app.OpenDocument
 import app.inkpad.files.DocumentFiles
+import app.inkpad.files.Patience
 import app.inkpad.generated.Sci
 import app.inkpad.instrumentation
 import app.inkpad.onMain
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -35,6 +41,10 @@ class MemoryTree(files: Map<String, ByteArray>) : FileTree {
     val failing = mutableSetOf<String>()
     val readOnly = mutableSetOf<String>()
     val writes = mutableListOf<String>()
+
+    /** Reading or writing these stands still until [answer] is opened. */
+    val silent = mutableSetOf<String>()
+    val answer = CountDownLatch(1)
     override val rootId = ""
     override fun name() = "folder"
 
@@ -44,9 +54,14 @@ class MemoryTree(files: Map<String, ByteArray>) : FileTree {
             FileTree.Entry(child, it.removeSuffix("/"), it.endsWith("/"), files[child]?.size?.toLong(), child !in readOnly)
         }
 
-    override fun read(id: String): ByteArray = files[id] ?: throw IOException("gone")
+    override fun read(id: String, patience: Patience): ByteArray {
+        if (id in silent) answer.await()
+        return files[id] ?: throw IOException("gone")
+    }
 
-    override fun write(id: String, bytes: ByteArray) {
+    override fun write(id: String, bytes: ByteArray, patience: Patience) {
+        if ("$id:write" in silent) answer.await()
+        patience.step()
         if (id in failing) throw IOException("full")
         writes += id
         files[id] = bytes
@@ -73,14 +88,16 @@ class FindInFilesTest {
     private fun tree(vararg files: Pair<String, String>) = MemoryTree(files.associate { it.first to it.second.toByteArray() })
 
     private fun run(
-        tree: FileTree, text: String, replacement: String? = null, options: SearchOptions = SearchOptions(), cancelled: () -> Boolean = { false },
+        tree: FileTree, text: String, replacement: String? = null, options: SearchOptions = SearchOptions(), cancelled: Job = Job(),
+        patience: Pair<Long, Long> = 300L to 100L, progress: (Int) -> Unit = {},
     ): FindInFilesJob.Outcome = runBlocking(Dispatchers.Main) {
         val files = FileCollector.files(tree, FileFilter(""), true, false)!!
         val save: suspend (OpenDocument) -> Boolean = {
             saved += it
             canSave
         }
-        FindInFilesJob(bench, tree, "folder", files, text, replacement, options, ResourceTexts(bench.context), save, cancelled).run()
+        FindInFilesJob(bench, tree, "folder", files, text, replacement, options, ResourceTexts(bench.context), save, cancelled, patience)
+            .run { index, _, _ -> progress(index) }
     }
 
     private fun open(tree: MemoryTree, id: String, text: String) = onMain { bench.add(id, text).apply { uri = tree.uri(id) } }
@@ -147,8 +164,8 @@ class FindInFilesTest {
     @Test fun anInvalidRegexStopsAndCancelKeepsWhatWasDone() {
         val tree = tree("a.txt" to "x", "b.txt" to "x")
         assertEquals(FindInFilesJob.Outcome.InvalidRegex, run(tree, "(", options = SearchOptions(mode = SearchMode.REGEX)))
-        var checks = 0
-        val outcome = run(tree, "x", "y", cancelled = { checks++ > 0 }) as FindInFilesJob.Outcome.Replaced
+        val cancelled = Job()
+        val outcome = run(tree, "x", "y", cancelled = cancelled, progress = { if (it == 1) cancelled.cancel() }) as FindInFilesJob.Outcome.Replaced
         assertEquals(1, outcome.count)
         assertEquals(listOf("y", "x"), listOf(tree.text("a.txt"), tree.text("b.txt")))
     }
@@ -159,13 +176,47 @@ class FindInFilesTest {
         val document = open(tree, "open.txt", hard)
         val regex = SearchOptions(mode = SearchMode.REGEX)
         val outcome = run(tree, "x|(a+)+b", "y", regex) as FindInFilesJob.Outcome.Replaced
-        assertEquals(listOf("folder/a.txt", "folder/open.txt"), outcome.givenUp)
+        assertEquals(listOf("folder/a.txt", "folder/open.txt"), outcome.left.givenUp)
         assertEquals(1, outcome.count)
         assertEquals(listOf("b.txt"), tree.writes)
         assertEquals(hard, onMain { document.text })
         assertTrue(saved.isEmpty())
         val found = run(tree, "x|(a+)+b", options = regex) as FindInFilesJob.Outcome.Found
-        assertEquals(outcome.givenUp, found.givenUp)
+        assertEquals(outcome.left, found.left)
+    }
+
+    @Test fun silentFilesAreListedAndTooManyInARowEndTheRun() {
+        val names = ('a'..'i').map { "$it.txt" }
+        val tree = tree(*names.map { it to "x" }.toTypedArray())
+        tree.silent += listOf("a.txt", "b.txt", "c.txt:write", "e.txt", "f.txt", "g.txt")
+        try {
+            val found = run(tree, "x") as FindInFilesJob.Outcome.Found
+            assertEquals(listOf("a", "b", "e", "f", "g").map { "folder/$it.txt" }, found.left.silent)
+            assertTrue("h.txt is not tried any more", found.left.isStopped)
+            assertEquals(2, found.block.hitCount)
+            val replaced = run(tree, "x", "y") as FindInFilesJob.Outcome.Replaced
+            assertEquals("a write counts too", listOf("a", "b", "c").map { "folder/$it.txt" }, replaced.left.silent)
+            assertEquals(0, replaced.count)
+        } finally {
+            tree.answer.countDown()
+        }
+    }
+
+    @Test fun cancelDoesNotWaitForASilentFile() {
+        val tree = tree("a.txt" to "x", "b.txt" to "x")
+        for (silent in listOf("a.txt", "a.txt:write")) {
+            tree.silent.clear()
+            tree.silent += silent
+            val cancelled = Job()
+            Handler(Looper.getMainLooper()).postDelayed({ cancelled.cancel() }, 100)
+            val time = measureTimeMillis {
+                val outcome = run(tree, "x", "y", cancelled = cancelled, patience = 60_000L to 60_000L) as FindInFilesJob.Outcome.Replaced
+                assertEquals(if (silent == "a.txt") emptyList<String>() else listOf("folder/a.txt"), outcome.left.silent)
+            }
+            assertTrue("$time ms", time < 5_000)
+        }
+        tree.answer.countDown()
+        assertEquals("x", tree.text("b.txt"))
     }
 }
 
@@ -231,8 +282,8 @@ class DocumentsTreeTest {
         assertEquals(listOf("a.txt", "locked.txt", "sub/b.txt"), files.map { it.path })
         assertEquals(listOf(true, false, true), files.map { it.entry.isWritable })
         val first = files[0].entry
-        assertEquals("old and longer", String(tree.read(first.id)))
-        tree.write(first.id, "new".toByteArray())
+        assertEquals("old and longer", String(tree.read(first.id, Patience())))
+        tree.write(first.id, "new".toByteArray(), Patience())
         assertEquals("new", File(folder, "top/a.txt").readText())
         assertTrue(tree.isSame(tree.uri(first.id), first.id))
         assertTrue(tree.canIdentify(tree.uri(first.id)))

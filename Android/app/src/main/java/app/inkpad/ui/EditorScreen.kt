@@ -105,6 +105,10 @@ interface Chrome {
 
     @Composable
     fun Overlays()
+
+    /** Over the window while the app is busy with something that must not be disturbed. */
+    @Composable
+    fun Shield()
 }
 
 enum class StatusField { LANGUAGE, POSITION, LENGTH, LINE_ENDING, ENCODING, TYPING }
@@ -145,6 +149,7 @@ fun EditorScreen(window: EditorWindow, chrome: Chrome) {
                 chrome.BottomDock(isWide)
                 if (!isLow) StatusBar(window, chrome, isWide)
             }
+            chrome.Shield()
         }
     }
     chrome.Overlays()

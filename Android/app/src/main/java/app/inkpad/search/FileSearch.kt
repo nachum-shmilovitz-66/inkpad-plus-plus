@@ -1,6 +1,7 @@
 package app.inkpad.search
 
 import android.net.Uri
+import app.inkpad.files.Patience
 import java.io.IOException
 
 /**
@@ -118,12 +119,13 @@ interface FileTree {
     @Throws(IOException::class)
     fun children(id: String): List<Entry>
 
+    /** Tells [patience] of each piece, so that a file that takes long is told from one that never comes. */
     @Throws(IOException::class)
-    fun read(id: String): ByteArray
+    fun read(id: String, patience: Patience): ByteArray
 
     /** Replaces the contents; on failure the old contents stay (see [app.inkpad.files.SaveException]). */
     @Throws(IOException::class)
-    fun write(id: String, bytes: ByteArray)
+    fun write(id: String, bytes: ByteArray, patience: Patience)
 
     /** The address the file opens by. */
     fun uri(id: String): Uri

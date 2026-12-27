@@ -196,12 +196,12 @@ class Marker(private val editor: ScintillaView) {
         val lines = bookmarkedLines
         if (lines.isEmpty()) return
         val bytes = text.toByteArray()
-        editor.ask(Sci.SCI_BEGINUNDOACTION)
-        for (line in lines.asReversed()) {
-            editor.ask(Sci.SCI_SETTARGETRANGE, editor.ask(Sci.SCI_POSITIONFROMLINE, line), editor.ask(Sci.SCI_GETLINEENDPOSITION, line))
-            editor.replaceTarget(bytes)
+        editor.undoStep {
+            for (line in lines.asReversed()) {
+                editor.ask(Sci.SCI_SETTARGETRANGE, editor.ask(Sci.SCI_POSITIONFROMLINE, line), editor.ask(Sci.SCI_GETLINEENDPOSITION, line))
+                editor.replaceTarget(bytes)
+            }
         }
-        editor.ask(Sci.SCI_ENDUNDOACTION)
     }
 
     /** Inverse Bookmark: every line flips. */
@@ -211,13 +211,13 @@ class Marker(private val editor: ScintillaView) {
 
     /** Deletes each matching line with its line ending, bottom-up, as one undo step. */
     private fun removeLines(matches: (Long) -> Boolean) {
-        editor.ask(Sci.SCI_BEGINUNDOACTION)
-        for (line in editor.ask(Sci.SCI_GETLINECOUNT) - 1 downTo 0) {
-            if (!matches(line)) continue
-            removeBookmark(line)
-            editor.ask(Sci.SCI_DELETERANGE, editor.ask(Sci.SCI_POSITIONFROMLINE, line), editor.ask(Sci.SCI_LINELENGTH, line))
+        editor.undoStep {
+            for (line in editor.ask(Sci.SCI_GETLINECOUNT) - 1 downTo 0) {
+                if (!matches(line)) continue
+                removeBookmark(line)
+                editor.ask(Sci.SCI_DELETERANGE, editor.ask(Sci.SCI_POSITIONFROMLINE, line), editor.ask(Sci.SCI_LINELENGTH, line))
+            }
         }
-        editor.ask(Sci.SCI_ENDUNDOACTION)
     }
 
     private val caretLine: Long get() = lineOf(editor.ask(Sci.SCI_GETCURRENTPOS))

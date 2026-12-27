@@ -165,6 +165,9 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     @Composable
     override fun Overlays() = window.features.forEach { it.Overlays() }
 
+    @Composable
+    override fun Shield() = edit.macros.PlaybackShield()
+
     private companion object {
         /** macros.json may come from another platform or a later version. */
         val json = Json { ignoreUnknownKeys = true }

@@ -10,7 +10,7 @@ internal fun ScintillaView.ask(message: Int, wParam: Long = 0, lParam: Long = 0)
  * upstream's Find / Replace operations (FindReplaceDlg::processFindNext, processReplace, processAll
  * and processRange) on one Scintilla view. Positions are Scintilla's byte offsets. Main thread only.
  */
-class SearchEngine(private val editor: ScintillaView) {
+class SearchEngine(private val editor: ScintillaView, private val clock: () -> Long = System::nanoTime) {
     sealed interface Outcome {
         data class Found(val match: Span, val wrapped: Boolean = false) : Outcome
         data object NotFound : Outcome
@@ -151,26 +151,27 @@ class SearchEngine(private val editor: ScintillaView) {
         var flags = options.searchFlags or BoostFlags.SKIP_CRLF_AS_ONE
         if (operation != AllOperation.COUNT) flags = flags or BoostFlags.EMPTY_MATCH_NOT_AFTER_MATCH
 
-        val isInGroup = editor.ask(Sci.SCI_GETUNDOSEQUENCE) != 0L
-        val before = if (replacing && isInGroup && options.mode == SearchMode.REGEX) editor.utf8(range.start, range.end) else null
-        val (anchor, caret) = editor.ask(Sci.SCI_GETANCHOR) to editor.ask(Sci.SCI_GETCURRENTPOS)
-        var isGivenUp = false
-        if (replacing) editor.ask(Sci.SCI_BEGINUNDOACTION)
         var start = maxOf(range.start, from)
         var end = range.end
         var count = 0
-        try {
+        var failure: AllOutcome? = null
+        val time = if (options.mode == SearchMode.REGEX) RegexTime(clock) else null
+
+        /** False when the search was given up. */
+        fun work(): Boolean {
             while (true) {
+                // How far the text is searched, as it was before the replacements.
+                if (count > 0 && time?.isOver(start - end + range.end - range.start, count) == true) return false
                 val found = when (val outcome = search(pattern, flags, start, end)) {
-                    Outcome.InvalidRegex -> return AllOutcome.InvalidRegex
-                    Outcome.TooComplex -> {
-                        isGivenUp = true
-                        break
+                    Outcome.InvalidRegex -> {
+                        failure = AllOutcome.InvalidRegex
+                        return true
                     }
-                    Outcome.NotFound -> break
+                    Outcome.TooComplex -> return false
+                    Outcome.NotFound -> return true
                     is Outcome.Found -> outcome.match
                 }
-                if (found.end > end) break
+                if (found.end > end) return true
                 var delta = 0L
                 onMatch(found)
                 if (replacing) delta = replaceTarget(replacement, options) - (found.end - found.start)
@@ -178,23 +179,12 @@ class SearchEngine(private val editor: ScintillaView) {
                 val reachedEnd = found.end == end   // stops an endless "$" replace
                 start = found.end + delta
                 end += delta
-                if (reachedEnd || count >= limit) break
+                if (reachedEnd || count >= limit) return true
             }
-            if (isGivenUp && before != null && count > 0) {
-                editor.ask(Sci.SCI_SETTARGETRANGE, range.start, end)
-                editor.replaceTarget(before)
-            }
-        } finally {
-            if (replacing) editor.ask(Sci.SCI_ENDUNDOACTION)
         }
-        if (isGivenUp) {
-            if (replacing && count > 0) {
-                // Within a macro's undo group, Undo would take back the steps before this one as well.
-                if (before == null) editor.ask(Sci.SCI_UNDO)
-                editor.ask(Sci.SCI_SETSEL, anchor, caret)
-            }
-            return AllOutcome.TooComplex
-        }
+        val isDone = if (replacing) editor.attempt(range, canFail = time != null, ::work) else work()
+        if (!isDone) return AllOutcome.TooComplex
+        failure?.let { return it }
         if (replacing && scope == SearchScope.SELECTION) editor.ask(Sci.SCI_SETSEL, range.start, end)
         return AllOutcome.Done(count, scope)
     }
