@@ -21,12 +21,18 @@ import app.inkpad.edit.EditFeature
 import app.inkpad.help.HelpCard
 import app.inkpad.help.HelpFeature
 import app.inkpad.panels.PanelsFeature
+import app.inkpad.search.SearchFeature
 import app.inkpad.settings.AppTheme
 import app.inkpad.settings.SettingsFeature
 import app.inkpad.settings.SettingsLook
 import app.inkpad.update.GearIcon
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 /** The parts of the app put together: one window, its menus, bars and docks. */
 class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: KeyValueStore, host: WindowHost) : Chrome {
@@ -40,19 +46,29 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
         SettingsLook(settings)
     })
     private val files = WindowMenus(window)
-    private val edit = EditFeature(window)
-    private val panels = PanelsFeature(window, pickFolder = host::pickFolder)
+    private val search = SearchFeature(window, pickFolder = host::pickFolder, save = { window.save(it as Document) })
+    private val edit = EditFeature(window) ::playSearch
+    private val panels = PanelsFeature(window, pickFolder = host::pickFolder, findInFiles = search::findInFolder)
 
     val help: HelpFeature = HelpFeature(window, openSettings = { settings.open() })
 
     init {
-        val features = listOf<Feature>(files, edit, settings, panels, help)
+        val features = listOf<Feature>(files, search, edit, settings, panels, help)
         features.forEach { it.register(window.commands) }
         window.features = features
+        search.onSearchPerformed = { edit.recordSearch(json.encodeToJsonElement(it).jsonObject) }
         window.host = host
         settings.addAppearanceListener {
             window.recent.trim()
             features.forEach(Feature::onLook)
+        }
+    }
+
+    private fun playSearch(step: JsonObject) {
+        try {
+            search.perform(json.decodeFromJsonElement(step))
+        } catch (_: IllegalArgumentException) {
+            window.beep() // a step this version doesn't know
         }
     }
 
@@ -81,6 +97,7 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     override fun menus(): List<SubmenuEntry> = listOf(
         SubmenuEntry(text(R.string.menu_file)) { files.fileMenu(panels.fileEntries()) },
         SubmenuEntry(text(R.string.menu_edit)) { edit.editMenu() },
+        SubmenuEntry(text(R.string.search_menu)) { search.menu() },
         SubmenuEntry(text(R.string.menu_view)) { settings.viewMenu() + MenuDivider + panels.viewEntries() + MenuDivider + files.viewEntries() },
         SubmenuEntry(text(R.string.menu_encoding)) { files.encodingMenu() },
         SubmenuEntry(text(R.string.menu_language), ::languageMenu),
@@ -100,6 +117,7 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
         tool(R.drawable.ic_save, R.string.save, "saveDocument:", window.active.isModified || window.active.uri == null),
         tool(R.drawable.ic_undo, R.string.edit_undo, "undo:", window.active.canUndo),
         tool(R.drawable.ic_redo, R.string.edit_redo, "redo:", window.active.canRedo),
+        tool(R.drawable.ic_search, R.string.search_menu, "showFindPanel:"),
     )
 
     @Composable
@@ -110,6 +128,7 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     override fun statusMenu(field: StatusField): Menu? = when (field) {
         StatusField.ENCODING -> Menu(text(R.string.menu_encoding), files::encodingMenu)
         StatusField.LINE_ENDING -> Menu(text(R.string.eol_conversion), files::lineEndingMenu)
+        StatusField.POSITION -> Menu(text(R.string.search_menu)) { listOf(CommandEntry(commandId("showGoTo:"))) }
         StatusField.LANGUAGE -> Menu(text(R.string.menu_language), ::languageMenu)
         else -> null
     }
@@ -133,4 +152,9 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
 
     @Composable
     override fun Overlays() = window.features.forEach { it.Overlays() }
+
+    private companion object {
+        /** macros.json may come from another platform or a later version. */
+        val json = Json { ignoreUnknownKeys = true }
+    }
 }

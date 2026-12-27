@@ -244,7 +244,7 @@ class SearchResultsPane(
             Sci.SC_MARKNUM_FOLDERMIDTAIL to Sci.SC_MARK_TCORNER,
         )
         for ((number, symbol) in markers) v.ask(Sci.SCI_MARKERDEFINE, number.toLong(), symbol.toLong())
-        applyTheme(v, bench.data.theme)
+        applyTheme(v, bench.theme)
         v.onShortcut = ::handleKey
         watchTaps(v)
         created = v

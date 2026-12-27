@@ -51,7 +51,7 @@ class SearchFeature(
     fun perform(step: SearchMacroStep, done: () -> Unit = {}) = find.perform(step, done)
 
     /** Frees the results panel's editor. */
-    fun release() = results.release()
+    override fun release() = results.release()
 
     /** The folder picker: access to the folder is kept for later runs. */
     fun chooseFolder() = pickFolder { uri ->
@@ -131,6 +131,16 @@ class SearchFeature(
         incremental.resetCount()
         if (find.isShown) find.updateSelectionDependentControls(false)
     }
+
+    /** Find in Files, or its Replace, in that folder. */
+    fun findInFolder(folder: Uri) {
+        find.show(FindReplaceModel.Tab.FIND_IN_FILES)
+        find.directory = folder.toString()
+    }
+
+    override fun onLook() = results.applyTheme(bench.theme)
+
+    override val takesBack: Boolean get() = find.isShown || incremental.isShown || results.isShown
 
     override fun onBack(): Boolean {
         when {

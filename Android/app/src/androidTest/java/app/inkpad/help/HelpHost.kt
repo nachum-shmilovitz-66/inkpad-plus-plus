@@ -74,7 +74,7 @@ class HelpHost(
             val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
             val look = Configuration(LocalConfiguration.current).apply { uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night }
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale), LocalConfiguration provides look) {
-                InkpadTheme(isDark = false) {
+                InkpadTheme(dark) {
                     Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
                         Column { help.FirstScreenCards() }
                         help.Overlays()
