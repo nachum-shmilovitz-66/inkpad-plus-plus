@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import app.inkpad.commands.CommandRegistry
 import app.inkpad.engine.EditorNotification
 import app.inkpad.engine.ScintillaView
+import app.inkpad.core.StyleTheme
 import app.inkpad.files.UpstreamData
 import app.inkpad.generated.LanguageInfo
 import java.io.File
@@ -40,6 +41,9 @@ interface Workbench {
     /** Where files are read and long searches run. */
     val io: CoroutineDispatcher
     val data: UpstreamData
+
+    /** The theme the editors are painted with. */
+    val theme: StyleTheme get() = data.theme
     val values: KeyValueStore
 
     /** The app's private folder for its own files (session, macros, user themes ...). */

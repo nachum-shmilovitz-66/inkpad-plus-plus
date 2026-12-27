@@ -1,6 +1,7 @@
 package app.inkpad.app
 
 import app.inkpad.core.LineEnding
+import app.inkpad.core.StyleTheme
 import app.inkpad.core.TextEncoding
 import app.inkpad.engine.EditorStyler
 import app.inkpad.engine.ScintillaView
@@ -14,8 +15,8 @@ interface EditorLook {
 
     fun apply(language: LanguageInfo, view: ScintillaView)
 
-    /** Extensions the user gave to languages in the Style Configurator. */
-    val userExtensions: Map<String, List<String>>
+    /** The chosen theme, with the extensions the user gave to languages in the Style Configurator. */
+    val theme: StyleTheme
     val newEncoding: TextEncoding get() = TextEncoding.Utf8
     val newLineEnding: LineEnding get() = LineEnding.LF
     val newLanguage: String get() = "normal"
@@ -29,6 +30,6 @@ interface EditorLook {
 class DefaultLook(private val data: UpstreamData) : EditorLook {
     private val styler = EditorStyler(data.catalog)
     override fun configure(view: ScintillaView) = styler.configure(view)
-    override fun apply(language: LanguageInfo, view: ScintillaView) = styler.apply(language, data.theme, view)
-    override val userExtensions get() = data.theme.userExtensions
+    override fun apply(language: LanguageInfo, view: ScintillaView) = styler.apply(language, theme, view)
+    override val theme get() = data.theme
 }

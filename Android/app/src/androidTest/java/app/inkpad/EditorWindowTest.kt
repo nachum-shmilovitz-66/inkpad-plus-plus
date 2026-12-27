@@ -68,6 +68,7 @@ class EditorWindowTest {
             }
             override fun share(file: File) = Unit
             override fun pickFolder(onPicked: (Uri) -> Unit) = Unit
+            override fun pickFile(onPicked: (Uri) -> Unit) = Unit
         }
         window.does { restoreLastRun() }
         if (finished) window.finishRestoring()

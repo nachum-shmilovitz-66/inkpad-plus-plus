@@ -18,6 +18,7 @@ import app.inkpad.core.FileSnapshot
 import app.inkpad.core.LineEnding
 import app.inkpad.core.RecentFile
 import app.inkpad.core.RecentFiles
+import app.inkpad.core.StyleTheme
 import app.inkpad.core.SessionState
 import app.inkpad.core.TabList
 import app.inkpad.core.TextEncoding
@@ -61,8 +62,9 @@ interface WindowHost {
     fun pickPlace(name: String)
     fun share(file: File)
 
-    /** Asks for a folder; nothing happens when none is picked. */
+    /** Asks for a folder or a file of any kind; nothing happens when none is picked. */
     fun pickFolder(onPicked: (Uri) -> Unit)
+    fun pickFile(onPicked: (Uri) -> Unit)
 }
 
 /** One of upstream's two views: tabs over their documents. */
@@ -130,6 +132,7 @@ class EditorWindow(
 
     // region Workbench
 
+    override val theme: StyleTheme get() = look.theme
     override val active: Document get() = checkNotNull(panes[activeView].tabs.active)
     override val allDocuments: List<Document> get() = panes[0].tabs.items + panes[1].tabs.items
     override val openDocuments: List<Document> get() = allDocuments.filter { !it.isClone }

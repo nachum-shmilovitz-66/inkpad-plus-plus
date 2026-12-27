@@ -3,15 +3,17 @@ package app.inkpad.ui
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
-import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.FileProvider
@@ -28,10 +30,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity(), WindowHost {
-    lateinit var editor: EditorWindow
-        private set
     lateinit var app: InkpadApp
         private set
+    val editor: EditorWindow get() = app.window
 
     /** Files are opened after the last ones came back, in their order. */
     private lateinit var restoring: Job
@@ -47,25 +48,32 @@ class MainActivity : ComponentActivity(), WindowHost {
         }
     }
 
-    private var onFolder: ((Uri) -> Unit)? = null
+    /** Who asked for a folder or file; forgotten when Android ended the app in the meantime. */
+    private var onPicked: ((Uri) -> Unit)? = null
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::picked)
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument(), ::picked)
 
-    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val picked = onFolder
-        onFolder = null
+    private fun picked(uri: Uri?) {
+        val picked = onPicked
+        onPicked = null
         if (uri != null) picked?.invoke(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        editor = EditorWindow(this, lifecycleScope, File(filesDir, "state"), StoredValues(this))
-        editor.host = this
+        app = InkpadApp(this, lifecycleScope, File(filesDir, "state"), StoredValues(this), this)
         editor.savingAs = savedInstanceState?.getString(SAVING_AS)
-        app = InkpadApp(editor)
         editor.onShortcut = app::onKey
         setContent {
             // First, so that a page or menu on top gets Back before the docked panels.
             key(LocalConfiguration.current) { BackHandler(enabled = app.takesBack) { app.onBack() } }
+            val isDark = app.isDark()
+            // The clock and battery above the bar, which turn light or dark with it.
+            LaunchedEffect(isDark) {
+                val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { isDark }
+                enableEdgeToEdge(style, style)
+            }
             app.Content()
         }
         restoring = lifecycleScope.launch { editor.restoreLastRun() }
@@ -100,12 +108,6 @@ class MainActivity : ComponentActivity(), WindowHost {
         super.onStop()
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // The clock and battery above the bar turn light or dark with it.
-        enableEdgeToEdge()
-    }
-
     override fun onDestroy() {
         editor.release()
         super.onDestroy()
@@ -132,8 +134,13 @@ class MainActivity : ComponentActivity(), WindowHost {
     override fun pickPlace(name: String) = launch { creator.launch(name) }
 
     override fun pickFolder(onPicked: (Uri) -> Unit) = launch {
-        onFolder = onPicked
+        this.onPicked = onPicked
         folderPicker.launch(null)
+    }
+
+    override fun pickFile(onPicked: (Uri) -> Unit) = launch {
+        this.onPicked = onPicked
+        filePicker.launch(arrayOf("*/*"))
     }
 
     override fun share(file: File) = launch {

@@ -291,6 +291,12 @@ class SettingsFeature(
         }
     }
 
+    override val takesBack: Boolean
+        get() {
+            configuratorRevision
+            return page != null || configurator.isOpen
+        }
+
     override fun onBack(): Boolean {
         if (page != null) {
             close()

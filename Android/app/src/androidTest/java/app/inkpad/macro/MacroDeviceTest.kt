@@ -75,7 +75,7 @@ class MacroKeyboardDeviceTest {
         assertEquals("the cow", text)
     }
 
-    @Test fun aKeyboardThatDeletesAWord() = roundTrip("one שתיים") {
+    @Test fun aKeyboardThatDeletesAWord() = roundTrip("one שתיים", caret = 14) {
         view.deleteAround(5, 0)
         view.commit("two")
         assertEquals("one two", text)

@@ -1,5 +1,6 @@
 package app.inkpad.ui
 
+import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -7,30 +8,57 @@ import app.inkpad.R
 import app.inkpad.app.Document
 import app.inkpad.app.EditorWindow
 import app.inkpad.app.Feature
+import app.inkpad.app.KeyValueStore
+import app.inkpad.app.WindowHost
 import app.inkpad.app.WindowMenus
+import app.inkpad.commands.CommandEntry
 import app.inkpad.commands.MenuDivider
 import app.inkpad.commands.ShortcutKeys
 import app.inkpad.commands.SubmenuEntry
+import app.inkpad.commands.commandId
 import app.inkpad.edit.EditFeature
 import app.inkpad.panels.PanelsFeature
+import app.inkpad.settings.AppTheme
+import app.inkpad.settings.SettingsFeature
+import app.inkpad.settings.SettingsLook
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
 
 /** The parts of the app put together: one window, its menus, bars and docks. */
-class InkpadApp(private val window: EditorWindow) : Chrome {
+class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: KeyValueStore, host: WindowHost) : Chrome {
+    // The window asks for its documents' look while it is made, so the settings come first.
+    private lateinit var settings: SettingsFeature
+    val window = EditorWindow(context, scope, folder, values, makeLook = { window ->
+        settings = SettingsFeature(window, pickThemeFile = host::pickFile)
+        SettingsLook(settings)
+    })
     private val files = WindowMenus(window)
     private val edit = EditFeature(window)
-    private val panels = PanelsFeature(window, pickFolder = { window.host?.pickFolder(it) })
+    private val panels = PanelsFeature(window, pickFolder = host::pickFolder)
 
     init {
-        val features = listOf<Feature>(files, edit, panels)
+        val features = listOf<Feature>(files, edit, settings, panels)
         features.forEach { it.register(window.commands) }
         window.features = features
+        window.host = host
+        settings.addAppearanceListener {
+            window.recent.trim()
+            features.forEach(Feature::onLook)
+        }
     }
 
     private fun text(id: Int) = window.context.getString(id)
 
     @Composable
+    fun isDark(): Boolean = when (settings.appTheme) {
+        AppTheme.SYSTEM -> isSystemInDarkTheme()
+        AppTheme.LIGHT -> false
+        AppTheme.DARK -> true
+    }
+
+    @Composable
     fun Content() {
-        InkpadTheme(isSystemInDarkTheme()) { EditorScreen(window, this) }
+        InkpadTheme(isDark()) { EditorScreen(window, this) }
     }
 
     /** Something is open that Back closes before it leaves the app. */
@@ -44,10 +72,14 @@ class InkpadApp(private val window: EditorWindow) : Chrome {
     override fun menus(): List<SubmenuEntry> = listOf(
         SubmenuEntry(text(R.string.menu_file)) { files.fileMenu(panels.fileEntries()) },
         SubmenuEntry(text(R.string.menu_edit)) { edit.editMenu() },
-        SubmenuEntry(text(R.string.menu_macro)) { edit.macroMenu() },
-        SubmenuEntry(text(R.string.menu_view)) { panels.viewEntries() + MenuDivider + files.viewEntries() },
+        SubmenuEntry(text(R.string.menu_view)) { settings.viewMenu() + MenuDivider + panels.viewEntries() + MenuDivider + files.viewEntries() },
         SubmenuEntry(text(R.string.menu_encoding)) { files.encodingMenu() },
+        SubmenuEntry(text(R.string.menu_language), ::languageMenu),
+        SubmenuEntry(text(R.string.menu_settings)) { settings.settingsMenu() + CommandEntry(commandId("showShortcutMapper:")) },
+        SubmenuEntry(text(R.string.menu_macro)) { edit.macroMenu() },
     )
+
+    private fun languageMenu() = window.active.let { document -> settings.languageMenu(document.language, document::chooseLanguage) }
 
     @Composable
     override fun tools(isWide: Boolean): List<Tool> = listOf(
@@ -63,6 +95,7 @@ class InkpadApp(private val window: EditorWindow) : Chrome {
     override fun statusMenu(field: StatusField): Menu? = when (field) {
         StatusField.ENCODING -> Menu(text(R.string.menu_encoding), files::encodingMenu)
         StatusField.LINE_ENDING -> Menu(text(R.string.eol_conversion), files::lineEndingMenu)
+        StatusField.LANGUAGE -> Menu(text(R.string.menu_language), ::languageMenu)
         else -> null
     }
 

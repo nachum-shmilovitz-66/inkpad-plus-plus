@@ -179,7 +179,7 @@ class PanelsFeature(
         if (Panel.DOCUMENT_MAP !in visible) return
         val map = map ?: DocumentMap(bench.context).also { map = it }
         val editor = bench.active.view
-        if (restyle || map.editor !== editor) map.attach(editor, bench.data.theme) else map.sync()
+        if (restyle || map.editor !== editor) map.attach(editor, bench.theme) else map.sync()
     }
 
     private fun releaseMap() {
@@ -349,7 +349,7 @@ class PanelsFeature(
 
     /** What the composables need of the window. */
     internal val activeDocument: OpenDocument get() = bench.active
-    internal val theme: StyleTheme get() = bench.data.theme
+    internal val theme: StyleTheme get() = bench.theme
 
     companion object {
         /** From this width the panels dock at the sides. */

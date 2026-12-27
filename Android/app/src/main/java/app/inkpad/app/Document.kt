@@ -305,7 +305,7 @@ class Document(
     }
 
     private fun languageFrom(text: ByteArray) {
-        language = catalog.language(fileName, text, look.userExtensions)
+        language = catalog.language(fileName, text, look.theme.userExtensions)
         applyLook()
         twin?.chooseLanguage(language)
     }
