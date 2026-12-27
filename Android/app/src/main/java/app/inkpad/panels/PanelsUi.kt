@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -51,11 +52,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -65,6 +68,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -73,7 +77,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -140,7 +143,11 @@ internal fun PanelsBottomDock(feature: PanelsFeature) {
     val keyboard = with(density) { WindowInsets.ime.getBottom(this).toDp().value }
     // Half of what the keyboard leaves: the editor keeps the other half.
     val highest = ((window - keyboard) / 2).coerceAtLeast(96f)
-    Surface(Modifier.fillMaxWidth()) {
+    // Typing somewhere else: the text gets the room. The panel stays as it was, only without a height, and comes back after the keyboard.
+    var isTypedIn by remember { mutableStateOf(false) }
+    val isAway = keyboard > 0 && !isTypedIn
+    val room = if (isAway) Modifier.height(0.dp).clipToBounds().clearAndSetSemantics {} else Modifier
+    Surface(Modifier.fillMaxWidth().onFocusChanged { isTypedIn = it.hasFocus }.then(room)) {
         Column {
             ResizeHandle(Orientation.Vertical, onDrag = { feature.resizeBottom(-it, highest) }, onDone = feature::saveSizes)
             if (Panel.WORKSPACE in feature.visible && Panel.FUNCTION_LIST in feature.visible) {

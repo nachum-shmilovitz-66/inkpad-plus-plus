@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +61,9 @@ class TabActions(val select: (Int) -> Unit, val close: (Document) -> Unit, val m
 @Composable
 fun TabStrip(documents: List<Document>, active: Int?, hasFocus: Boolean, actions: TabActions, modifier: Modifier = Modifier) {
     val list = rememberLazyListState()
-    LaunchedEffect(active, documents.size) {
+    val width by remember { derivedStateOf { list.layoutInfo.viewportSize.width } }
+    // Also after the window became narrower.
+    LaunchedEffect(active, documents.size, width) {
         val index = active ?: return@LaunchedEffect
         val info = list.layoutInfo
         val tab = info.visibleItemsInfo.firstOrNull { it.index == index }

@@ -269,8 +269,6 @@ class Document(
      */
     fun convertLineEndings(target: LineEnding) {
         view.finishComposing()
-        lineEnding = target
-        twin?.lineEnding = target
         val old = view.utf8()
         val new = LineEnding.convert(old, target)
         if (!new.contentEquals(old)) {
@@ -279,10 +277,19 @@ class Document(
             val first = firstVisibleLine
             view.send(Sci.SCI_BEGINUNDOACTION)
             view.send(Sci.SCI_SETTARGETRANGE, 0, old.size.toLong())
-            view.replaceTarget(new)
+            try {
+                view.replaceTarget(new)
+            } catch (e: OutOfMemoryError) {
+                view.send(Sci.SCI_ENDUNDOACTION)
+                // The old text went first: it comes back.
+                if (view.length != old.size.toLong()) view.send(Sci.SCI_UNDO)
+                throw e
+            }
             view.send(Sci.SCI_ENDUNDOACTION)
             restoreViewport(view.send(Sci.SCI_FINDCOLUMN, line, column), first)
         }
+        lineEnding = target
+        twin?.lineEnding = target
         refresh()
         twin?.refresh()
     }

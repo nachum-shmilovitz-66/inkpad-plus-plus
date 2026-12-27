@@ -3,6 +3,7 @@ package app.inkpad
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import app.inkpad.app.StoredValues
@@ -127,6 +131,36 @@ class AppTest {
         compose.onNodeWithTag("findPanel").assertDoesNotExist()
         assertEquals(Lifecycle.State.RESUMED, scenario.state)
         assertFalse(activity { it.app.takesBack })
+    }
+
+    @Test fun theKeyboardTakesTheRoomOfAPanelNotOfTheText() {
+        launch()
+        perform("toggleFunctionList:#0")
+        val panel = compose.onNodeWithContentDescription("Close Function List")
+        panel.assertIsDisplayed()
+        fun keyboard(show: Boolean) {
+            activity {
+                val view = it.editor.active.view
+                view.requestFocus()
+                val controller = WindowCompat.getInsetsController(it.window, view)
+                if (show) controller.show(WindowInsetsCompat.Type.ime()) else controller.hide(WindowInsetsCompat.Type.ime())
+            }
+            compose.waitUntil(10_000) { activity { ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) == show } }
+        }
+        keyboard(true)
+        panel.assertDoesNotExist()
+        fun height() = activity { it.editor.active.view.height / it.resources.displayMetrics.density }
+        try {
+            compose.waitUntil(5_000) { height() > 200 }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("only ${height()} dp for the text", e)
+        }
+        keyboard(false)
+        panel.assertIsDisplayed()
+        // Typing in the panel itself keeps it.
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.waitUntil(10_000) { activity { ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) } }
+        panel.assertIsDisplayed()
     }
 
     @Test fun theGearOpensSettingsWithHelpAndUpdates() {
