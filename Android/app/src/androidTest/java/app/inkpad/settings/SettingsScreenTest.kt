@@ -1,11 +1,14 @@
 package app.inkpad.settings
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -45,8 +48,11 @@ class SettingsScreenTest {
 
     private fun show(width: Int, category: SettingsCategory? = null) {
         compose.setContent {
-            MaterialTheme {
-                Box(Modifier.requiredSize(width.dp, 700.dp)) { feature.Overlays() }
+            val configuration = Configuration(LocalConfiguration.current).apply { screenWidthDp = width }
+            CompositionLocalProvider(LocalConfiguration provides configuration) {
+                MaterialTheme {
+                    Box(Modifier.requiredSize(width.dp, 700.dp)) { feature.Overlays() }
+                }
             }
         }
         compose.runOnUiThread { feature.open(category) }

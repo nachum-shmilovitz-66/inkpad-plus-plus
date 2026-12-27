@@ -1,5 +1,6 @@
 package app.inkpad
 
+import android.app.UiAutomation
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -125,6 +127,26 @@ class AppTest {
         assertEquals(0, Regex("one").findAll(text).count())
     }
 
+    private fun waitForKeyboard(isShown: Boolean) = compose.waitUntil(10_000) {
+        activity { ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) == isShown }
+    }
+
+    @Test fun theKeyboardGoesWhenSearchResultsAppear() {
+        launch()
+        type("one two one")
+        repeat(2) {   // the second finds as much as the first
+            perform("showFindPanel:#0")
+            compose.onNodeWithTag("find").performTextReplacement("one")
+            waitForKeyboard(true)
+            compose.onNodeWithTag("options").performClick()
+            compose.onNodeWithText(string(R.string.search_find_all_current)).performClick()
+            compose.onNodeWithTag("resultsPanel").assertIsDisplayed()
+            waitForKeyboard(false)
+            Thread.sleep(500)
+            waitForKeyboard(false)
+        }
+    }
+
     @Test fun backClosesPanelsBeforeTheApp() {
         launch()
         perform("showFindPanel:#0")
@@ -150,7 +172,7 @@ class AppTest {
                 val controller = WindowCompat.getInsetsController(it.window, view)
                 if (show) controller.show(WindowInsetsCompat.Type.ime()) else controller.hide(WindowInsetsCompat.Type.ime())
             }
-            compose.waitUntil(10_000) { activity { ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) == show } }
+            waitForKeyboard(show)
         }
         keyboard(true)
         panel.assertDoesNotExist()
@@ -164,8 +186,34 @@ class AppTest {
         panel.assertIsDisplayed()
         // Typing in the panel itself keeps it.
         compose.onNode(hasContentDescription("Search") and hasSetTextAction()).performClick()
-        compose.waitUntil(10_000) { activity { ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) } }
+        waitForKeyboard(true)
         panel.assertIsDisplayed()
+    }
+
+    /** The app laid itself out while Android measured the window; the editor with the focus left it then, and the app ended. */
+    @Test fun turningTheDeviceKeepsBothViewsAndTheFocus() {
+        launch()
+        type("some text")
+        for (command in listOf("cloneToOtherView:#0", "toggleFunctionList:#0", "toggleDocumentMap:#0")) perform(command)
+        assertTrue(activity { it.editor.isSplit })
+        compose.waitUntil(5_000) { activity { it.editor.activeView == 1 && it.editor.active.view.isFocused } }   // typing goes to the clone
+        try {
+            for (view in 0..1) for (rotation in listOf(UiAutomation.ROTATION_FREEZE_90, UiAutomation.ROTATION_FREEZE_0)) {
+                activity { it.editor.panes[view].tabs.active!!.view.requestFocus() }
+                val before = activity { it.window.decorView.width }
+                instrumentation.uiAutomation.setRotation(rotation)
+                compose.waitUntil(10_000) { activity { it.window.decorView.width } != before }
+                compose.waitForIdle()
+                activity {
+                    val views = it.editor.panes.map { pane -> pane.tabs.active!!.view }
+                    assertTrue("view $view lost the focus", views[view].isFocused)
+                    assertEquals(view, it.editor.activeView)
+                    for (each in views) assertTrue("a view is gone", each.isAttachedToWindow && each.width > 0 && each.height > 0)
+                }
+            }
+        } finally {
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        }
     }
 
     @Test fun theGearOpensSettingsWithHelpAndUpdates() {

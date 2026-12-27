@@ -4,7 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,8 +63,8 @@ fun SettingsScreen(
 ) {
     feature.revision
     Page(stringResource(R.string.settings_title), onClose = feature::close, scrolls = false) {
-        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-            if (maxWidth >= 600.dp) {
+        Box(Modifier.fillMaxSize().imePadding()) {
+            if (LocalConfiguration.current.screenWidthDp >= 600) {
                 TwoColumns(feature, category, extraCards, aboutAndHelp)
             } else {
                 Cards(feature, category, extraCards, aboutAndHelp)

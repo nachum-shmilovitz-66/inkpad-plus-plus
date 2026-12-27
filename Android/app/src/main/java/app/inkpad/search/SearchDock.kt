@@ -1,6 +1,7 @@
 package app.inkpad.search
 
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -42,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -57,7 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -423,9 +425,14 @@ fun ResultsPanel(pane: SearchResultsPane, isCrowded: Boolean = false) {
         isCrowded -> screen / 4
         else -> maximum
     }
-    // New results are there to be read; the title counts them.
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(pane.title) { keyboard?.hide() }
+    // New results are there to be read. The panel above them closes and gives the editor the focus, which keeps the
+    // keyboard open: it is sent away after that.
+    val window = LocalView.current
+    LaunchedEffect(pane.searches) {
+        if (pane.searches == 0) return@LaunchedEffect
+        withFrameNanos {}
+        window.context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(window.windowToken, 0)
+    }
     val density = LocalDensity.current
     val resizeLabel = stringResource(R.string.search_resize_results)
     val taller = stringResource(R.string.search_results_taller)

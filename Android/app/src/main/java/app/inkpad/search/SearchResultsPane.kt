@@ -5,6 +5,7 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.inkpad.app.Workbench
@@ -35,6 +36,10 @@ class SearchResultsPane(
         private set
 
     var isShown by mutableStateOf(false)
+
+    /** Counts the searches shown. */
+    var searches by mutableIntStateOf(0)
+        private set
     var title by mutableStateOf(texts.title(null))
         private set
 
@@ -80,6 +85,7 @@ class SearchResultsPane(
         }
         view.ask(Sci.SCI_GOTOPOS, 0)
         isShown = true
+        searches++
     }
 
     fun clearAll() {

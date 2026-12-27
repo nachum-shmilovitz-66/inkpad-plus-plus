@@ -4,11 +4,11 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -32,19 +32,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,6 +56,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -135,10 +140,9 @@ private val VERY_LOW: Dp = 260.dp
 @Composable
 fun EditorScreen(window: EditorWindow, chrome: Chrome) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
-        BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
             val isWide = LocalConfiguration.current.screenWidthDp >= WIDE
-            val isLow = maxHeight < VERY_LOW
-            val besideEachOther = maxWidth >= TWO_COLUMNS
+            val isLow = isVeryLow()
             Column {
                 if (!isLow) EditorBar(window, chrome, isWide)
                 Box(Modifier.fillMaxWidth().height(2.dp)) { if (window.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) else HorizontalDivider() }
@@ -146,7 +150,7 @@ fun EditorScreen(window: EditorWindow, chrome: Chrome) {
                 if (!isLow && WindowInsets.ime.getBottom(LocalDensity.current) == 0) chrome.Cards()
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     if (isWide) chrome.LeftDock()
-                    Views(window, chrome, besideEachOther, isLow, Modifier.weight(1f).fillMaxHeight())
+                    Views(window, chrome, isLow, Modifier.weight(1f).fillMaxHeight())
                     if (isWide) chrome.RightDock() else if (!isLow) chrome.NarrowMap()
                 }
                 chrome.BottomDock(isWide)
@@ -189,23 +193,50 @@ private fun RowScope.BarButtons(tools: List<Tool>) {
     for (tool in tools) IconButton(tool.run, enabled = tool.isEnabled) { Icon(painterResource(tool.icon), stringResource(tool.label)) }
 }
 
-/** The one or two views: next to each other when there is room, else one above the other. */
+/**
+ * Whether little height is left. Not with BoxWithConstraints: its content is composed while Android measures the window,
+ * and Compose fails when a view with the focus goes away in that moment.
+ */
 @Composable
-private fun Views(window: EditorWindow, chrome: Chrome, besideEachOther: Boolean, isLow: Boolean, modifier: Modifier) {
+private fun isVeryLow(): Boolean {
+    val height = LocalWindowInfo.current.containerSize.height
+    val density = LocalDensity.current
+    val taken = WindowInsets.safeDrawing
+    val isLow by remember(height, density, taken) {
+        derivedStateOf { with(density) { (height - taken.getTop(this) - taken.getBottom(this)).toDp() < VERY_LOW } }
+    }
+    return isLow
+}
+
+/**
+ * The one or two views: next to each other when there is room, else one above the other. Both arrangements have the same
+ * content, so turning the device leaves the editors where they are.
+ */
+@Composable
+private fun Views(window: EditorWindow, chrome: Chrome, isLow: Boolean, modifier: Modifier) {
     // In a very low window only the view with the focus is of use.
     val shown = window.panes.indices.filter { !window.panes[it].tabs.isEmpty && (!isLow || it == window.activeView) }
-    if (besideEachOther) {
-        Row(modifier) {
-            for (view in shown) {
-                if (view != shown.first()) VerticalDivider()
-                DocumentView(window, chrome, view, isLow, Modifier.weight(1f).fillMaxHeight())
-            }
+    val line = MaterialTheme.colorScheme.outlineVariant
+    Layout(
+        content = {
+            for (view in shown) key(view) { DocumentView(window, chrome, view, isLow, Modifier.fillMaxSize()) }
+            if (shown.size > 1) Box(Modifier.fillMaxSize().background(line))
+        },
+        modifier = modifier,
+    ) { parts, room ->
+        val (width, height) = room.maxWidth to room.maxHeight
+        val views = shown.size.coerceAtLeast(1)
+        val besideEachOther = width >= TWO_COLUMNS.roundToPx()
+        val gap = if (views > 1) 1.dp.roundToPx() else 0
+        val each = (((if (besideEachOther) width else height) - gap * (views - 1)) / views).coerceAtLeast(0)
+        val placed = parts.mapIndexed { index, part ->
+            val along = if (index < shown.size) each else gap
+            part.measure(if (besideEachOther) Constraints.fixed(along, height) else Constraints.fixed(width, along))
         }
-    } else {
-        Column(modifier) {
-            for (view in shown) {
-                if (view != shown.first()) HorizontalDivider()
-                DocumentView(window, chrome, view, isLow, Modifier.weight(1f).fillMaxWidth())
+        layout(width, height) {
+            placed.forEachIndexed { index, part ->
+                val at = if (index < shown.size) index * (each + gap) else each
+                if (besideEachOther) part.placeRelative(at, 0) else part.placeRelative(0, at)
             }
         }
     }
@@ -229,16 +260,25 @@ private fun DocumentView(window: EditorWindow, chrome: Chrome, view: Int, isLow:
             }
         }
         val editor = tabs.active?.view ?: return@Column
-        AndroidView(factory = ::EditorHolder, update = { it.show(editor, view == window.activeView) }, onRelease = EditorHolder::removeAllViews, modifier = Modifier.fillMaxWidth().weight(1f))
+        AndroidView(factory = ::EditorHolder, update = { it.show(editor, view == window.activeView) }, onRelease = EditorHolder::removeAllViews, modifier = Modifier.fillMaxWidth().weight(1f).keepsFocus())
     }
+}
+
+/** Android takes the focus from a view without a size, which the editor is for a moment when the device is turned: it stays a pixel high. */
+private fun Modifier.keepsFocus() = layout { editor, room ->
+    val placed = editor.measure(Constraints.fixed(room.maxWidth.coerceAtLeast(1), room.maxHeight.coerceAtLeast(1)))
+    layout(room.maxWidth, room.maxHeight) { placed.place(0, 0) }
 }
 
 /** Holds the editor of a view's active tab. */
 private class EditorHolder(context: Context) : FrameLayout(context) {
-    /** Android gives the first button of a new window the focus, which is then the whole Compose view's. */
-    private fun hasNoOtherEditor(): Boolean {
-        val focused = rootView.findFocus() ?: return true
-        return generateSequence(parent) { it.parent }.any { it === focused }
+    /**
+     * The editor that becomes the active one takes the focus from the other view's. A field keeps it, but Android gives the
+     * first button of a new window the focus, which is then the whole Compose view's: that is nobody's.
+     */
+    private fun mayTakeFocus(isNew: Boolean): Boolean {
+        val focused = rootView.findFocus() ?: return isNew
+        return focused.parent is EditorHolder || isNew && generateSequence(parent) { it.parent }.any { it === focused }
     }
 
     fun show(editor: View, isActive: Boolean) {
@@ -248,8 +288,8 @@ private class EditorHolder(context: Context) : FrameLayout(context) {
         val hadFocus = old?.isFocused == true
         (editor.parent as? ViewGroup)?.removeView(editor)
         addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        // A new view's editor takes it too, for a hardware keyboard; once it is on the screen.
-        if (hadFocus) editor.requestFocus() else if (old == null && isActive) post { if (hasNoOtherEditor()) editor.requestFocus() }
+        // Otherwise once it is on the screen.
+        if (hadFocus) editor.requestFocus() else if (isActive) post { if (editor.parent === this && mayTakeFocus(old == null)) editor.requestFocus() }
         if (old != null) removeView(old)
     }
 }
