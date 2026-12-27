@@ -175,7 +175,7 @@ class AppTest {
         launch()
         compose.waitUntil(5_000) { activity { it.editor.active.view.isFocused } }
         instrumentation.sendStringSync("ab")
-        assertEquals("ab", text)
+        compose.waitUntil(5_000) { text == "ab" }
         perform("showHelp:#0")
         instrumentation.sendStringSync("cd")
         back()

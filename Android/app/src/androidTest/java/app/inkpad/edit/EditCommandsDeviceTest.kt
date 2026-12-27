@@ -228,8 +228,10 @@ class EditCommandsDeviceTest {
         view.send(Sci.SCI_SELECTALL)
         val time = measureTimeMillis { EditCommands(view).blockUncomment(c) }
         Log.i("EditPerf", "uncomment 1000 of 400,000 comments in ${view.length shr 20} MB: $time ms")
-        assertTrue(text.startsWith("a comment and some code"))
-        assertEquals("a thousand at a time", 399_000, Regex.fromLiteral("/*").findAll(text).count())
+        val left = text
+        assertTrue(left.startsWith("a comment and some code"))
+        // Not with a Regex: Android copies the whole text for each match.
+        assertEquals("a thousand at a time", 399_000, generateSequence(left.indexOf("/*")) { left.indexOf("/*", it + 1) }.takeWhile { it >= 0 }.count())
         assertTrue("$time ms", time < 10_000)
     }
 
