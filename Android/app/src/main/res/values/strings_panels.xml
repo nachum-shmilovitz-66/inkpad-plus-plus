@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Panels and their commands -->
+    <string name="panels_workspace">Folder as Workspace</string>
+    <string name="panels_document_map">Document Map</string>
+    <string name="panels_function_list">Function List</string>
+    <string name="panels_open_folder">Open Folder as Workspace…</string>
+    <string name="panels_category_file">File</string>
+    <string name="panels_category_view">View</string>
+    <string name="panels_close">Close %1$s</string>
+    <string name="panels_resize">Resize the panel</string>
+    <string name="panels_move_left">Move the edge left</string>
+    <string name="panels_move_right">Move the edge right</string>
+    <string name="panels_move_up">Move the edge up</string>
+    <string name="panels_move_down">Move the edge down</string>
+    <string name="panels_expanded">Expanded</string>
+    <string name="panels_collapsed">Collapsed</string>
+    <string name="panels_reading">Reading…</string>
+    <string name="panels_more">More actions</string>
+
+    <!-- Function List -->
+    <string name="panels_sort">Sort from A to Z</string>
+    <string name="panels_reload">Reload</string>
+    <string name="panels_search">Search</string>
+    <string name="panels_clear_search">Clear the search</string>
+    <string name="panels_no_match">No function matches the search.</string>
+    <string name="panels_no_parser">There is no function list for this language. Choose another language to see one.</string>
+
+    <!-- Folder as Workspace -->
+    <string name="panels_add_folder">Add Folder</string>
+    <string name="panels_refresh">Refresh</string>
+    <string name="panels_locate">Locate Current File</string>
+    <string name="panels_collapse_all">Collapse All</string>
+    <string name="panels_open">Open</string>
+    <string name="panels_remove">Remove</string>
+    <string name="panels_remove_all">Remove All</string>
+    <string name="panels_copy_path">Copy Path</string>
+    <string name="panels_copy_name">Copy File Name</string>
+    <string name="panels_find_in_files">Find in Files…</string>
+    <string name="panels_no_folder">No folder yet. Add one to see its files here.</string>
+    <string name="panels_empty_folder">This folder is empty.</string>
+    <string name="panels_unreadable">Can’t read this folder. Check that it is still there, then tap Refresh.</string>
+    <string name="panels_access_lost">Inkpad++ may no longer read this folder. Choose it again.</string>
+    <string name="panels_choose_again">Choose Again</string>
+    <string name="panels_partial">Still loading. Tap Refresh in a moment to see the rest.</string>
+    <string name="panels_not_in_workspace">The current file is not in the workspace</string>
+
+    <!-- Document Map, for screen readers -->
+    <string name="panels_scroll_up">Scroll the text up</string>
+    <string name="panels_scroll_down">Scroll the text down</string>
+</resources>
