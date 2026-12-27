@@ -19,7 +19,6 @@ import app.inkpad.engine.Margin
 import app.inkpad.engine.MarkIndicator
 import app.inkpad.files.DocumentFiles
 import app.inkpad.generated.Sci
-import java.io.File
 
 /** The Search menu: find, replace, find in files, mark, incremental search, results, Go To, styles and bookmarks. */
 class SearchFeature(
@@ -272,7 +271,7 @@ class SearchFeature(
         /** The picked folder behind a remembered address; null when the address is none. */
         fun documentsTree(bench: Workbench, address: String): FileTree? = try {
             val context = bench.context
-            DocumentsTree(context.contentResolver, Uri.parse(address), DocumentFiles(context.contentResolver, File(bench.folder, "fif-copies")))
+            DocumentsTree(context.contentResolver, Uri.parse(address), DocumentFiles.of(context))
         } catch (_: IllegalArgumentException) {
             null
         }

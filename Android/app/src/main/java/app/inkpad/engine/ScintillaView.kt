@@ -82,6 +82,8 @@ class ScintillaView(context: Context) : View(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
+        // Android tints a focused view grey when a hardware keyboard is used; here the caret shows the focus.
+        defaultFocusHighlightEnabled = false
         // Line starts in UTF-16 units: the keyboard's positions stay quick in a large document.
         send(Sci.SCI_ALLOCATELINECHARACTERINDEX, Sci.SC_LINECHARACTERINDEX_UTF16.toLong())
         send(Sci.SCI_SETLAYOUTCACHE, Sci.SC_CACHE_PAGE.toLong())
@@ -153,7 +155,7 @@ class ScintillaView(context: Context) : View(context) {
     fun utf8(): ByteArray = utf8(0, length)
 
     /** The bytes between two positions. */
-    fun utf8(start: Long, end: Long): ByteArray = if (isReleased) ByteArray(0) else Engine.textRange(editor, start, end) ?: ByteArray(0)
+    fun utf8(start: Long, end: Long): ByteArray = if (isReleased) ByteArray(0) else Engine.textRange(editor, start, end) ?: error("no text")
 
     /** The text between two positions, as a string. */
     fun text(start: Long, end: Long): String = String(utf8(start, end), Charsets.UTF_8)

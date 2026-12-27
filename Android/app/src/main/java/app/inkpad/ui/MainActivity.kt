@@ -14,7 +14,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
@@ -69,7 +68,8 @@ class MainActivity : ComponentActivity(), WindowHost {
         editor.onShortcut = app::onKey
         setContent {
             // First, so that a page or menu on top gets Back before the docked panels.
-            key(LocalConfiguration.current) { BackHandler(enabled = app.takesBack) { app.onBack() } }
+            // Asked again when the width changes: the panels at the side of a wide window don't take Back.
+            LocalConfiguration.current.let { BackHandler(enabled = app.takesBack) { app.onBack() } }
             val isDark = app.isDark()
             // The clock and battery above the bar, which turn light or dark with it.
             LaunchedEffect(isDark) {
@@ -125,6 +125,8 @@ class MainActivity : ComponentActivity(), WindowHost {
 
     /** Opens what another app sent: files it lends, or a piece of text. */
     private fun openFrom(intent: Intent) {
+        // Started again from the list of recent apps, Android hands out the old intent: that was opened long ago.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val files = when (intent.action) {
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))

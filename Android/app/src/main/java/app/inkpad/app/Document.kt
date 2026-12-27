@@ -192,7 +192,7 @@ class Document(
         needsSaving = edits != this.edits
         if (!needsSaving) view.send(Sci.SCI_SETSAVEPOINT)
         if (format.encoding == encoding) format.markSaved()
-        if (renamed) languageFrom(view.utf8())
+        if (renamed) languageFrom(view.utf8(0, minOf(view.length, FIRST_LINES)))
         refresh()
         twin?.adoptState(this)
     }
@@ -416,5 +416,8 @@ class Document(
 
     private companion object {
         const val BOOKMARK_MASK = 1L shl MarkIndicator.BOOKMARK
+
+        /** In bytes: what a language is recognized by is at the start of a file. */
+        const val FIRST_LINES = 4096L
     }
 }

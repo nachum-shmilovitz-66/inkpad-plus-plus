@@ -28,6 +28,7 @@ import app.inkpad.core.UnrepresentableException
 import app.inkpad.engine.EditorNotification
 import app.inkpad.engine.Uchardet
 import app.inkpad.files.DocumentFiles
+import app.inkpad.files.safeName
 import app.inkpad.files.SaveException
 import app.inkpad.files.UpstreamData
 import app.inkpad.files.documentKey
@@ -83,7 +84,7 @@ class EditorWindow(
     override val values: KeyValueStore,
     override val io: CoroutineDispatcher = Dispatchers.IO,
     override val data: UpstreamData = UpstreamData(context.assets),
-    private val files: DocumentFiles = DocumentFiles(context.contentResolver, File(context.noBackupFilesDir, "saving")),
+    private val files: DocumentFiles = DocumentFiles.of(context),
     makeLook: (EditorWindow) -> EditorLook = { DefaultLook(it.data) },
 ) : Workbench {
     override val commands = CommandRegistry(context)
@@ -121,6 +122,7 @@ class EditorWindow(
     private var kept: List<UnsavedDocument>? = null
     private var keptAt = 0L
     private var keepAfter = 0L
+    private var isKeeping = false
     private var revision = 0L
 
     /** Exists while the last files are being reopened, so that a start which ended there is recognized. */
@@ -387,10 +389,16 @@ class EditorWindow(
         choosing?.complete(null)
         val place = CompletableDeferred<Uri?>()
         choosing = place
-        savingAs = owner.unsavedId
+        savingAs = listOfNotNull(owner.unsavedId, owner.uri).joinToString("\n")
         host.pickPlace(suggestedName(owner))
         val target = place.await() ?: return false
-        return !owner.isClosed && write(owner, target)
+        if (owner.isClosed) return false
+        // Two documents of one file would overwrite each other.
+        if (shown(target).let { it != null && it.owner !== owner }) {
+            showMessage(context.getString(R.string.error_save_title), context.getString(R.string.error_save_open, withContext(io) { files.name(target) }))
+            return false
+        }
+        return write(owner, target)
     }
 
     /** The picker's answer; null when it was cancelled. */
@@ -405,7 +413,15 @@ class EditorWindow(
             // Android ended the app while the picker was open: the document came back with its kept text.
             scope.launch {
                 fileWork.withLock { }
-                openDocuments.firstOrNull { it.unsavedId == id || it.restoredFrom == id }?.let { write(it, uri) }
+                val name = id.substringBefore('\n')
+                val address = id.substringAfter('\n', "")
+                val document = openDocuments.firstOrNull { it.unsavedId == name || it.restoredFrom == name }
+                    ?: openDocuments.firstOrNull { address.isNotEmpty() && it.uri?.toString() == address }
+                if (document != null) {
+                    write(document, uri)
+                } else {
+                    showMessage(context.getString(R.string.error_save_title), context.getString(R.string.error_save_failed, nameOf(uri)))
+                }
             }
         }
     }
@@ -475,16 +491,29 @@ class EditorWindow(
     suspend fun reload(document: Document, asks: Boolean = true) {
         val owner = document.owner
         val uri = owner.uri ?: return beep()
-        if (asks && owner.isModified) {
-            val answers = listOf(context.getString(R.string.reload), context.getString(R.string.cancel))
-            if (choose(context.getString(R.string.reload_title, owner.name), context.getString(R.string.reload_text), answers) != 0) return
-        }
-        withFiles {
-            when (val loaded = load(uri)) {
-                is Loading.Failed -> showMessage(context.getString(R.string.error_open_title), loaded.message)
-                is Loading.Done -> if (!owner.isClosed) owner.reload(loaded.text, loaded.disk, loaded.digest)
+        if (asks && owner.isModified && !confirmsReload(owner)) return
+        while (true) {
+            val edits = owner.edits
+            val isDone = withFiles {
+                when (val loaded = load(uri)) {
+                    is Loading.Failed -> {
+                        showMessage(context.getString(R.string.error_open_title), loaded.message)
+                        true
+                    }
+                    is Loading.Done -> {
+                        if (!owner.isClosed && owner.uri == uri && owner.edits == edits) owner.reload(loaded.text, loaded.disk, loaded.digest)
+                        owner.isClosed || owner.uri != uri || owner.edits == edits
+                    }
+                }
             }
+            // Something was typed while the file was read: that is the user's to give up.
+            if (isDone || !confirmsReload(owner)) return
         }
+    }
+
+    private suspend fun confirmsReload(document: Document): Boolean {
+        val answers = listOf(context.getString(R.string.reload), context.getString(R.string.cancel))
+        return choose(context.getString(R.string.reload_title, document.name), context.getString(R.string.reload_text), answers) == 0
     }
 
     fun convert(document: Document, encoding: TextEncoding) {
@@ -494,11 +523,18 @@ class EditorWindow(
             showMessage(
                 context.getString(R.string.error_convert_title, encoding.statusName), context.getString(R.string.error_convert_text, encoding.statusName),
             )
+        } catch (_: OutOfMemoryError) {
+            showMessage(context.getString(R.string.error_convert_title, encoding.statusName), context.getString(R.string.error_memory_edit))
         }
     }
 
     fun convert(document: Document, lineEnding: LineEnding) {
-        if (document.isReadOnly) beep() else document.convertLineEndings(lineEnding)
+        if (document.isReadOnly) return beep()
+        try {
+            document.convertLineEndings(lineEnding)
+        } catch (_: OutOfMemoryError) {
+            showMessage(context.getString(R.string.error_convert_title, lineEnding.statusName), context.getString(R.string.error_memory_edit))
+        }
     }
 
     /** File › Recent Files; a file that is gone leaves the list. */
@@ -510,10 +546,10 @@ class EditorWindow(
     /** Hands the text to another app, as a copy named like the document. */
     fun share(document: Document) {
         val name = suggestedName(document)
-        val text = document.view.utf8()
         val encoding = document.owner.format.encoding
         scope.launch {
             try {
+                val text = document.view.utf8()
                 val copy = withContext(io) {
                     val folder = File(context.cacheDir, SHARE_FOLDER)
                     folder.deleteRecursively()
@@ -522,6 +558,8 @@ class EditorWindow(
                 host?.share(copy)
             } catch (_: IOException) {
                 showMessage(context.getString(R.string.error_share_title, name), context.getString(R.string.error_share_text))
+            } catch (_: OutOfMemoryError) {
+                showMessage(context.getString(R.string.error_share_title, name), context.getString(R.string.error_memory_edit))
             } catch (_: UnrepresentableException) {
                 showMessage(context.getString(R.string.error_share_title, name), context.getString(R.string.error_unrepresentable_share, encoding.statusName))
             }
@@ -535,12 +573,13 @@ class EditorWindow(
     suspend fun close(document: Document, asks: Boolean = true): Boolean {
         if (locate(document) == null) return true
         // A twin in the other view keeps the document: closing one of the two asks nothing.
-        if (asks && document.twin == null && document.isModified) {
+        // Again after saving, as more may have been typed while the file was written.
+        while (asks && document.twin == null && document.isModified && locate(document) != null) {
             focus(document)
             val answers = listOf(R.string.save, R.string.dont_save, R.string.cancel).map(context::getString)
             when (choose(context.getString(R.string.unsaved_title), context.getString(R.string.unsaved_text, document.name), answers)) {
                 0 -> if (!save(document)) return false
-                1 -> Unit
+                1 -> break
                 else -> return false
             }
         }
@@ -646,7 +685,7 @@ class EditorWindow(
                 val text = context.getString(if (texts.isEmpty()) R.string.restore_text else R.string.restore_text_unsaved)
                 val answers = listOf(context.getString(R.string.open), context.getString(R.string.dont_open))
                 if (choose(context.getString(R.string.restore_title), text, answers) != 0) {
-                    // The texts stay as files of their own; only once they are safe may new ones take their place.
+                    // The texts stay as files of their own; only once all are there may new ones take their place.
                     try {
                         withContext(io) { recover(texts) }
                     } catch (_: IOException) {
@@ -660,11 +699,15 @@ class EditorWindow(
             }
             withContext(io) { mark() }
             withFiles { reopen(session, texts) }
+        } catch (_: IOException) {
+            // A text that could neither be shown nor put aside: the next start tries again.
+            keepsNothing = true
+            showMessage(context.getString(R.string.restore_title), context.getString(R.string.error_recover))
         } finally {
             isRestoring = false
         }
         activeChanged()
-        releaseUnusedAccess()
+        releaseUnusedAccess(session)
         scope.launch {
             delay(SETTLE_TIME)
             finishRestoring()
@@ -687,7 +730,7 @@ class EditorWindow(
         null
     }
 
-    private suspend fun reopen(state: SessionState?, texts: List<Pair<UnsavedDocument, ByteArray>>) {
+    private suspend fun reopen(state: SessionState?, texts: List<UnsavedDocument>) {
         val untouched = allDocuments.filter { it.isPristine }
         val actives = arrayOfNulls<Document>(2)
         var focused = state?.activeView ?: 0
@@ -701,7 +744,7 @@ class EditorWindow(
                     ?: reopen(uri, view)
                 if (document == null) {
                     // Not worth a message when its unsaved text comes back below.
-                    if (texts.none { it.first.uri == entry.path }) missing += recent.files.firstOrNull { it.uri == entry.path }?.name ?: nameOf(uri)
+                    if (texts.none { it.uri == entry.path }) missing += recent.files.firstOrNull { it.uri == entry.path }?.name ?: nameOf(uri)
                     continue
                 }
                 entry.language?.let(data.catalog::language)?.let(document::chooseLanguage)
@@ -710,10 +753,23 @@ class EditorWindow(
                 if (index == activeIndex) actives[view] = document
             }
         }
-        for ((entry, text) in texts.sortedWith(compareBy({ it.first.view }, { it.first.position }))) {
+        val putAside = mutableListOf<String>()
+        for (entry in texts.sortedWith(compareBy({ it.view }, { it.position }))) {
+            val text = try {
+                withContext(io) { unsaved.text(entry) }
+            } catch (_: IOException) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (text == null) {
+                withContext(io) { recover(listOf(entry)) }
+                putAside += recoveredName(entry)
+                continue
+            }
             val view = if (entry.view == 1) 1 else 0
             val uri = entry.uri?.let(Uri::parse)
-            val target = uri?.let { address -> openDocuments.firstOrNull { it.uri == address } } ?: run {
+            val target = uri?.let { address -> openDocuments.firstOrNull { it.uri == address && it.restoredFrom == null } } ?: run {
                 val document = Document(context, entry.untitledNumber.coerceAtLeast(1), data.catalog, look)
                 nextNumber = maxOf(nextNumber, document.untitledNumber + 1)
                 // The file is gone or can't be read now: its text is still the user's.
@@ -744,6 +800,9 @@ class EditorWindow(
         }
         activeView = if (focused == 1 && isSplit) 1 else 0
         if (missing.isNotEmpty()) showStatus(context.resources.getQuantityString(R.plurals.not_reopened, missing.size, missing.size, missing.first()))
+        if (putAside.isNotEmpty()) {
+            showMessage(context.getString(R.string.recovered_text), context.getString(R.string.put_aside, putAside.joinToString("”, “")))
+        }
     }
 
     private suspend fun nameOf(uri: Uri) = withContext(io) { files.name(uri) }
@@ -811,11 +870,19 @@ class EditorWindow(
         }
         val stale = documents.filterValues { it.keptEdits != it.edits }
         if (stale.isEmpty() && list == kept) return
+        // One copy of the texts at a time: the timer calls again.
+        if (isKeeping && !now) return
         val edits = stale.mapValues { it.value.edits }
-        val texts = stale.mapValues { it.value.view.utf8() }
+        val texts = try {
+            stale.mapValues { it.value.view.utf8() }
+        } catch (_: OutOfMemoryError) {
+            keepAfter = System.nanoTime() + RETRY_TIME
+            return
+        }
         keepAfter = started + (System.nanoTime() - started) * 40 + 1_000_000_000
         val number = ++revision
-        fun done(saved: Boolean) {
+        fun done(saved: Boolean?) {
+            if (saved == null) return // a later state is on disk
             if (!saved) {
                 keepAfter = System.nanoTime() + RETRY_TIME
                 return
@@ -826,7 +893,15 @@ class EditorWindow(
                 kept = list
             }
         }
-        if (now) done(unsaved.save(number, list, texts)) else scope.launch { done(withContext(io) { unsaved.save(number, list, texts) }) }
+        if (now) return done(unsaved.save(number, list, texts))
+        isKeeping = true
+        scope.launch {
+            try {
+                done(withContext(io) { unsaved.save(number, list, texts) })
+            } finally {
+                isKeeping = false
+            }
+        }
     }
 
     /** The app leaves the screen: Android may end it without another word. */
@@ -844,9 +919,16 @@ class EditorWindow(
         questions.clear()
     }
 
-    private fun releaseUnusedAccess() {
-        val used = (allDocuments.mapNotNull { it.uri?.toString() } + recent.files.map { it.uri }).toSet()
-        scope.launch(io) { files.releaseAccess(used) }
+    /** [session]'s files count as used: one that can't be read now, with its provider offline, may be back tomorrow. */
+    private fun releaseUnusedAccess(session: SessionState?) {
+        scope.launch {
+            // Not while a file is being opened: it is in no list yet.
+            fileWork.withLock {
+                val last = (session?.documents.orEmpty() + session?.subDocuments.orEmpty()).map { it.path }
+                val used = (allDocuments.mapNotNull { it.uri?.toString() } + recent.files.map { it.uri } + last).toSet()
+                withContext(io) { files.releaseAccess(used) }
+            }
+        }
     }
 
     // endregion
@@ -855,12 +937,10 @@ class EditorWindow(
     /** Texts that belong to no tab: kept back when the last files were not reopened, or left by a save that was cut off. */
     private val recovered = File(folder, "Recovered")
 
-    private fun recover(texts: List<Pair<UnsavedDocument, ByteArray>>) {
-        for ((document, text) in texts) {
-            val name = document.name ?: "${context.getString(R.string.untitled, document.untitledNumber)}.txt"
-            unusedFile(recovered, name).writeAtomically(text)
-        }
-    }
+    private fun recover(texts: List<UnsavedDocument>) = texts.forEach { unsaved.move(it, unusedFile(recovered, recoveredName(it))) }
+
+    private fun recoveredName(document: UnsavedDocument) =
+        document.name ?: "${context.getString(R.string.untitled, document.untitledNumber)}.txt"
 
     fun recoveredTexts(): List<File> = recovered.listFiles().orEmpty().filter { it.isFile && !it.isHidden }.sortedBy { it.name } + files.leftoverCopies()
 
@@ -872,11 +952,15 @@ class EditorWindow(
             return showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_open_failed, file.name))
         } catch (_: TooLargeException) {
             return showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_open_failed, file.name))
+        } catch (_: OutOfMemoryError) {
+            return showMessage(context.getString(R.string.error_open_title), context.getString(R.string.error_no_memory, file.name))
         }
         val document = newDocument()
         document.showUnsaved(text.utf8)
         keepUnsaved(now = true)
         if (document.keptEdits == document.edits) withContext(io) { file.delete() }
+        // A copy of a cut-off save has a folder of its own; one with more in it stays.
+        if (file.parentFile != recovered) withContext(io) { file.parentFile?.delete() }
     }
 
     // endregion
@@ -894,7 +978,7 @@ class EditorWindow(
 
         /** [name] in [folder], or "name (2)", "name (3)" ... when there is such a file; never outside the folder. */
         fun unusedFile(folder: File, name: String): File {
-            val safe = name.replace('/', '_').trimStart('.').take(100).ifEmpty { "text" }
+            val safe = safeName(name)
             val stem = safe.substringBeforeLast('.')
             val extension = safe.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
             return generateSequence(1) { it + 1 }.map { File(folder, if (it == 1) safe else "$stem ($it)$extension") }.first { !it.exists() }

@@ -1,6 +1,7 @@
 package app.inkpad.files
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -19,12 +20,16 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A save that failed. [restored] tells whether the file still holds what it held before: false means
  * it was partly written and could not be put back.
  */
 class SaveException(val restored: Boolean, cause: Throwable) : IOException(cause)
+
+/** The file could not even be opened for writing, so it is as it was. */
+private class NotOpenedException(cause: Throwable?) : IOException(cause)
 
 /**
  * Reads and writes the documents Android's file picker or another app hands over (Storage Access
@@ -79,34 +84,52 @@ class DocumentFiles(
      * new ones are written, and put back when writing fails (a full disk, a lost connection).
      */
     fun write(uri: Uri, bytes: ByteArray) {
-        val copy = copyOf(uri)
+        val copy = File(File(copies, UUID.randomUUID().toString()), safeName(name(uri)))
+        inUse += copy
         try {
-            guarded { overwrite(uri) { it.write(bytes) } }
-        } catch (e: IOException) {
-            val restored = copy != null && try {
-                guarded { overwrite(uri) { out -> copy.inputStream().use { it.copyTo(out) } } }
-                true
-            } catch (_: IOException) {
-                false
+            val hasCopy = copyTo(copy, uri)
+            try {
+                guarded { overwrite(uri) { it.write(bytes) } }
+            } catch (e: NotOpenedException) {
+                forget(copy)
+                throw SaveException(restored = true, e)
+            } catch (e: IOException) {
+                val restored = hasCopy && try {
+                    guarded { overwrite(uri) { out -> copy.inputStream().use { it.copyTo(out) } } }
+                    true
+                } catch (_: IOException) {
+                    false
+                }
+                // The only place that still has the old contents, when they are not back in the file.
+                if (restored || !hasCopy) forget(copy)
+                throw SaveException(restored, e)
             }
-            copy?.delete()
-            throw SaveException(restored, e)
+            forget(copy)
+        } finally {
+            inUse -= copy
         }
-        copy?.delete()
+    }
+
+    private fun forget(copy: File) {
+        copy.delete()
+        copy.parentFile?.delete()
     }
 
     /**
      * Old contents left by a save that the system ended half-way, newest first. The file they belong to
      * may be damaged, so they are offered to the user instead of being deleted.
      */
-    fun leftoverCopies(): List<File> = copies.listFiles().orEmpty().filter { it.isFile && it.length() > 0 }.sortedByDescending { it.lastModified() }
+    fun leftoverCopies(): List<File> = copies.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().toList() }
+        .filter { it.isFile && it.length() > 0 && it !in inUse }.sortedByDescending { it.lastModified() }
 
     /** Keeps access to a picked document after the app closes; not every provider offers it. */
     fun keepAccess(uri: Uri) {
-        try {
-            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        } catch (_: SecurityException) {
-            // Read-only, or lent for now only: the document still works while the app is open.
+        for (flags in listOf(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, Intent.FLAG_GRANT_READ_URI_PERMISSION)) {
+            try {
+                return resolver.takePersistableUriPermission(uri, flags)
+            } catch (_: SecurityException) {
+                // Read-only, or lent for now only: the document still works while the app is open.
+            }
         }
     }
 
@@ -124,16 +147,23 @@ class DocumentFiles(
         }
     }
 
-    /** Null when the file cannot be read, for example one that was just created. */
-    private fun copyOf(uri: Uri): File? {
-        val copy = File(copies, UUID.randomUUID().toString())
-        return try {
-            copies.mkdirs()
-            guarded { (resolver.openInputStream(uri) ?: throw FileNotFoundException()).use { input -> copy.outputStream().use(input::copyTo) } }
-            copy
+    /**
+     * Keeps the file's contents in [copy]; false when it can't be opened for reading, for example one
+     * that was just created. A copy that can't be finished stops the save before the file is touched.
+     */
+    private fun copyTo(copy: File, uri: Uri): Boolean {
+        val input = try {
+            guarded { resolver.openInputStream(uri) }
         } catch (_: IOException) {
-            copy.delete()
             null
+        } ?: return false
+        try {
+            copy.parentFile?.mkdirs()
+            guarded { input.use { copy.outputStream().use(it::copyTo) } }
+            return true
+        } catch (e: IOException) {
+            forget(copy)
+            throw SaveException(restored = true, e)
         }
     }
 
@@ -152,11 +182,14 @@ class DocumentFiles(
             } catch (e: FileNotFoundException) {
                 refused = e
                 null
+            } catch (e: SecurityException) {
+                refused = e
+                null
             } ?: continue
             descriptor.use { write(it, write) }
             return
         }
-        throw IOException(refused)
+        throw NotOpenedException(refused)
     }
 
     private fun write(descriptor: ParcelFileDescriptor, write: (OutputStream) -> Unit) {
@@ -205,4 +238,15 @@ class DocumentFiles(
     } catch (e: NullPointerException) {
         throw IOException(e)
     }
+
+    companion object {
+        /** The copies of saves that are under way, of every instance. */
+        private val inUse: MutableSet<File> = ConcurrentHashMap.newKeySet()
+
+        /** The one folder for the copies, so that the user is offered what any part of the app left there. */
+        fun of(context: Context) = DocumentFiles(context.contentResolver, File(context.noBackupFilesDir, "saving"))
+    }
 }
+
+/** A name from another app as a file name of our own: never a path, never hidden. */
+fun safeName(name: String): String = name.filterNot { it == '\u0000' }.replace('/', '_').trimStart('.').take(100).ifEmpty { "text" }

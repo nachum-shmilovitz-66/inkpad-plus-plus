@@ -45,8 +45,9 @@ class UnsavedStore(private val folder: File) {
 
     private fun textFile(id: String) = File(folder, "$id.txt")
 
+    /** What was kept; the texts themselves are read one by one, as together they may not fit in memory. */
     @Synchronized
-    fun load(): List<Pair<UnsavedDocument, ByteArray>> {
+    fun load(): List<UnsavedDocument> {
         val list = try {
             json.decodeFromString<List<UnsavedDocument>>(index.readText())
         } catch (_: IOException) {
@@ -54,25 +55,28 @@ class UnsavedStore(private val folder: File) {
         } catch (_: IllegalArgumentException) {
             return emptyList()
         }
-        return list.mapNotNull { document ->
-            // The names come from a file: only ones this class writes may become a path.
-            if (!isId(document.id)) return@mapNotNull null
-            try {
-                document to textFile(document.id).readBytes()
-            } catch (_: IOException) {
-                null
-            }
-        }
+        // The names come from a file: only ones this class writes may become a path.
+        return list.filter { isId(it.id) && textFile(it.id).isFile }
+    }
+
+    @Throws(IOException::class)
+    fun text(document: UnsavedDocument): ByteArray = textFile(document.id).readBytes()
+
+    /** Hands the text's file over to [place], without reading it. */
+    @Throws(IOException::class)
+    fun move(document: UnsavedDocument, place: File) {
+        place.parentFile?.mkdirs()
+        if (!textFile(document.id).renameTo(place)) throw IOException("not moved")
     }
 
     /**
      * Keeps exactly [documents]; [texts] has the ones that changed. [revision] grows with every call: one
-     * that was overtaken by a later state writes nothing. False when something could not be written,
-     * and then what was kept before stays.
+     * that was overtaken by a later state writes nothing and gives null. False when something could not
+     * be written, and then what was kept before stays.
      */
     @Synchronized
-    fun save(revision: Long, documents: List<UnsavedDocument>, texts: Map<String, ByteArray>): Boolean {
-        if (revision < latest) return false
+    fun save(revision: Long, documents: List<UnsavedDocument>, texts: Map<String, ByteArray>): Boolean? {
+        if (revision < latest) return null
         if (documents.isEmpty() && !folder.exists()) return true
         try {
             for (document in documents) texts[document.id]?.let { textFile(document.id).writeAtomically(it) }

@@ -5,6 +5,7 @@ import java.util.UUID
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,20 +16,20 @@ class UnsavedStoreTest {
     private val folder get() = File(temporary.root, "store")
     private fun id() = UUID.randomUUID().toString()
     private fun document(id: String) = UnsavedDocument(id = id, encoding = "UTF-8", lineEnding = 2, language = "normal")
-    private fun UnsavedStore.texts() = load().map { String(it.second) }
+    private fun UnsavedStore.texts() = load().map { String(text(it)) }
 
     @Test fun keepsExactlyWhatItIsGiven() {
         val store = UnsavedStore(folder)
         val (one, two) = id() to id()
-        assertTrue(store.save(1, listOf(document(one), document(two)), mapOf(one to "one".toByteArray(), two to "two".toByteArray())))
+        assertEquals(true, store.save(1, listOf(document(one), document(two)), mapOf(one to "one".toByteArray(), two to "two".toByteArray())))
         assertEquals(listOf("one", "two"), store.texts())
-        assertTrue("an unchanged text isn't given again", store.save(2, listOf(document(two)), emptyMap()))
+        assertEquals("an unchanged text isn't given again", true, store.save(2, listOf(document(two)), emptyMap()))
         assertEquals(listOf("two"), UnsavedStore(folder).texts())
         assertEquals(setOf("index.json", "$two.txt"), folder.list()!!.toSet())
     }
 
     @Test fun nothingToKeepMakesNoFolder() {
-        assertTrue(UnsavedStore(folder).save(1, emptyList(), emptyMap()))
+        assertEquals(true, UnsavedStore(folder).save(1, emptyList(), emptyMap()))
         assertFalse(folder.exists())
         assertTrue(UnsavedStore(folder).load().isEmpty())
     }
@@ -37,7 +38,7 @@ class UnsavedStoreTest {
         val store = UnsavedStore(folder)
         val one = id()
         store.save(5, listOf(document(one)), mapOf(one to "new".toByteArray()))
-        assertFalse(store.save(4, listOf(document(one)), mapOf(one to "old".toByteArray())))
+        assertNull("overtaken is no failure", store.save(4, listOf(document(one)), mapOf(one to "old".toByteArray())))
         assertEquals(listOf("new"), store.texts())
     }
 
@@ -47,7 +48,7 @@ class UnsavedStoreTest {
         store.save(1, listOf(document(one)), mapOf(one to "one".toByteArray()))
         // Its text's place is taken by a folder, so it can't be written.
         File(folder, "$two.txt/x").mkdirs()
-        assertFalse(store.save(2, listOf(document(two)), mapOf(two to "two".toByteArray())))
+        assertEquals(false, store.save(2, listOf(document(two)), mapOf(two to "two".toByteArray())))
         assertEquals(listOf("one"), store.texts())
     }
 
@@ -60,6 +61,16 @@ class UnsavedStoreTest {
         index.writeText(index.readText().replace(one, "../secret"))
         assertTrue(store.load().isEmpty())
         index.writeText("not json")
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test fun aTextIsHandedOverWithoutReadingIt() {
+        val store = UnsavedStore(folder)
+        val one = id()
+        store.save(1, listOf(document(one)), mapOf(one to "one".toByteArray()))
+        val place = File(temporary.root, "aside/one.txt")
+        store.move(store.load().single(), place)
+        assertEquals("one", place.readText())
         assertTrue(store.load().isEmpty())
     }
 

@@ -29,10 +29,12 @@ class DocumentFilesTest {
         var modes = setOf("r", "rwt", "wt", "w")
         var fault: RuntimeException? = null
         var brokenPipes = 0
+        var onWrite = {}
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             fault?.let { throw it }
             if (mode !in modes) throw FileNotFoundException("mode $mode")
+            if (mode != "r") onWrite()
             if (mode != "r" && brokenPipes > 0) {
                 brokenPipes--
                 val (reading, writing) = ParcelFileDescriptor.createReliablePipe()
@@ -106,13 +108,29 @@ class DocumentFilesTest {
     @Test fun aFailureThatCannotBeUndoneIsToldApart() {
         provider.brokenPipes = 2
         assertFalse(assertThrows(SaveException::class.java) { files.write(uri, "new".toByteArray()) }.restored)
-        assertNoCopyLeft()
+        val copy = files.leftoverCopies().single()
+        assertEquals("the only copy of the old text is kept", "the old and longer text", copy.readText())
+        assertEquals("main.kt", copy.name)
     }
 
     @Test fun aReadOnlyFileStaysAsItIs() {
         provider.modes = setOf("r")
-        assertThrows(SaveException::class.java) { files.write(uri, "new".toByteArray()) }
+        assertTrue("nothing was touched", assertThrows(SaveException::class.java) { files.write(uri, "new".toByteArray()) }.restored)
         assertEquals("the old and longer text", provider.file.readText())
+        assertNoCopyLeft()
+    }
+
+    @Test fun withoutRoomForACopyTheFileIsNotTouched() {
+        folder.resolve("copies").writeText("a file where the folder should be")
+        assertTrue(assertThrows(SaveException::class.java) { files.write(uri, "new".toByteArray()) }.restored)
+        assertEquals("the old and longer text", provider.file.readText())
+    }
+
+    @Test fun theCopyOfASaveUnderWayIsNotOffered() {
+        var offered: List<File>? = null
+        provider.onWrite = { offered = files.leftoverCopies() }
+        files.write(uri, "new".toByteArray())
+        assertEquals(emptyList<File>(), offered)
     }
 
     @Test fun aProvidersFaultIsAnInputError() {

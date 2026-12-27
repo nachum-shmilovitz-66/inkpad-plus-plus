@@ -104,7 +104,10 @@
     <string name="error_no_memory">There isn’t enough free memory to open “%1$s”. Close other apps and try again.</string>
     <string name="error_save_title">The file wasn’t saved</string>
     <string name="error_save_failed">“%1$s” could not be written. Your text is still here: try again, or use Save As to keep it in another place.</string>
-    <string name="error_save_damaged">“%1$s” was only partly written, and its earlier contents could not be put back. Your text is still here: use Save As now to keep it in another place.</string>
+    <string name="error_save_damaged">“%1$s” was only partly written, and its earlier contents could not be put back. Your text is still here: use Save As now to keep it in another place. The earlier contents may be under File, Recovered Text.</string>
+    <string name="error_save_open">“%1$s” is open in another tab. Close that tab first, or choose another name.</string>
+    <string name="error_memory_edit">There isn’t enough free memory for this. The document is unchanged. Close other files or apps and try again.</string>
+    <string name="put_aside">There isn’t enough free memory to show your unsaved text of “%1$s”. It is kept under File, Recovered Text.</string>
     <string name="error_unrepresentable">Some characters can’t be saved as %1$s. Save the file as UTF-8 instead?</string>
     <string name="error_convert_title">Can’t convert to %1$s</string>
     <string name="error_convert_text">The document has characters that %1$s doesn’t have.</string>

@@ -183,7 +183,7 @@ class AppTest {
         back()
         compose.waitUntil(5_000) { activity { it.editor.active.view.isFocused } }
         instrumentation.sendStringSync("e")
-        assertEquals("abe", text)
+        compose.waitUntil(5_000) { text == "abe" }
     }
 
     @Test fun theStatusBarGoesToALineAndTurnsOvertypeOn() {

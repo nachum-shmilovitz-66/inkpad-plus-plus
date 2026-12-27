@@ -1,6 +1,13 @@
 package app.inkpad
 
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import app.inkpad.app.Document
 import app.inkpad.app.EditorWindow
 import app.inkpad.app.MemoryValues
@@ -8,6 +15,7 @@ import app.inkpad.app.WindowHost
 import app.inkpad.app.WindowMenus
 import app.inkpad.core.LineEnding
 import app.inkpad.core.TextEncoding
+import app.inkpad.files.DocumentFiles
 import app.inkpad.generated.Sci
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -56,9 +64,9 @@ class EditorWindowTest {
     private fun uri(file: File): Uri = Uri.fromFile(file)
 
     /** An app start. File work runs in place, so a test is one call on the main thread. */
-    private fun start(finished: Boolean = true): EditorWindow {
+    private fun start(finished: Boolean = true, files: DocumentFiles = DocumentFiles.of(instrumentation.targetContext)): EditorWindow {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val window = EditorWindow(instrumentation.targetContext, scope, state, values, io = Dispatchers.Unconfined)
+        val window = EditorWindow(instrumentation.targetContext, scope, state, values, io = Dispatchers.Unconfined, files = files)
         windows += window
         window.features = listOf(WindowMenus(window).also { it.register(window.commands) })
         window.host = object : WindowHost {
@@ -76,6 +84,28 @@ class EditorWindowTest {
     }
 
     private val values = MemoryValues()
+
+    /** Another app's file; [onOpen] runs while it is read or written, as when the user goes on typing. */
+    private class SlowProvider(val file: File) : ContentProvider() {
+        var onOpen: (String) -> Unit = {}
+
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            onOpen(mode)
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        }
+
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor =
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(file.name)) }
+
+        override fun onCreate() = true
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    private val lent = Uri.parse("content://app.inkpad.test/lent")
+    private fun start(provider: SlowProvider) = start(files = DocumentFiles(ContentResolver.wrap(provider), File(folder, "copies")))
 
     /** Runs the work and answers what it asks. */
     private fun EditorWindow.does(work: suspend EditorWindow.() -> Unit) {
@@ -222,6 +252,64 @@ class EditorWindowTest {
         window.does { close(active) }
         window.does { openRecent(recent.files.single()) }
         assertTrue(window.recent.files.isEmpty())
+    }
+
+    @Test fun textTypedWhileTheFileIsWrittenIsNotClosedAway() = test {
+        val provider = SlowProvider(file("lent.txt", "one"))
+        val window = start(provider)
+        window.does { openFile(lent) }
+        window.active.type("!")
+        var more = 1
+        provider.onOpen = { mode -> if (mode != "r" && more-- > 0) window.active.type("?") }
+        window.does { assertTrue(close(active)) }
+        assertEquals("asked again, and saved again", 2, asked.size)
+        assertEquals("one!?", provider.file.readText())
+    }
+
+    @Test fun textTypedWhileTheFileIsReadAgainIsNotReplaced() = test {
+        val provider = SlowProvider(file("lent.txt", "one"))
+        val window = start(provider)
+        window.does { openFile(lent) }
+        provider.onOpen = { window.active.type("?") }
+        answer = 1
+        window.does { reload(active) }
+        assertEquals(listOf("Reload “lent.txt”?"), asked)
+        assertEquals("one?", window.active.text)
+        provider.onOpen = {}
+        answer = 0
+        window.does { reload(active) }
+        assertEquals("one", window.active.text)
+    }
+
+    @Test fun twoTabsNeverHaveTheSameFile() = test {
+        val window = start()
+        val a = file("a.txt", "a")
+        window.opens(a)
+        val other = window.newDocument()
+        other.type("other")
+        var saved = true
+        window.does { saved = saveAs(other) }
+        window.onPlaceChosen(uri(a))
+        while (window.questions.isNotEmpty()) window.answer(window.questions.first(), 0)
+        assertFalse(saved)
+        assertEquals("a", a.readText())
+        assertNull(other.uri)
+    }
+
+    @Test fun aPlaceChosenForAnUnchangedFileIsUsedAfterAndroidEndedTheApp() = test {
+        val first = start()
+        first.opens(file("a.txt", "text of a"))
+        first.does { saveAs(active) }
+        val waiting = first.savingAs
+        first.onLeave()
+        val second = start()
+        second.savingAs = waiting
+        val target = File(folder, "copy.txt")
+        second.onPlaceChosen(uri(target))
+        assertEquals("text of a", target.readText())
+        second.savingAs = "nobody"
+        second.does { onPlaceChosen(uri(target)) }
+        assertEquals("told when there is nothing to write", listOf("The file wasn’t saved"), asked)
     }
 
     // Closing
@@ -531,6 +619,23 @@ class EditorWindowTest {
         third.onLeave()
         assertEquals("precious", start().active.text)
         assertEquals(1, asked.size)
+    }
+
+    @Test fun aTextThatCannotBeReadIsPutAside() = test {
+        val first = start()
+        first.active.type("one")
+        first.newDocument().type("two")
+        first.onLeave()
+        val text = File(state, "Unsaved/${first.active.unsavedId}.txt")
+        text.setReadable(false)
+        val second = start()
+        assertEquals("one", second.active.text)
+        assertEquals(listOf("Recovered Text"), asked)
+        assertEquals(listOf("new 2.txt"), second.recoveredTexts().map { it.name })
+        second.recoveredTexts().single().let {
+            it.setReadable(true)
+            assertEquals("two", it.readText())
+        }
     }
 
     @Test fun aTextIsWrittenOnlyWhenItChanged() = test {
