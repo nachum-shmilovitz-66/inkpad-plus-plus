@@ -87,6 +87,19 @@ for copy in "$OBJ"/patching-regex/*; do
   cmp -s "$copy" "$REGEX/${copy:t}" || cp "$copy" "$REGEX/${copy:t}"
 done
 
+# The editor core's copies: scripts/deps/scintilla-patches, named after the file they change.
+CORE=$OBJ/scintilla-patched
+rm -rf "$OBJ/patching-core"; mkdir -p "$CORE" "$OBJ/patching-core"
+core_names=()
+for patch in "$ROOT"/scripts/deps/scintilla-patches/*.sh; do
+  name=${${patch:t}%%-*}
+  [[ -f $OBJ/patching-core/$name.cxx ]] || { cp "$SCI/src/$name.cxx" "$OBJ/patching-core/$name.cxx"; core_names+=$name; }
+  sh "$patch" "$OBJ/patching-core/$name.cxx"
+done
+for copy in "$OBJ"/patching-core/*.cxx; do
+  cmp -s "$copy" "$CORE/${copy:t}" || cp "$copy" "$CORE/${copy:t}"
+done
+
 lex_srcs=()
 for src in "$LEX"/lexers/*.cxx(N); do
   (( ${patched_names[(Ie)${src:t:r}]} )) || lex_srcs+=$src
@@ -136,7 +149,12 @@ for abi in $abis; do
   fi
 
   echo "== $abi: libscintilla.a (core, Boost regex)"
-  sci_srcs=("$SCI"/src/*.cxx "$REGEX"/{BoostRegExSearch,UTF8DocumentIterator}.cxx "$ROOT/scripts/deps/BoostRegexLocale.cxx")
+  sci_srcs=()
+  for src in "$SCI"/src/*.cxx; do
+    (( ${core_names[(Ie)${src:t:r}]} )) || sci_srcs+=$src
+  done
+  for name in $core_names; do sci_srcs+=$CORE/$name.cxx; done
+  sci_srcs+=("$REGEX"/{BoostRegExSearch,UTF8DocumentIterator}.cxx "$ROOT/scripts/deps/BoostRegexLocale.cxx")
   compile "$OBJ/$abi/scintilla" $base -DSCI_LEXER -DSCI_OWNREGEX -DBOOST_REGEX_STANDALONE \
     -I"$SCI/include" -I"$SCI/src" -I"$ROOT/scripts/deps" -I"$NPP/boostregex" -- $sci_srcs
   archive "$OUT/$abi/libscintilla.a" "$OBJ/$abi/scintilla" $sci_srcs

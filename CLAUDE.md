@@ -408,7 +408,8 @@ mirror the Mac's 1–7. Issue #19 lists the standard app features; the first pub
 - `scripts/build-deps-android.sh [abi…]` builds the engine into `build/android-deps/<abi>/` (NDK 27.1, `JOBS=n`
   limits the compilers), with the MAC-65 patches and the hardening flags of the other platforms. vendor/ stays untouched.
   `scripts/deps/regex-patches` gives every regex search a time limit (`RegexDeadline.h`: 1 s, and 0.5 s per MB the search got
-  through); a search that gave up answers -3. Each abi gets `inputs.sha256`, a hash of the script and `scripts/deps`, and
+  through); a search that gave up answers -3. `scripts/deps/scintilla-patches` lets edits go on after one that ran out of
+  memory; `setUtf8` and `replaceTarget` throw OutOfMemoryError then. Each abi gets `inputs.sha256`, a hash of the script and `scripts/deps`, and
   `release-android.sh` stops when it isn't the current one: rebuild the engine after a change there.
 - Swift can't be shared here, so what the platforms have in common is data: `scripts/gen-android-sources.py`
   (`--check`) generates `generated/{Sci,LanguageTable,CodePageTable}.kt` from vendor/ and the Swift tables, and Gradle

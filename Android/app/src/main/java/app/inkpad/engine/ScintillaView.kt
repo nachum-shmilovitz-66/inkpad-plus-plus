@@ -85,11 +85,13 @@ class ScintillaView(context: Context) : View(context) {
         isFocusableInTouchMode = true
         // Android tints a focused view grey when a hardware keyboard is used; here the caret shows the focus.
         defaultFocusHighlightEnabled = false
-        // Line starts in UTF-16 units: the keyboard's positions stay quick in a large document.
-        send(Sci.SCI_ALLOCATELINECHARACTERINDEX, Sci.SC_LINECHARACTERINDEX_UTF16.toLong())
+        indexLines()
         send(Sci.SCI_SETLAYOUTCACHE, Sci.SC_CACHE_PAGE.toLong())
         contentDescription = context.getString(R.string.editor)
     }
+
+    /** Line starts in UTF-16 units: the keyboard's positions stay quick in a large document. Belongs to the document. */
+    private fun indexLines() = send(Sci.SCI_ALLOCATELINECHARACTERINDEX, Sci.SC_LINECHARACTERINDEX_UTF16.toLong())
 
     /** False while the document is being read or written: touches, keys and the keyboard do nothing. */
     var takesInput = true
@@ -125,9 +127,22 @@ class ScintillaView(context: Context) : View(context) {
     /** SCI_SEARCHINTARGET between the target's ends; -1 when not found, -2 for an invalid regex, -3 when the search took too long. */
     fun searchInTarget(pattern: ByteArray): Long = if (isReleased) -1 else send(Sci.SCI_SEARCHINTARGET, pattern.size.toLong(), pattern)
 
-    /** SCI_REPLACETARGET, or SCI_REPLACETARGETRE with Boost's format string; the length that was inserted. */
-    fun replaceTarget(text: ByteArray, regex: Boolean = false): Long =
+    /**
+     * SCI_REPLACETARGET, or SCI_REPLACETARGETRE with Boost's format string; the length that was inserted. Throws OutOfMemoryError when
+     * the engine had no memory for it: the target's old text may be gone by then, and Undo brings it back.
+     */
+    fun replaceTarget(text: ByteArray, regex: Boolean = false): Long = orOutOfMemory {
         send(if (regex) Sci.SCI_REPLACETARGETRE else Sci.SCI_REPLACETARGET, text.size.toLong(), text)
+    }
+
+    /** The engine only notes that it ran out of memory (bad_alloc, or the failure of an impossible size) and goes on. */
+    private inline fun <T> orOutOfMemory(work: () -> T): T {
+        send(Sci.SCI_SETSTATUS, Sci.SC_STATUS_OK)
+        val result = work()
+        val status = send(Sci.SCI_GETSTATUS, 0)
+        if (status == Sci.SC_STATUS_BADALLOC || status == Sci.SC_STATUS_FAILURE) throw OutOfMemoryError("editor")
+        return result
+    }
 
     /** The bytes of a message that fills a buffer and answers its length (SCI_GETSELTEXT, SCI_GETTAG, SCI_STYLEGETFONT ...). */
     fun bytes(message: Int, wParam: Long = 0): ByteArray = if (isReleased) ByteArray(0) else Engine.readBytes(editor, message, wParam)
@@ -148,12 +163,30 @@ class ScintillaView(context: Context) : View(context) {
         if (!isReleased) Engine.defineMarkerImage(editor, marker, size, size, rgba)
     }
 
-    /** Replaces the whole document with UTF-8 bytes. Byte-exact: NULs and invalid sequences survive. */
-    fun setUtf8(text: ByteArray) {
+    /**
+     * Replaces the whole document with UTF-8 bytes. Byte-exact: NULs and invalid sequences survive.
+     *
+     * Throws OutOfMemoryError when the text doesn't fit. The view then shows a new, empty document that can be used: the old text and
+     * its undo steps are gone, and what belongs to a document (language, line ending, tabs, read-only) is at the engine's defaults.
+     * It must not be saved over the file. Another view of the old document, as a clone or the map, still has that one, in part.
+     */
+    fun setUtf8(text: ByteArray) = setUtf8(text, room = text.size + 1000L)
+
+    /** [room] is the memory asked for first; tests ask for an impossible one. */
+    internal fun setUtf8(text: ByteArray, room: Long) {
         if (isReleased) return
-        send(Sci.SCI_CLEARALL)
-        send(Sci.SCI_ALLOCATE, text.size.toLong() + 1000)
-        Engine.appendText(editor, text)
+        try {
+            orOutOfMemory {
+                send(Sci.SCI_CLEARALL)
+                send(Sci.SCI_ALLOCATE, room)
+                Engine.appendText(editor, text)
+            }
+            if (length != text.size.toLong()) throw OutOfMemoryError("editor")
+        } catch (e: OutOfMemoryError) {
+            send(Sci.SCI_SETDOCPOINTER)
+            indexLines()
+            throw e
+        }
     }
 
     /** The whole document as Scintilla holds it. */

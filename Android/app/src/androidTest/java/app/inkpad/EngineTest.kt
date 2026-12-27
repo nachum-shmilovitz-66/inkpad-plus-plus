@@ -347,6 +347,45 @@ class EngineTest {
         Unit
     }
 
+    @Test fun aTextThatDoesNotFitLeavesAnEmptyDocument() = editorTest {
+        text = "old"
+        assertThrows(OutOfMemoryError::class.java) { view.setUtf8("new".toByteArray(), room = Long.MAX_VALUE) }
+        assertEquals("", text)
+        assertEquals("a new document, not the old one emptied", 0L, view.send(Sci.SCI_CANUNDO))
+        assertEquals(Sci.SC_LINECHARACTERINDEX_UTF16, view.send(Sci.SCI_GETLINECHARACTERINDEX, 0))
+        text = "שלום"
+        assertTrue(view.onCreateInputConnection(EditorInfo()).commitText("x", 1))
+        assertEquals("xשלום", text)
+        picture()
+    }
+
+    @Test fun aReplacementThatDoesNotFitIsToldAndCanBeUndone() = editorTest {
+        text = "one two"
+        view.send(Sci.SCI_SETTARGETRANGE, 4, 7)
+        view.send(Sci.SCI_SETTARGETSTARTVIRTUALSPACE, 1L shl 62)   // blanks the engine has to insert first
+        assertThrows(OutOfMemoryError::class.java) { view.replaceTarget("2".toByteArray()) }
+        view.send(Sci.SCI_UNDO)
+        assertEquals("one two", text)
+        view.send(Sci.SCI_SETTARGETRANGE, 4, 7)
+        assertEquals(1L, view.replaceTarget("2".toByteArray()))
+        assertEquals("one 2", text)
+    }
+
+    /** upstream refused every edit after one that ran out of memory. */
+    @Test fun typingGoesOnAfterAnEditThatDidNotFit() = editorTest {
+        text = "abc"
+        view.send(Sci.SCI_SETSTATUS, Sci.SC_STATUS_OK)
+        view.send(Sci.SCI_APPENDTEXT, 1L shl 62, "x")
+        assertNotEquals(Sci.SC_STATUS_OK, view.send(Sci.SCI_GETSTATUS, 0))
+        assertEquals("abc", text)
+        view.send(Sci.SCI_APPENDTEXT, 1, "d")
+        view.send(Sci.SCI_DELETERANGE, 0, 1)
+        assertEquals("bcd", text)
+        view.send(Sci.SCI_UNDO)
+        view.send(Sci.SCI_UNDO)
+        assertEquals("abc", text)
+    }
+
     /** The gesture detector has a handler of its own, which still runs after the editor is gone. */
     @Test fun aLongPressAfterTheEditorWasReleased() {
         val view = onMain {
