@@ -3,6 +3,7 @@
 # Nothing is published. The key is ~/.config/inkpad/inkpad-release.jks, its password is in the Keychain (service
 # inkpad-release-key, account inkpad). Lose either and no update installs over an earlier release: keep a backup of both.
 #   INKPAD_VERSION=1.1.10 scripts/release-android.sh <folder>   another version and place, for trying an update
+#   BUILD_JOBS=2 scripts/release-android.sh          at most 2 Gradle workers, when the Mac is busy
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stop() { echo "error: $1" >&2; exit 1; }
@@ -26,7 +27,7 @@ scripts/gen-android-sources.py --check
 
 cd Android
 rm -rf app/build/test-results/testDebugUnitTest
-./gradlew --no-daemon --max-workers=4 -q testDebugUnitTest lintRelease
+./gradlew --no-daemon --max-workers="${BUILD_JOBS:-4}" -q testDebugUnitTest lintRelease
 python3 -I - <<'P' || stop "No unit test ran"
 import glob, sys, xml.etree.ElementTree as ET
 r = [ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/*.xml")]
@@ -39,7 +40,7 @@ password=$(security find-generic-password -s inkpad-release-key -a inkpad -w 2>/
 # Only the build that signs sees the password; no process stays behind with it, so no Kotlin compile daemon is started either.
 INKPAD_VERSION=$version INKPAD_KEYSTORE="$HOME/.config/inkpad/inkpad-release.jks" \
 INKPAD_KEY_PASSWORD=$password \
-  ./gradlew --no-daemon --max-workers=4 -q -Pkotlin.compiler.execution.strategy=in-process assembleRelease
+  ./gradlew --no-daemon --max-workers="${BUILD_JOBS:-4}" -q -Pkotlin.compiler.execution.strategy=in-process assembleRelease
 unset password
 cd ..
 

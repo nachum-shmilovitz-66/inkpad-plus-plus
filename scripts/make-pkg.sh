@@ -18,6 +18,7 @@
 #
 # Usage: scripts/make-pkg.sh             (macOS, Xcode, XcodeGen)
 #        DIST=<dir> scripts/make-pkg.sh  (write the package somewhere other than dist/)
+#        BUILD_JOBS=3 scripts/make-pkg.sh   (at most 3 compilers at once, when the Mac is busy)
 #        PUBLIC_PKG=0 scripts/make-pkg.sh   (skip the public Inkpad++ package, see below)
 # Older Inkpad++-*.pkg files in the output folder are deleted once the new one is built.
 # The file and the installer title carry the app's visible name (MAC-67): <name>-<version>.pkg.
@@ -41,7 +42,7 @@ swift scripts/gen-file-types.swift --check  # MAC-50: document types match langs
 
 echo "== Unit tests"
 xcodebuild -quiet test -project Inkpad++.xcodeproj -scheme Inkpad++ \
-  -derivedDataPath build/dd-test -destination 'platform=macOS,arch=arm64'
+  -derivedDataPath build/dd-test -destination 'platform=macOS,arch=arm64' ${BUILD_JOBS:+-jobs} ${BUILD_JOBS:-}
 
 # Builds, signs and packages the app once: $1 overrides APP_DISPLAY_NAME (empty = the configured
 # name), $2 is its derived-data folder. Sets NAME, VERSION and PKG, and adds PKG to BUILT.
@@ -50,7 +51,7 @@ build_package() {
   echo "== Release build"
   rm -rf "$DD/Build/Products/Release/Inkpad++.app"  # no leftovers from older builds in the bundle (MAC-59)
   xcodebuild -quiet -project Inkpad++.xcodeproj -scheme Inkpad++ -configuration Release \
-    -derivedDataPath "$DD" build ${override:+APP_DISPLAY_NAME=$override}
+    -derivedDataPath "$DD" ${BUILD_JOBS:+-jobs} ${BUILD_JOBS:-} build ${override:+APP_DISPLAY_NAME=$override}
   APP=$DD/Build/Products/Release/Inkpad++.app
   VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
   # MAC-67: the installer's title and file name follow the app's visible name (MAC-66) — Inkpad++
