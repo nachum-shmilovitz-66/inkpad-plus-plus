@@ -68,6 +68,11 @@ abstract class UpstreamDataTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val themes: ConfigurableFileCollection
 
+    /** upstream's Function List parsers. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val parsers: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val output: DirectoryProperty
 
@@ -79,6 +84,24 @@ abstract class UpstreamDataTask : DefaultTask() {
         models.files.forEach { it.copyTo(root.resolve("upstream/${it.name}")) }
         // Inkpad's own themes come last, as on the Mac.
         themes.files.forEach { it.copyTo(root.resolve("upstream/themes/${it.name}"), overwrite = true) }
+        parsers.files.forEach { it.copyTo(root.resolve("upstream/functionList/${it.name}")) }
+    }
+}
+
+/** upstream's function list test files, which the device tests compare the parsers with. */
+abstract class FunctionListFixturesTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val fixtures: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val root = output.get().asFile
+        root.deleteRecursively()
+        fixtures.get().asFile.copyRecursively(root.resolve("functionList"))
     }
 }
 
@@ -89,8 +112,15 @@ androidComponents {
             models.from(upstream.resolve("src/langs.model.xml"), upstream.resolve("src/stylers.model.xml"))
             themes.from(fileTree(upstream.resolve("installer/themes")) { include("*.xml") })
             themes.from(fileTree(repository.resolve("Themes")) { include("*.xml") })
+            parsers.from(fileTree(upstream.resolve("installer/functionList")) { include("*.xml") })
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, UpstreamDataTask::output)
+        variant.androidTest?.sources?.assets?.let { assets ->
+            val tests = tasks.register<FunctionListFixturesTask>("copy${variant.name.replaceFirstChar { it.uppercase() }}FunctionListFixtures") {
+                fixtures.set(upstream.resolve("Test/FunctionList"))
+            }
+            assets.addGeneratedSourceDirectory(tests, FunctionListFixturesTask::output)
+        }
     }
 }
 
