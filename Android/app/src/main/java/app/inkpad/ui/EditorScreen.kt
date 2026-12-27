@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -140,7 +142,8 @@ fun EditorScreen(window: EditorWindow, chrome: Chrome) {
             Column {
                 if (!isLow) EditorBar(window, chrome, isWide)
                 Box(Modifier.fillMaxWidth().height(2.dp)) { if (window.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) else HorizontalDivider() }
-                if (!isLow) chrome.Cards()
+                // What they say can wait until the keyboard is gone: while typing the text needs the room.
+                if (!isLow && WindowInsets.ime.getBottom(LocalDensity.current) == 0) chrome.Cards()
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     if (isWide) chrome.LeftDock()
                     Views(window, chrome, besideEachOther, isLow, Modifier.weight(1f).fillMaxHeight())

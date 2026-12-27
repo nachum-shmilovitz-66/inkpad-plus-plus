@@ -5,7 +5,9 @@ import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
@@ -27,6 +29,7 @@ import app.inkpad.commands.MenuEntry
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.generated.Sci
 import app.inkpad.ui.MainActivity
+import app.inkpad.ui.WIDE
 import app.inkpad.update.UpdateCenter
 import java.io.File
 import org.junit.After
@@ -158,7 +161,7 @@ class AppTest {
         keyboard(false)
         panel.assertIsDisplayed()
         // Typing in the panel itself keeps it.
-        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNode(hasContentDescription("Search") and hasSetTextAction()).performClick()
         compose.waitUntil(10_000) { activity { ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime()) } }
         panel.assertIsDisplayed()
     }
@@ -166,8 +169,11 @@ class AppTest {
     @Test fun theGearOpensSettingsWithHelpAndUpdates() {
         launch()
         compose.onNodeWithContentDescription(string(R.string.help_gear)).performClick()
+        val isWide = context.resources.configuration.screenWidthDp >= WIDE
         for (card in listOf(R.string.help_updates, R.string.help_feedback_command, R.string.help_about_command)) {
-            compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(string(card)))
+            // A wide window has two plain columns, and its last lazy list is the tabs behind the page.
+            if (isWide) compose.onNodeWithText(string(card)).performScrollTo()
+            else compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(string(card)))
         }
         back()
         assertEquals(Lifecycle.State.RESUMED, scenario.state)

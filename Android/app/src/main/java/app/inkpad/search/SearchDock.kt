@@ -57,6 +57,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -422,6 +423,9 @@ fun ResultsPanel(pane: SearchResultsPane, isCrowded: Boolean = false) {
         isCrowded -> screen / 4
         else -> maximum
     }
+    // New results are there to be read; the title counts them.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(pane.title) { keyboard?.hide() }
     val density = LocalDensity.current
     val resizeLabel = stringResource(R.string.search_resize_results)
     val taller = stringResource(R.string.search_results_taller)
