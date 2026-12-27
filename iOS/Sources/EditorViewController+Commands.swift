@@ -87,7 +87,7 @@ extension EditorViewController {
         }
         for entry in EditDispatch.blankOperations {
             c.register("blankOperation:", tag: entry.tag, entry.title, category: "Blank Operations") { [weak self] in
-                self?.editable { EditDispatch.blankOperation(entry.tag, editor: $0) }
+                self?.blankOperation(entry.tag)
             }
         }
         for entry in EditDispatch.readOnly {
@@ -342,8 +342,22 @@ extension EditorViewController {
                 try EditDispatch.lineOperation(tag, editor: editor)
             } catch let error as LineOperations.SortError {
                 errorPresenter("Sort Error", error.message)
-            } catch {}
+            } catch {
+                sayGivenUp()
+            }
         }
+    }
+
+    func blankOperation(_ tag: Int) {
+        editable { editor in
+            do { try EditDispatch.blankOperation(tag, editor: editor) } catch { sayGivenUp() }
+        }
+    }
+
+    /// A trim or a removal of empty lines that takes too long changes nothing (#21).
+    private func sayGivenUp() {
+        commands.recorder.searchGaveUp()
+        errorPresenter(SearchGivenUp.title, SearchGivenUp.message)
     }
 
     func comment(_ tag: Int) {

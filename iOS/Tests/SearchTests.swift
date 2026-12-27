@@ -294,6 +294,22 @@ final class SearchTests: XCTestCase {
         XCTAssertNotNil(copied)
     }
 
+    /// #21: a search that is given up says so, and nothing is replaced.
+    func testASearchThatIsGivenUpSaysSo() {
+        let hard = "x x " + String(repeating: "a", count: 60)
+        type(hard)
+        panel.setOptions { $0.mode = .regex }
+        panel.findText = "x|(a+)+b"
+        panel.replaceText = "y"
+        for operation in [SearchMacroStep.Operation.count, .markAll, .findAllInCurrent, .findAllInOpened] {
+            panel.run(operation)
+            XCTAssertEqual(panel.statusText, SearchMessages.tooComplex.text, "\(operation)")
+        }
+        panel.run(.replaceAll)
+        XCTAssertEqual(panel.statusText, SearchMessages.replaceAllTooComplex.text)
+        XCTAssertEqual(String(decoding: editor.document.view.utf8Bytes(), as: UTF8.self), hard)
+    }
+
     func testTappingTheBookmarkMarginTogglesTheLine() {
         type("one\ntwo\n")
         var note = SCNotification()

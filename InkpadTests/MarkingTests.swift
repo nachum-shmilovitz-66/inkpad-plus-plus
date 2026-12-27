@@ -297,6 +297,31 @@ final class MarkTabTests: XCTestCase {
         XCTAssertTrue(c.bookmarkLineBox.isHidden)
     }
 
+    /// #21: every command of the dialog says that the search was given up, and nothing is replaced.
+    func testASearchThatIsGivenUpSaysSo() {
+        let hard = "x x " + String(repeating: "a", count: 60)
+        let v = makeEditor(hard)
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let c = FindReplaceController(defaults: defaults) { v }
+        c.documentsProvider = { (SearchDocument(editor: v, path: "a.txt"), [SearchDocument(editor: v, path: "a.txt")]) }
+        c.findField.stringValue = "x|(a+)+b"
+        c.replaceField.stringValue = "y"
+        c.regexRadio.performClick(nil)
+        let commands: [(String, () -> Void)] = [
+            ("Find Next", { c.findNext() }), ("Replace", { c.replace() }), ("Count", { c.count() }), ("Mark All", { c.markAll() }),
+            ("Find All", { c.findAll(inOpenedDocuments: false) }), ("Find All in opened", { c.findAll(inOpenedDocuments: true) }),
+        ]
+        for (name, command) in commands {
+            v.send(SCI_GOTOPOS, 4)
+            command()
+            XCTAssertEqual(c.status, SearchMessages.tooComplex, name)
+        }
+        c.replaceAll()
+        XCTAssertEqual(c.status, SearchMessages.replaceAllTooComplex)
+        XCTAssertEqual(String(decoding: v.utf8Bytes(), as: UTF8.self), hard)
+    }
+
     func testEveryTabFitsItsControlsInsideTheMargins() throws {
         let defaults = UserDefaults(suiteName: suite)!
         let c = FindReplaceController(defaults: defaults) { makeEditor("") }

@@ -199,6 +199,22 @@ final class FindDialogTests: WindowTestCase {
         XCTAssertEqual(dialog.findText, "foo")
     }
 
+    /// #21: a search that is given up says so, and nothing is replaced.
+    func testASearchThatIsGivenUpSaysSo() {
+        let hard = "x x " + String(repeating: "a", count: 60)
+        document(hard)
+        dialog.setOptions { $0.mode = .regex }
+        dialog.findText = "x|(a+)+b"
+        dialog.replaceText = "y"
+        for operation in [SearchMacroStep.Operation.count, .markAll, .findAllInCurrent, .findAllInOpened] {
+            dialog.run(operation)
+            XCTAssertEqual(dialog.statusText, SearchMessages.tooComplex.text, "\(operation)")
+        }
+        dialog.run(.replaceAll)
+        XCTAssertEqual(dialog.statusText, SearchMessages.replaceAllTooComplex.text)
+        XCTAssertEqual(text(), hard)
+    }
+
     func testCopyMarkedText() {
         document("a1 b a2")
         dialog.setOptions { $0.mode = .regex }

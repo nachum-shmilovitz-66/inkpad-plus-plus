@@ -89,26 +89,36 @@ struct FunctionEntry: Equatable {
 /// upstream's FunctionParser algorithms on a Scintilla document, quirks included (matching ignores
 /// case; a match ending exactly at its range's end is dropped; inverted comment zones lose a
 /// character at each edge; class bodies are brace-matched to the end of the document).
-struct FunctionListParser {
-    let editor: ScintillaView
-    let definition: FunctionParserDefinition
+final class FunctionListParser {
+    private let editor: ScintillaView
+    private let definition: FunctionParserDefinition
     private let bytes: [UInt8]
+    private let time: RegexTime
+    private var searches = 0
+    private var entries: [FunctionEntry] = []
+    /// It took too long (#21), so `parse` read only the first part of the document.
+    private(set) var gaveUp = false
 
-    init(editor: ScintillaView, definition: FunctionParserDefinition) {
+    init(editor: ScintillaView, definition: FunctionParserDefinition,
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.editor = editor
         self.definition = definition
+        time = RegexTime(clock: clock)
         bytes = Array(editor.utf8Bytes())
     }
 
     private var length: Int { bytes.count }
 
-    /// One regex search in [from, to): the match, or nil.
-    private func search(_ pattern: String, _ from: Int, _ to: Int) -> Range<Int>? {
+    /// One regex search in [from, to): the match, or nil. Throws when that, or the whole parse, takes too long.
+    private func search(_ pattern: String, _ from: Int, _ to: Int) throws -> Range<Int>? {
         guard from < to else { return nil }
+        if time.isOver(bytes: length, matches: searches) { throw SearchGivenUp() }
+        searches += 1
         let p = Array(pattern.utf8)
         editor.send(SCI_SETSEARCHFLAGS, Int(SCFIND_REGEXP | SCFIND_POSIX) | Int(SCFIND_REGEXP_DOTMATCHESNL))
         editor.send(SCI_SETTARGETRANGE, from, to)
         let found = editor.searchInTarget(p)
+        if found == -3 { throw SearchGivenUp() }
         guard found >= 0 else { return nil }
         return found..<editor.send(SCI_GETTARGETEND)
     }
@@ -118,20 +128,20 @@ struct FunctionListParser {
     }
 
     /// parseSubLevel: each expression searched inside the previous match; the last match wins.
-    private func subLevel(_ range: Range<Int>, _ exprs: [String]) -> (String, Int) {
+    private func subLevel(_ range: Range<Int>, _ exprs: [String]) throws -> (String, Int) {
         var current = range
         for expr in exprs {
-            guard let found = search(expr, current.lowerBound, current.upperBound) else { return ("", -1) }
+            guard let found = try search(expr, current.lowerBound, current.upperBound) else { return ("", -1) }
             current = found
         }
         return (text(current), current.lowerBound)
     }
 
-    private func zones(_ expr: String?, _ begin: Int, _ end: Int) -> [Range<Int>] {
+    private func zones(_ expr: String?, _ begin: Int, _ end: Int) throws -> [Range<Int>] {
         guard let expr else { return [] }
         var result: [Range<Int>] = []
         var from = begin
-        while let found = search(expr, from, end) {
+        while let found = try search(expr, from, end) {
             result.append(found)
             from = found.upperBound
             if found.isEmpty { from += 1 }
@@ -159,18 +169,17 @@ struct FunctionListParser {
 
     /// funcParse over [begin, end).
     private func functions(_ f: FunctionParserDefinition.Function, _ begin: Int, _ end: Int, className: String,
-                           comments: [Range<Int>]?) -> [FunctionEntry] {
-        var result: [FunctionEntry] = []
+                           comments: [Range<Int>]?) throws {
         var from = begin
-        while let match = search(f.mainExpr, from, end) {
+        while let match = try search(f.mainExpr, from, end) {
             if match.upperBound >= end { break }  // ending exactly at the range end: dropped, as upstream
             var entry: FunctionEntry
             if f.nameExprs.isEmpty && f.classNameExprs.isEmpty {
                 entry = FunctionEntry(name: text(match), className: className, position: match.lowerBound)
             } else {
-                let (name, pos) = subLevel(match, f.nameExprs)
+                let (name, pos) = try subLevel(match, f.nameExprs)
                 var cls = className, classPos = -1
-                if className.isEmpty && !f.classNameExprs.isEmpty { (cls, classPos) = subLevel(match, f.classNameExprs) }
+                if className.isEmpty && !f.classNameExprs.isEmpty { (cls, classPos) = try subLevel(match, f.classNameExprs) }
                 guard pos != -1 || classPos != -1 else { from = max(match.upperBound, from + 1); continue }
                 if let comments, isInComment(pos, comments) || isInComment(classPos, comments) {
                     from = max(match.upperBound, from + 1)
@@ -178,23 +187,22 @@ struct FunctionListParser {
                 }
                 entry = FunctionEntry(name: name, className: cls, position: pos)
             }
-            result.append(entry)
+            entries.append(entry)
             from = max(match.upperBound, from + 1)
         }
-        return result
     }
 
     /// getBodyClosePos: open / close symbols counted (outside comments) to the end of the document.
-    private func bodyEnd(from: Int, _ range: FunctionParserDefinition.ClassRange, comments: [Range<Int>]) -> Int {
+    private func bodyEnd(from: Int, _ range: FunctionParserDefinition.ClassRange, comments: [Range<Int>]) throws -> Int {
         guard let open = range.openSymbol, let close = range.closeSymbol else { return from }
         let either = "(\(open)|\(close))"
         var count = 1
         var position = from
         var last = from
-        while count > 0, let hit = search(either, position, length) {
+        while count > 0, let hit = try search(either, position, length) {
             position = max(hit.upperBound, hit.lowerBound + 1)
             if isInComment(hit.lowerBound, comments) { continue }
-            count += search(open, hit.lowerBound, hit.upperBound) != nil ? 1 : -1
+            count += try search(open, hit.lowerBound, hit.upperBound) != nil ? 1 : -1
             last = hit.upperBound
         }
         return count == 0 ? last : from
@@ -202,41 +210,43 @@ struct FunctionListParser {
 
     /// classParse over [begin, end); `scanned` collects the class ranges.
     private func classes(_ range: FunctionParserDefinition.ClassRange, _ begin: Int, _ end: Int,
-                         comments: [Range<Int>], scanned: inout [Range<Int>]) -> [FunctionEntry] {
-        var result: [FunctionEntry] = []
+                         comments: [Range<Int>], scanned: inout [Range<Int>]) throws {
         var from = begin
-        while let header = search(range.mainExpr, from, end) {
-            let (className, _) = subLevel(header, range.classNameExprs)
+        while let header = try search(range.mainExpr, from, end) {
+            let (className, _) = try subLevel(header, range.classNameExprs)
             let rangeEnd = range.openSymbol != nil && range.closeSymbol != nil
-                ? bodyEnd(from: header.upperBound, range, comments: comments) : header.upperBound
+                ? try bodyEnd(from: header.upperBound, range, comments: comments) : header.upperBound
             if rangeEnd > end { break }
             scanned.append(header.lowerBound..<rangeEnd)
             if rangeEnd == end { break }
             if !isInComment(header.lowerBound, comments) {
-                result += functions(range.function, header.lowerBound, rangeEnd, className: className, comments: comments)
+                try functions(range.function, header.lowerBound, rangeEnd, className: className, comments: comments)
             }
             from = max(rangeEnd, from + 1)
         }
-        return result
     }
 
-    /// The document's functions, upstream's order: class methods first, then top-level functions.
+    /// The document's functions, upstream's order: class methods first, then top-level functions. Those found
+    /// so far when it takes too long (`gaveUp`).
     func parse() -> [FunctionEntry] {
-        let comments = zones(definition.commentExpr, 0, length)
+        do { try read() } catch { gaveUp = true }
+        return entries
+    }
+
+    private func read() throws {
+        let comments = try zones(definition.commentExpr, 0, length)
         if let classRange = definition.classRange {
             var scanned: [Range<Int>] = []
-            var result = classes(classRange, 0, length, comments: comments, scanned: &scanned)
-            if let f = definition.function {  // Mix: functions outside the classes
-                for gap in invert(scanned, 0, length) {
-                    result += functions(f, gap.lowerBound, gap.upperBound, className: "", comments: comments)
-                }
-            } else if result.isEmpty && scanned.isEmpty {
-                return []
+            try classes(classRange, 0, length, comments: comments, scanned: &scanned)
+            guard let f = definition.function else { return }  // Mix: functions outside the classes
+            for gap in invert(scanned, 0, length) {
+                try functions(f, gap.lowerBound, gap.upperBound, className: "", comments: comments)
             }
-            return result
+        } else if let f = definition.function {
+            for gap in invert(comments, 0, length) {
+                try functions(f, gap.lowerBound, gap.upperBound, className: "", comments: nil)
+            }
         }
-        guard let f = definition.function else { return [] }
-        return invert(comments, 0, length).flatMap { functions(f, $0.lowerBound, $0.upperBound, className: "", comments: nil) }
     }
 }
 

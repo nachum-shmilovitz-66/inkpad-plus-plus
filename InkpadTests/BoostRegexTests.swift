@@ -88,6 +88,28 @@ final class BoostRegexTests: XCTestCase {
         XCTAssertThrowsError(try find("a{2,1}", in: editor("aa")))
     }
 
+    /// #21: a search has a time limit. Without it this one keeps the editor busy for a minute or more.
+    func testASearchThatTakesTooLongIsGivenUp() {
+        let v = editor("int x;" + String(repeating: " ", count: 20_000) + "abc def")
+        v.send(SCI_SETSEARCHFLAGS, Int(SCFIND_REGEXP))
+        v.send(SCI_SETTARGETRANGE, 0, v.send(SCI_GETLENGTH))
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertEqual(v.searchInTarget(Array("(\\s*\\s*\\s*)*;;".utf8)), -3)
+        let seconds = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertGreaterThan(seconds, 0.9, "the clock ended it, not Boost's own limit")
+        XCTAssertLessThan(seconds, 10)
+        v.send(SCI_SETTARGETRANGE, 0, v.send(SCI_GETLENGTH))
+        XCTAssertEqual(v.searchInTarget(Array("([a-z]+) ([a-z]+)$".utf8)), 20_006, "the next search has its own time")
+    }
+
+    /// An expression Boost itself finds too complex for the text is valid all the same.
+    func testATooComplexSearchIsNotAnInvalidOne() {
+        let v = editor(String(repeating: "a", count: 60))
+        v.send(SCI_SETSEARCHFLAGS, Int(SCFIND_REGEXP))
+        v.send(SCI_SETTARGETRANGE, 0, v.send(SCI_GETLENGTH))
+        XCTAssertEqual(v.searchInTarget(Array("(a+)+b".utf8)), -3)
+    }
+
     /// Regression (2026-10-14): patterns went to Boost unterminated, so it read past them; results
     /// changed between runs. The pattern must end where its bytes end.
     func testThePatternEndsWithItsBytes() {

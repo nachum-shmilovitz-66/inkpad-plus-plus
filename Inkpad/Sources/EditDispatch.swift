@@ -57,7 +57,8 @@ enum EditDispatch {
     ]
 
     /// Line Operations by tag. A sort that cannot read its lines (as integers, decimals) throws
-    /// LineOperations.SortError with upstream's message, changing nothing.
+    /// LineOperations.SortError with upstream's message, changing nothing; SearchGivenUp says that
+    /// it takes too long.
     static func lineOperation(_ tag: Int, editor: ScintillaView) throws {
         let ops = LineOperations(editor: editor)
         switch tag {
@@ -68,8 +69,8 @@ enum EditDispatch {
         case 5: ops.joinLines()
         case 6: ops.moveLines(up: true)
         case 7: ops.moveLines(up: false)
-        case 8: ops.removeEmptyLines(includingBlank: false)
-        case 9: ops.removeEmptyLines(includingBlank: true)
+        case 8: try ops.removeEmptyLines(includingBlank: false)
+        case 9: try ops.removeEmptyLines(includingBlank: true)
         case 10: ops.insertBlankLine(above: true)
         case 11: ops.insertBlankLine(above: false)
         case 20: try ops.sortLines(.reverse)
@@ -81,14 +82,15 @@ enum EditDispatch {
         }
     }
 
-    static func blankOperation(_ tag: Int, editor: ScintillaView) {
+    /// Trimming throws SearchGivenUp, changing nothing, when it takes too long.
+    static func blankOperation(_ tag: Int, editor: ScintillaView) throws {
         let ops = LineOperations(editor: editor)
         switch tag {
-        case 1: ops.trim(.trailing)
-        case 2: ops.trim(.leading)
-        case 3: ops.trim(.both)
+        case 1: try ops.trim(.trailing)
+        case 2: try ops.trim(.leading)
+        case 3: try ops.trim(.both)
         case 4: ops.eolToSpace()
-        case 5: ops.trimAndEolToSpace()
+        case 5: try ops.trimAndEolToSpace()
         case 6: ops.convertTabs(.tabToSpace)
         case 7: ops.convertTabs(.spaceToTabAll)
         case 8: ops.convertTabs(.spaceToTabLeading)

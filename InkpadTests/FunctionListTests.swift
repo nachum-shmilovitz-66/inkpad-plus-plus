@@ -48,6 +48,29 @@ final class FunctionListTests: XCTestCase {
         return (ours, expected)
     }
 
+    /// #21: over a long row of blanks the pattern for C took a minute. What was found before it is kept.
+    func testALongRowOfBlanksDoesNotHoldTheEditor() throws {
+        let source = "int one() {\n}\n\n" + String(repeating: " ", count: 40_000) + "x\n"
+        let def = try XCTUnwrap(FunctionParserDefinition.forLanguage("c"))
+        let start = ProcessInfo.processInfo.systemUptime
+        let parser = FunctionListParser(editor: editor(Data(source.utf8)), definition: def)
+        XCTAssertEqual(parser.parse().map(\.name), ["one()"])
+        XCTAssertTrue(parser.gaveUp)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 15)
+    }
+
+    func testAParseOfManySlowSearchesEnds() throws {
+        let source = (0..<50).map { "def f\($0)():\n    pass\n" }.joined()
+        let def = try XCTUnwrap(FunctionParserDefinition.forLanguage("python"))
+        var now = 0.0
+        let slow = FunctionListParser(editor: editor(Data(source.utf8)), definition: def, clock: { now += 1; return now })
+        XCTAssertLessThan(slow.parse().count, 50)
+        XCTAssertTrue(slow.gaveUp)
+        let quick = FunctionListParser(editor: editor(Data(source.utf8)), definition: def, clock: { 0 })
+        XCTAssertEqual(quick.parse().count, 50)
+        XCTAssertFalse(quick.gaveUp)
+    }
+
     func testEveryUpstreamFixtureMatches() throws {
         let languages = ["ada", "asm", "autoit", "bash", "batch", "c", "cpp", "cs", "css", "d", "fortran", "fortran77", "gdscript",
                          "haskell", "hollywood", "ini", "inno", "java", "latex", "lua", "makefile", "nim", "nsis", "pascal",

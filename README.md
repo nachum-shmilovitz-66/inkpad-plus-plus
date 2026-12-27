@@ -7,7 +7,7 @@ Credits: Inkpad++ is a port of [Notepad++](https://notepad-plus-plus.org/) by Do
 whose language, styler and theme files it reads unchanged. It is an independent project, not
 affiliated with or endorsed by Notepad++. See `NOTICE`. License: GPLv3.
 
-Current release: **1.1.11**. The files for macOS (`.pkg`), Linux (`.deb`, `.AppImage`) and Android (`.apk`)
+Current release: **1.1.12**. The files for macOS (`.pkg`), Linux (`.deb`, `.AppImage`) and Android (`.apk`)
 are on the repository's GitHub Releases page (only the newest release is kept), and the app offers a new
 version by itself. The version for iPhone and iPad is in testing with TestFlight.
 See `CLAUDE.md` for the roadmap and known gaps.

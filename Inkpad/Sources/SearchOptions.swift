@@ -206,6 +206,13 @@ enum SearchMessages {
     static let endReached = SearchStatus(kind: .wrapped, text: "Find: Reached document end, first occurrence from the top found.")
     static let topReached = SearchStatus(kind: .wrapped, text: "Find: Reached document beginning, first occurrence from the bottom found.")
     static let invalidRegex = SearchStatus(kind: .notFound, text: "Find: Invalid regular expression")
+    static let tooComplex = SearchStatus(kind: .notFound,
+                                         text: "Find: The search was given up. The expression takes too long for this text.")
+    static let replaceAllTooComplex = SearchStatus(kind: .notFound,
+                                                   text: "Replace All: Nothing was replaced. The expression takes too long for this text.")
+    static let replacedNextTooComplex = SearchStatus(kind: .notFound,
+        text: "Replace: 1 occurrence was replaced. The search for the next one was given up: the expression takes too long for this text.")
+    static let tooComplexHint = "Use fewer nested * and + in Find what, or search a selection."
     static let regexBackward = SearchStatus(kind: .notFound, text: "Find: Regex backward search is disabled")
 
     static func count(_ n: Int, scope: SearchScope) -> SearchStatus {
@@ -220,13 +227,35 @@ enum SearchMessages {
         SearchStatus(kind: .message, text: n == 1 ? "Replace All: 1 occurrence was replaced \(scope.text)"
                                                   : "Replace All: \(n) occurrences were replaced \(scope.text)")
     }
-    static func replacedInOpenedFiles(_ n: Int) -> SearchStatus {
-        SearchStatus(kind: .message, text: n == 1 ? "Replace in Opened Files: 1 occurrence was replaced."
-                                                  : "Replace in Opened Files: \(n) occurrences were replaced.")
+    /// `givenUp`: how many files the expression takes too long for; nothing in them is replaced.
+    static func replacedInOpenedFiles(_ n: Int, givenUp: Int = 0) -> SearchStatus {
+        replaced(n, "Replace in Opened Files", givenUp: givenUp)
     }
-    static func replacedInFiles(_ n: Int) -> SearchStatus {
-        SearchStatus(kind: .message, text: n == 1 ? "Replace in Files: 1 occurrence was replaced."
-                                                  : "Replace in Files: \(n) occurrences were replaced.")
+    static func replacedInFiles(_ n: Int, givenUp: Int = 0) -> SearchStatus {
+        replaced(n, "Replace in Files", givenUp: givenUp)
+    }
+    private static func replaced(_ n: Int, _ operation: String, givenUp: Int) -> SearchStatus {
+        let done = n == 1 ? "\(operation): 1 occurrence was replaced." : "\(operation): \(n) occurrences were replaced."
+        guard givenUp > 0 else { return SearchStatus(kind: .message, text: done) }
+        return SearchStatus(kind: .notFound, text: done + (givenUp == 1 ? " 1 file was not changed: the expression takes too long for it."
+                                                                        : " \(givenUp) files were not changed: the expression takes too long for them."))
+    }
+    static func notSearched(_ files: Int) -> SearchStatus {
+        SearchStatus(kind: .notFound, text: files == 1 ? "Find in Files: 1 file was not searched to the end: the expression takes too long for it."
+                                                       : "Find in Files: \(files) files were not searched to the end: the expression takes too long for them.")
+    }
+    /// The files behind those numbers, and those that could not be written.
+    static func problems(notWritten: [String] = [], givenUp: [String] = [], replacing: Bool = true) -> String? {
+        func list(_ title: String, _ names: [String]) -> String? {
+            guard !names.isEmpty else { return nil }
+            let more = names.count > 20 ? ["… and \(names.count - 20) more"] : []
+            return ([title] + names.prefix(20) + more).joined(separator: "\n")
+        }
+        let lists = [list("Could not write:", notWritten),
+                     list(replacing ? "Not changed, because the expression takes too long for them:"
+                                    : "Not searched to the end, because the expression takes too long for them:", givenUp)]
+        let text = lists.compactMap { $0 }.joined(separator: "\n\n")
+        return text.isEmpty ? nil : text
     }
     static let replaceEndReached = SearchStatus(kind: .wrapped, text: "Replace: Reached document end, started from top.")
     static let replaceTopReached = SearchStatus(kind: .wrapped, text: "Replace: Reached document beginning, started from bottom.")

@@ -174,6 +174,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
             report(SearchMessages.cantFind(text, scope: findScope(opts)), hint: SearchMessages.hint(for: opts))
         case .invalidRegex:
             report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+        case .tooComplex: reportGivenUp()
         }
     }
 
@@ -187,6 +188,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         case .replacedOnly: report(SearchMessages.replacedOnly)
         case .readOnly: report(SearchMessages.replaceReadOnly)
         case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+        case .tooComplex: reportGivenUp()
         case .notFound: report(SearchMessages.replaceNotFound(scope: findScope(options)), hint: SearchMessages.hint(for: options))
         case .foundOnly: report(nil)
         case .replaced(let next):
@@ -196,6 +198,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
             case .found: report(SearchMessages.replacedNextFound)
             case .notFound: report(SearchMessages.replacedNoMore)
             case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+            case .tooComplex: reportGivenUp(SearchMessages.replacedNextTooComplex)
             }
         }
     }
@@ -208,6 +211,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         switch SearchEngine(editor: editor).replaceAll(text, with: replacement, options: options) {
         case .readOnly: report(SearchMessages.replaceAllReadOnly)
         case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+        case .tooComplex: reportGivenUp(SearchMessages.replaceAllTooComplex)
         case .done(let n, let scope): report(SearchMessages.replacedAll(n, scope: scope))
         }
         updateSelectionDependentControls(autoCheck: false)
@@ -220,6 +224,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         remember(find: text)
         switch SearchEngine(editor: editor).count(text, options: options) {
         case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+        case .tooComplex: reportGivenUp()
         case .readOnly: break
         case .done(let n, let scope):
             report(SearchMessages.count(n, scope: scope), hint: n == 0 ? SearchMessages.hint(for: options) : nil)
@@ -243,6 +248,9 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
             switch SearchEngine(editor: document.editor).findAll(text, options: opts, path: document.path) {
             case .invalidRegex:
                 report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+                return
+            case .tooComplex:
+                reportGivenUp()
                 return
             case .found(let hits) where !hits.isEmpty:
                 let count = hits.reduce(0) { $0 + $1.ranges.count }
@@ -275,16 +283,19 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         opts.inSelection = false
         opts.wrapAround = true
         var total = 0
+        var givenUp: [String] = []
         for document in documentsProvider().all where document.editor.send(SCI_GETREADONLY) == 0 {
             switch SearchEngine(editor: document.editor).replaceAll(text, with: replacement, options: opts) {
             case .invalidRegex:
                 report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
                 return
+            case .tooComplex: givenUp.append(document.path)
             case .done(let n, _): total += n
             case .readOnly: break
             }
         }
-        report(SearchMessages.replacedInOpenedFiles(total))
+        let status = SearchMessages.replacedInOpenedFiles(total, givenUp: givenUp.count)
+        if givenUp.isEmpty { report(status) } else { reportGivenUp(status, hint: SearchMessages.problems(givenUp: givenUp)) }
     }
 
     // MARK: - Macros (MAC-42)
@@ -427,12 +438,19 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         switch outcome {
         case .invalidRegex:
             report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
-        case .found(let block):
-            report(nil)
+        case .found(let block, let givenUp):
+            if givenUp.isEmpty {
+                report(nil)
+            } else {
+                reportGivenUp(SearchMessages.notSearched(givenUp.count), hint: SearchMessages.problems(givenUp: givenUp, replacing: false))
+            }
             resultsSink(block)
-            if block.hitCount > 0 && !Preferences.current.findDialogStaysOpen { close() }
-        case .replaced(let n, let failed):
-            report(SearchMessages.replacedInFiles(n), hint: failed.isEmpty ? nil : "Could not write:\n" + failed.joined(separator: "\n"))
+            // With files left out it stays open: its status line says so.
+            if block.hitCount > 0 && givenUp.isEmpty && !Preferences.current.findDialogStaysOpen { close() }
+        case .replaced(let n, let failed, let givenUp):
+            let status = SearchMessages.replacedInFiles(n, givenUp: givenUp.count)
+            let hint = SearchMessages.problems(notWritten: failed, givenUp: givenUp)
+            if givenUp.isEmpty { report(status, hint: hint) } else { reportGivenUp(status, hint: hint) }
         case .cancelled:
             report(nil)
         }
@@ -463,6 +481,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         remember(find: text)
         switch Marker(editor: editor).markAll(text, options: options, bookmarkLine: options.bookmarkLine, purge: options.purge) {
         case .invalidRegex: report(SearchMessages.invalidRegex, hint: Self.regexErrorDetail)
+        case .tooComplex: reportGivenUp()
         case .readOnly: break
         case .done(let n, let scope):
             report(SearchMessages.marked(n, scope: scope), hint: n == 0 ? SearchMessages.hint(for: options) : nil)
@@ -501,7 +520,7 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         switch outcome {
         case .found(_, let wrapped):
             report(wrapped ? (reversed ? SearchMessages.topReached : SearchMessages.endReached) : nil)
-        case .notFound, .invalidRegex:
+        case .notFound, .invalidRegex, .tooComplex:  // plain text has no time limit
             report(SearchMessages.cantFind(text, scope: findScope(opts)))
         }
     }
@@ -524,6 +543,12 @@ final class FindReplaceController: NSWindowController, NSWindowDelegate, NSCombo
         statusLabel.textColor = newStatus?.kind.color ?? .secondaryLabelColor
         statusLabel.toolTip = hint
         if newStatus?.kind == .notFound { NSSound.beep() }
+    }
+
+    /// The expression takes too long for the text (#21): said in the status line, and a macro ends there.
+    private func reportGivenUp(_ status: SearchStatus = SearchMessages.tooComplex, hint: String? = SearchMessages.tooComplexHint) {
+        MacroRecorder.shared.searchGaveUp()
+        report(status, hint: hint)
     }
 
     private func remember(find: String, replace: String? = nil) {

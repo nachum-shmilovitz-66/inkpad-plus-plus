@@ -76,6 +76,8 @@ final class MacroRecorder {
     /// While a recordable menu command runs, the Scintilla messages it sends are not recorded too.
     private var suppressScintilla = 0
     private var observers: [NSObjectProtocol] = []
+    /// A search in the macro was given up (#21): the rest of the run is left out, also its repetitions.
+    private(set) var hasGivenUp = false
     /// Linux (MAC-95): plays a recorded menu command by its action name and tag.
     var runCommand: ((String, Int) -> Void)?
 
@@ -216,7 +218,7 @@ final class MacroRecorder {
         isPlayingBack = true
         defer { isPlayingBack = false }
         for step in steps {
-            guard let view = editor() else { return }
+            guard !hasGivenUp, let view = editor() else { return }
             if !touched.contains(where: { $0 === view }) {
                 view.send(SCI_BEGINUNDOACTION)
                 touched.append(view)
@@ -246,8 +248,16 @@ final class MacroRecorder {
         }
     }
 
+    /// The end of a run.
     static func endUndoGroups(_ touched: [ScintillaView]) {
         touched.forEach { $0.send(SCI_ENDUNDOACTION) }
+        shared.hasGivenUp = false
+    }
+
+    /// A regular expression took too long for the text (#21). A macro ends there: going on would work on
+    /// a text its earlier step did not change, and wait again at every repetition.
+    func searchGaveUp() {
+        if isPlayingBack { hasGivenUp = true }
     }
 
     func markSaved() {

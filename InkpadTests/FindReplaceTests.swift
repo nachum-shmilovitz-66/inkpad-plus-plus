@@ -244,6 +244,93 @@ final class SearchEngineTests: XCTestCase {
         XCTAssertEqual(text(v), "a-b-c")
     }
 
+    // MARK: The time limit (#21)
+
+    /// Two matches, then a row of a's at which the engine gives `(a+)+b` up.
+    private let hard = "x x " + String(repeating: "a", count: 60)
+    private let regex = SearchOptions(mode: .regex)
+
+    /// A clock that goes on by two seconds each time it is looked at: every match is a slow one.
+    private func slowEngine(_ v: ScintillaView) -> SearchEngine {
+        var now = 0.0
+        return SearchEngine(editor: v, clock: { now += 2; return now })
+    }
+
+    func testASearchThatIsGivenUpIsNotAMissingMatch() {
+        let v = makeEditor(hard)
+        v.send(SCI_GOTOPOS, 4)
+        let engine = SearchEngine(editor: v), pattern = "x|(a+)+b"
+        XCTAssertEqual(engine.findNext(pattern, options: regex), .tooComplex)
+        XCTAssertEqual(engine.replace(pattern, with: "y", options: regex), .tooComplex)
+        XCTAssertEqual(engine.count(pattern, options: regex), .tooComplex)
+        XCTAssertEqual(engine.findAll(pattern, options: regex, path: "/x"), .tooComplex)
+        XCTAssertEqual(text(v), hard)
+        XCTAssertEqual(v.send(SCI_GETCURRENTPOS), 4)
+    }
+
+    func testAReplaceAllThatIsGivenUpChangesNothing() {
+        let v = makeEditor(hard)
+        v.send(SCI_SETSAVEPOINT)
+        v.send(SCI_SETSEL, 1, 3)
+        XCTAssertEqual(SearchEngine(editor: v).replaceAll("x|(a+)+b", with: "long", options: regex), .tooComplex)
+        XCTAssertEqual(text(v), hard)
+        XCTAssertEqual(selection(v), .init(start: 1, end: 3))
+        XCTAssertEqual(v.send(SCI_GETMODIFY), 0)
+        // Inside a macro's undo step, what came before it stays.
+        v.send(SCI_BEGINUNDOACTION)
+        v.send(SCI_INSERTTEXT, 0, string: "x")
+        XCTAssertEqual(SearchEngine(editor: v).replaceAll("x|(a+)+b", with: "long", options: regex), .tooComplex)
+        v.send(SCI_ENDUNDOACTION)
+        XCTAssertEqual(text(v), "x" + hard)
+        v.send(SCI_UNDO)
+        XCTAssertEqual(text(v), hard)
+    }
+
+    func testManySlowMatchesEndTheWholeOperation() {
+        let original = String(repeating: "ab\n", count: 100)
+        let v = makeEditor(original)
+        XCTAssertEqual(slowEngine(v).count("a", options: regex), .tooComplex)
+        XCTAssertEqual(slowEngine(v).replaceAll("a", with: "long", options: regex), .tooComplex)
+        XCTAssertEqual(text(v), original)
+        XCTAssertEqual(slowEngine(v).count("a", options: SearchOptions()), .done(100, scope: .entireFile), "plain text has no limit")
+        XCTAssertEqual(slowEngine(v).count("(?s)a.*", options: regex), .done(1, scope: .entireFile), "the last match is found")
+    }
+
+    func testGivingUpEmptyReplacementsKeepsTheLastEdit() {
+        let original = String(repeating: "a\n", count: 100)
+        let v = makeEditor(original)
+        v.send(SCI_EMPTYUNDOBUFFER)
+        v.send(SCI_GOTOPOS, 0)
+        v.send(SCI_REPLACESEL, 0, string: "typed")
+        XCTAssertEqual(slowEngine(v).replaceAll("^", with: "", options: regex), .tooComplex)
+        XCTAssertEqual(text(v), "typed" + original)
+        v.send(SCI_UNDO)
+        XCTAssertEqual(text(v), original)
+    }
+
+    func testTextAndMatchesEarnTime() {
+        var now = 0.0
+        let time = RegexTime(clock: { now })
+        now = 5.5
+        XCTAssertTrue(time.isOver(bytes: 0, matches: 1))
+        XCTAssertFalse(time.isOver(bytes: 1_000_000, matches: 1))
+        XCTAssertFalse(time.isOver(bytes: 0, matches: 10_000))
+        now = 60
+        XCTAssertTrue(time.isOver(bytes: 1_000_000, matches: 10_000))
+    }
+
+    func testTheMessagesNameTheFilesLeftOut() {
+        XCTAssertEqual(SearchMessages.replacedInFiles(2).kind, .message)
+        XCTAssertEqual(SearchMessages.replacedInFiles(1, givenUp: 2).text,
+                       "Replace in Files: 1 occurrence was replaced. 2 files were not changed: the expression takes too long for them.")
+        XCTAssertEqual(SearchMessages.replacedInOpenedFiles(0, givenUp: 1).kind, .notFound)
+        XCTAssertNil(SearchMessages.problems())
+        XCTAssertEqual(SearchMessages.problems(notWritten: ["/a"], givenUp: ["/b"]),
+                       "Could not write:\n/a\n\nNot changed, because the expression takes too long for them:\n/b")
+        let many = SearchMessages.problems(givenUp: (1...25).map { "/\($0)" }, replacing: false)
+        XCTAssertTrue(many?.hasSuffix("/20\n… and 5 more") == true, many ?? "")
+    }
+
     func testReplaceAllWithoutWrapGoesFromTheCaret() {
         let v = makeEditor("x x x")
         v.send(SCI_GOTOPOS, 1)

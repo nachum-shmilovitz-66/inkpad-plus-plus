@@ -88,6 +88,12 @@ the app, a Developer ID *Installer* certificate signs the package.
   `wchar_t` through the "C" locale, where libc++ knows no non-ASCII letters (`\w` missed Hebrew);
   `scripts/deps/BoostRegexLocale.cxx` (force-loaded) installs a UTF-8 `ctype<wchar_t>` facet globally.
   upstream's extra flags (`SCFIND_REGEXP_DOTMATCHESNL`, …) come from `BoostRegexSearch.h`.
+- Every regex search has a time limit on all platforms (#21; Android had it first): `scripts/patched-regex.sh` copies
+  `boostregex/` with `scripts/deps/regex-patches` applied, and the three build-deps scripts for Mac, Linux and iOS compile that copy.
+  `SCI_SEARCHINTARGET` answers -3 when a search gave up, which `SearchEngine` calls `.tooComplex`: never treat it as "not
+  found" or "invalid". `RegexTime` limits an operation of many searches, and `ScintillaView.attempt` takes back what a
+  given-up Replace All or line operation changed, also inside a macro's undo step. After a change in
+  `scripts/deps/regex-patches`, rebuild the engine on every platform (Android's `inputs.sha256` checks it there).
 
 ## Testing gotchas
 

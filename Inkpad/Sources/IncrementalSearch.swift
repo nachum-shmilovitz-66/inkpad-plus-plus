@@ -29,7 +29,7 @@ struct IncrementalSearch {
             editor.send(SCI_CHOOSECARETX)
             guard wrapped else { return .found }
             return kind == .previous ? .topReached : .endReached
-        case .notFound, .invalidRegex:
+        case .notFound, .invalidRegex, .tooComplex:  // plain text has no time limit
             return .notFound
         }
     }

@@ -56,12 +56,15 @@ need_objs() {
 
 echo "== libscintilla.a (GTK3, Boost regex)"
 SCI=$NPP/scintilla
+# Copies of the regex engine with a time limit for each search (#21).
+REGEX=$OBJ/boostregex-patched
+sh "$ROOT/scripts/patched-regex.sh" "$NPP/boostregex" "$REGEX"
 SCIFLAGS="-include stdint.h -std=c++17 -O2 -fPIC -DNDEBUG ${HARDEN[*]} -DGTK -DSCI_LEXER -DSCI_OWNREGEX -DBOOST_REGEX_STANDALONE \
-  -I$SCI/include -I$SCI/src -I$NPP/boostregex $GTK_CFLAGS -Wno-deprecated-declarations"
+  -I$SCI/include -I$SCI/src -I$REGEX -I$NPP/boostregex $GTK_CFLAGS -Wno-deprecated-declarations"
 # scintilla-marshal.c is C; the same flags minus the C++ ones.
 mapfile -t sci_objs < <(compile "$OBJ/scintilla" SCIFLAGS \
   "$SCI"/src/*.cxx "$SCI"/gtk/{PlatGTK,ScintillaGTK,ScintillaGTKAccessible}.cxx \
-  "$NPP"/boostregex/{BoostRegExSearch,UTF8DocumentIterator}.cxx)
+  "$REGEX"/{BoostRegExSearch,UTF8DocumentIterator}.cxx)
 MARSHAL=$OBJ/scintilla/gtk_scintilla-marshal.o
 [[ -f $MARSHAL && ! $SCI/gtk/scintilla-marshal.c -nt $MARSHAL ]] || \
   $CC -include stdint.h -O2 -fPIC -DNDEBUG -DGTK $GTK_CFLAGS -I"$SCI/include" -c "$SCI/gtk/scintilla-marshal.c" -o "$MARSHAL"
@@ -72,6 +75,7 @@ ar rcs "$OUT/libscintilla.a" "${sci_objs[@]}" "$MARSHAL"
 # (nm's output is captured first: grep -q exiting early would fail the pipe under pipefail.)
 symbols=$(nm -C "$OUT/libscintilla.a" 2>/dev/null)
 [[ $symbols == *BoostRegexSearch* ]] || { echo "libscintilla.a lacks upstream's Boost regex engine" >&2; exit 1; }
+[[ $symbols == *RegexDeadline* ]] || { echo "libscintilla.a lacks the time limit for regex searches" >&2; exit 1; }
 # BoostRegexLocale.o is referenced by nothing (it only runs a static initializer), so it stays out of
 # the archive: the app links it as an object of its own and the linker keeps it.
 mapfile -t locale_obj < <(compile "$OBJ/scintilla" SCIFLAGS "$ROOT/scripts/deps/BoostRegexLocale.cxx")

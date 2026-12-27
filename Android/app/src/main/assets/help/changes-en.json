@@ -1,5 +1,11 @@
 [
  {
+  "version": "1.1.12",
+  "lines": [
+   "Nothing new on Android: Mac and Linux now also stop searches with regular expressions that take too long."
+  ]
+ },
+ {
   "version": "1.1.11",
   "lines": [
    "Inkpad++ is now on Android, for phones and tablets.",

@@ -8,6 +8,8 @@ import Foundation
 /// processAll/processRange) on one Scintilla view (MAC-30). Positions are Scintilla's byte offsets.
 struct SearchEngine {
     let editor: ScintillaView
+    /// The clock of the limit for operations of many searches; tests bring their own.
+    var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     struct Match: Equatable {
         var start: Int
@@ -18,6 +20,8 @@ struct SearchEngine {
         case found(Match, wrapped: Bool)
         case notFound
         case invalidRegex
+        /// The expression takes too long for this text, or too much memory: whether there is a match is not known.
+        case tooComplex
     }
 
     /// Which of processFindNext's three callers is searching: each allows empty regex matches
@@ -87,6 +91,7 @@ struct SearchEngine {
         case foundOnly(Match)
         case notFound
         case invalidRegex
+        case tooComplex
         case readOnly
     }
 
@@ -96,6 +101,7 @@ struct SearchEngine {
         let selStart = editor.send(SCI_GETSELECTIONSTART), selEnd = editor.send(SCI_GETSELECTIONEND)
         switch findNext(text, options: options, kind: .findForReplace, fromSelectionStart: true) {
         case .invalidRegex: return .invalidRegex
+        case .tooComplex: return .tooComplex
         case .notFound: return .notFound
         case .found(let match, _) where match != Match(start: selStart, end: selEnd):
             return .foundOnly(match)
@@ -118,6 +124,8 @@ struct SearchEngine {
     enum AllOutcome: Equatable {
         case done(Int, scope: SearchScope)
         case invalidRegex
+        /// Given up on the way: nothing is replaced, though some matches may be painted.
+        case tooComplex
         case readOnly
     }
 
@@ -145,7 +153,8 @@ struct SearchEngine {
         processAll(.count, text, replacement: "", options: options)
     }
 
-    /// Replace All is one undo step; with In selection the selection then covers the edited range.
+    /// Replace All is one undo step, or nothing at all when the search is given up; with In selection the
+    /// selection then covers the edited range.
     func replaceAll(_ text: String, with replacement: String, options: SearchOptions) -> AllOutcome {
         guard editor.send(SCI_GETREADONLY) == 0 else { return .readOnly }
         return processAll(.replaceAll, text, replacement: replacement, options: options)
@@ -161,29 +170,40 @@ struct SearchEngine {
         var flags = options.searchFlags | Int(SCFIND_REGEXP_SKIPCRLFASONE)
         if operation != .count { flags |= Int(SCFIND_REGEXP_EMPTYMATCH_NOTAFTERMATCH) }
 
-        if operation == .replaceAll { editor.send(SCI_BEGINUNDOACTION) }
-        defer { if operation == .replaceAll { editor.send(SCI_ENDUNDOACTION) } }
-
         var start = range.lowerBound, end = range.upperBound
         var count = 0
-        loop: while true {
-            switch search(pattern, flags: flags, from: start, to: end) {
-            case .invalidRegex: return .invalidRegex
-            case .notFound: break loop
-            case .found(let match, _):
-                guard match.end <= end else { break loop }
-                var delta = 0
-                onMatch?(match)
-                if operation == .replaceAll {
-                    delta = replaceTarget(with: replacement, options: options) - (match.end - match.start)
+        var isInvalid = false
+        let time = options.mode == .regex ? RegexTime(clock: clock) : nil
+
+        /// False when the search was given up.
+        func work() -> Bool {
+            while true {
+                // How far the text is searched, as it was before the replacements.
+                if count > 0, let time, time.isOver(bytes: start - end + range.count, matches: count) { return false }
+                switch search(pattern, flags: flags, from: start, to: end) {
+                case .invalidRegex:
+                    isInvalid = true
+                    return true
+                case .tooComplex: return false
+                case .notFound: return true
+                case .found(let match, _):
+                    guard match.end <= end else { return true }
+                    var delta = 0
+                    onMatch?(match)
+                    if operation == .replaceAll {
+                        delta = replaceTarget(with: replacement, options: options) - (match.end - match.start)
+                    }
+                    count += 1
+                    let reachedEnd = match.end == end  // stops an endless "$" replace
+                    start = match.end + delta
+                    end += delta
+                    if reachedEnd { return true }
                 }
-                count += 1
-                let reachedEnd = match.end == end  // stops an endless "$" replace
-                start = match.end + delta
-                end += delta
-                if reachedEnd { break loop }
             }
         }
+        let isDone = operation == .replaceAll ? editor.attempt(range, canFail: time != nil, work) : work()
+        if !isDone { return .tooComplex }
+        if isInvalid { return .invalidRegex }
         if operation == .replaceAll && scope == .selection {
             editor.send(SCI_SETSEL, range.lowerBound, end)
         }
@@ -199,8 +219,12 @@ struct SearchEngine {
         editor.send(SCI_SETSEARCHFLAGS, flags)
         editor.send(SCI_SETTARGETRANGE, from, to)
         let position = editor.searchInTarget(pattern)
-        if position == -2 { return .invalidRegex }
-        guard position >= 0 else { return .notFound }
+        switch position {
+        case 0...: break
+        case -1: return .notFound
+        case -2: return .invalidRegex
+        default: return .tooComplex
+        }
         return .found(Match(start: position, end: editor.send(SCI_GETTARGETEND)), wrapped: false)
     }
 
@@ -218,5 +242,63 @@ struct SearchEngine {
         editor.send(SCI_GOTOPOS, match.end)
         editor.send(SCI_SETANCHOR, match.start)
         editor.send(SCI_SCROLLRANGE, match.start, match.end)
+    }
+}
+
+/// A regular expression takes too long for the text; what was changed is taken back (#21).
+struct SearchGivenUp: Error, Equatable {
+    static let title = "Nothing Was Changed"
+    static let message = "The search takes too long for this text. Try it on a selection."
+}
+
+/// The time an operation of many regex searches has. The engine ends a single search that is too slow, but
+/// a thousand that are nearly so freeze the app as well. Text got through and matches earn time, far more
+/// than they need: an ordinary operation in a huge text goes on to its end. As on Android (RegexWork.kt).
+struct RegexTime {
+    private let clock: () -> TimeInterval
+    private let start: TimeInterval
+
+    init(clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.clock = clock
+        start = clock()
+    }
+
+    /// 5 seconds, 2 more for every million bytes and 1 more for every 10,000 matches.
+    func isOver(bytes: Int, matches: Int) -> Bool {
+        clock() - start > 5 + Double(bytes) * 2e-6 + Double(matches) * 1e-4
+    }
+}
+
+extension ScintillaView {
+    /// Runs `edit`, which changes only `range`, as one undo step. When it answers false or throws, the text
+    /// and the selection are as before; only what `canFail` is prepared for that inside a macro's step.
+    func attempt(_ range: Range<Int>, canFail: Bool = true, _ edit: () throws -> Bool) rethrows -> Bool {
+        // Within a macro's undo group, Undo would take back the steps before this one as well.
+        let before = canFail && send(SCI_GETUNDOSEQUENCE) != 0 ? [UInt8](utf8Bytes()[range]) : nil
+        let anchor = send(SCI_GETANCHOR), caret = send(SCI_GETCURRENTPOS)
+        let length = send(SCI_GETLENGTH), undoable = send(SCI_GETUNDOCURRENT)
+        // Empty matches replaced by nothing are no change: Undo would take back what the user did before.
+        var isChanged: Bool { send(SCI_GETUNDOCURRENT) != undoable }
+        func takeBack() {
+            if let before, isChanged {
+                send(SCI_SETTARGETRANGE, range.lowerBound, range.upperBound + send(SCI_GETLENGTH) - length)
+                replaceTarget(before)
+            }
+            send(SCI_ENDUNDOACTION)
+            if before == nil, isChanged { send(SCI_UNDO) }
+            send(SCI_SETSEL, anchor, caret)
+        }
+        send(SCI_BEGINUNDOACTION)
+        do {
+            if try edit() {
+                send(SCI_ENDUNDOACTION)
+                return true
+            }
+        } catch {
+            takeBack()
+            throw error
+        }
+        takeBack()
+        return false
     }
 }

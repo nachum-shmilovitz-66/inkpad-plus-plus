@@ -100,6 +100,23 @@ final class MacroTests: XCTestCase {
     }
 #endif
 
+    /// #21: a macro ends at a search that is given up, with its repetitions; the next run starts afresh.
+    func testAMacroEndsWhereASearchIsGivenUp() {
+        let v = editor("x")
+        let recorder = MacroRecorder.shared
+        let search = SearchMacroStep(operation: .count, findText: "", replaceText: "", options: SearchOptions(), directory: "", filters: "")
+        let steps: [MacroStep] = [.text(SCI_REPLACESEL, "a"), MacroStep(kind: .search, search: search), .text(SCI_REPLACESEL, "b")]
+        var touched: [ScintillaView] = []
+        for _ in 0..<3 { recorder.play(steps, editor: { v }, search: { _ in recorder.searchGaveUp() }, touched: &touched) }
+        MacroRecorder.endUndoGroups(touched)
+        XCTAssertEqual(text(v), "ax")
+        recorder.searchGaveUp()  // outside a macro it means nothing
+        touched = []
+        recorder.play(steps, editor: { v }, search: { _ in }, touched: &touched)
+        MacroRecorder.endUndoGroups(touched)
+        XCTAssertEqual(text(v), "aabx")
+    }
+
     func testRunUntilTheEndOfTheFile() {
         let v = editor("a\nb\nc")
         let steps: [MacroStep] = [.scintilla(SCI_HOME), .text(SCI_REPLACESEL, "- "), .scintilla(SCI_LINEDOWN)]

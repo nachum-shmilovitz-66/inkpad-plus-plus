@@ -218,7 +218,7 @@ final class FindInFilesJobTests: XCTestCase {
         t.file("three.txt", "no match")
         let files = FileCollector.files(in: t.root, filter: FileFilter("*.txt"), recursive: true, includeHiddenFolders: false)!
         let job = FindInFilesJob(text: "שלום", kind: .findAll, options: SearchOptions(), files: files)
-        guard case .found(let block) = job.runToCompletion() else { return XCTFail() }
+        guard case .found(let block, _) = job.runToCompletion() else { return XCTFail() }
         XCTAssertEqual(block.header, "Search \"שלום\" (3 hits in 2 files of 3 searched) [Normal]")
         XCTAssertEqual(block.files.map(\.path), [utf16.path, plain.path])
         XCTAssertEqual(block.files[1].hits.first?.text, "\tLine 2: שלום again שלום")
@@ -231,7 +231,7 @@ final class FindInFilesJobTests: XCTestCase {
         let job = FindInFilesJob(text: "unsaved", kind: .findAll, options: SearchOptions(), files: [url]) {
             $0 == url ? .init(editor: editor, save: {}) : nil
         }
-        guard case .found(let block) = job.runToCompletion() else { return XCTFail() }
+        guard case .found(let block, _) = job.runToCompletion() else { return XCTFail() }
         XCTAssertEqual(block.hitCount, 1)
     }
 
@@ -274,13 +274,35 @@ final class FindInFilesJobTests: XCTestCase {
         XCTAssertEqual(job.runToCompletion(), .invalidRegex)
     }
 
+    /// #21: a file the expression takes too long for is left as it is and named; the others are done.
+    func testFilesThatTakeTooLongAreLeftAloneAndNamed() {
+        let t = Tree()
+        let hard = "x x " + String(repeating: "a", count: 60)
+        let slow = t.file("a.txt", hard), easy = t.file("b.txt", "x"), openURL = t.file("open.txt", "on disk")
+        let editor = makeEditor(hard)
+        var saved = 0
+        func job(_ kind: FindInFilesJob.Kind) -> FindInFilesJob {
+            FindInFilesJob(text: "x|(a+)+b", kind: kind, options: SearchOptions(mode: .regex), files: [slow, easy, openURL]) {
+                $0 == openURL ? .init(editor: editor, save: { saved += 1 }) : nil
+            }
+        }
+        guard case .found(let block, let givenUp) = job(.findAll).runToCompletion() else { return XCTFail() }
+        XCTAssertEqual(givenUp, [slow.path, openURL.path])
+        XCTAssertEqual(block.files.map(\.path), [easy.path])
+        XCTAssertEqual(job(.replace("y")).runToCompletion(), .replaced(1, failed: [], givenUp: [slow.path, openURL.path]))
+        XCTAssertEqual(t.text("a.txt"), hard)
+        XCTAssertEqual(t.text("b.txt"), "y")
+        XCTAssertEqual(String(decoding: editor.utf8Bytes(), as: UTF8.self), hard)
+        XCTAssertEqual(saved, 0)
+    }
+
     func testStepsCanBeCancelled() {
         let t = Tree()
         let files = (0..<5).map { t.file("f\($0).txt", "x") }
         let job = FindInFilesJob(text: "x", kind: .findAll, options: SearchOptions(), files: files)
         job.cancel()
         XCTAssertFalse(job.step())
-        guard case .found(let block) = job.outcome else { return XCTFail() }
+        guard case .found(let block, _) = job.outcome else { return XCTFail() }
         XCTAssertEqual(block.hitCount, 0, "nothing searched after Cancel")
     }
 

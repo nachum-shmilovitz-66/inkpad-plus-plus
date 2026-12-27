@@ -120,8 +120,10 @@ final class FindInFilesJob {
     enum Kind { case findAll, replace(String) }
 
     enum Outcome: Equatable {
-        case found(SearchResultsBlock)
-        case replaced(Int, failed: [String])
+        /// `givenUp`: the expression takes too long for these files (#21). They were not searched to their end, and
+        /// nothing in them is replaced.
+        case found(SearchResultsBlock, givenUp: [String])
+        case replaced(Int, failed: [String], givenUp: [String] = [])
         case invalidRegex
         case cancelled
     }
@@ -144,6 +146,7 @@ final class FindInFilesJob {
     private var resultFiles: [SearchResultsFile] = []
     private var replaced = 0
     private var failed: [String] = []
+    private var givenUp: [String] = []
     private lazy var scratch: ScintillaView = {
         let v = ScintillaView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
         v.send(SCI_SETCODEPAGE, Int(SC_CP_UTF8))
@@ -191,9 +194,9 @@ final class FindInFilesJob {
         case .findAll:
             let header = SearchResultsFormat.searchHeader(term: text, hits: hits, files: resultFiles.count,
                                                           searched: files.count, inSelection: false, options: options)
-            return .found(SearchResultsBlock(header: header, files: resultFiles, hitCount: hits))
+            return .found(SearchResultsBlock(header: header, files: resultFiles, hitCount: hits), givenUp: givenUp)
         case .replace:
-            return .replaced(replaced, failed: failed)  // a cancelled run reports what it did
+            return .replaced(replaced, failed: failed, givenUp: givenUp)  // a cancelled run reports what it did
         }
     }
 
@@ -216,6 +219,8 @@ final class FindInFilesJob {
             switch engine.findAll(text, options: options, path: url.path) {
             case .invalidRegex:
                 stopped = .invalidRegex
+            case .tooComplex:
+                givenUp.append(url.path)
             case .found(let fileHits) where !fileHits.isEmpty:
                 let count = fileHits.reduce(0) { $0 + $1.ranges.count }
                 resultFiles.append(SearchResultsFile(path: url.path, header: SearchResultsFormat.fileHeader(path: url.path, hits: count),
@@ -230,6 +235,8 @@ final class FindInFilesJob {
             switch engine.replaceAll(text, with: replacement, options: options) {
             case .invalidRegex:
                 stopped = .invalidRegex
+            case .tooComplex:
+                givenUp.append(url.path)  // an open document is as before; the scratch copy is not written
             case .readOnly:
                 break
             case .done(let n, _) where n > 0:

@@ -93,12 +93,12 @@ final class LineOperationsTests: XCTestCase {
         XCTAssertEqual(text(v), "a\nb\na\nb")
     }
 
-    func testRemoveEmptyLines() {
+    func testRemoveEmptyLines() throws {
         let v = editor("a\n\n  \nb\n\n")
-        ops(v).removeEmptyLines(includingBlank: false)
+        try ops(v).removeEmptyLines(includingBlank: false)
         XCTAssertEqual(text(v), "a\n  \nb", "the document's final line ending goes too, as in upstream")
         let w = editor("a\n\n \t\nb\n")
-        ops(w).removeEmptyLines(includingBlank: true)
+        try ops(w).removeEmptyLines(includingBlank: true)
         XCTAssertEqual(text(w), "a\nb")
     }
 
@@ -171,25 +171,50 @@ final class LineOperationsTests: XCTestCase {
 
     // MARK: Blank Operations
 
-    func testTrims() {
+    func testTrims() throws {
         let v = editor("  a  \n\tb\t\n")
-        ops(v).trim(.trailing)
+        try ops(v).trim(.trailing)
         XCTAssertEqual(text(v), "  a\n\tb\n")
-        ops(v).trim(.leading)
+        try ops(v).trim(.leading)
         XCTAssertEqual(text(v), "a\nb\n")
         let w = editor(" x \n y \n z ")
         w.send(SCI_SETSEL, 4, 7)
-        ops(w).trim(.both)
+        try ops(w).trim(.both)
         XCTAssertEqual(text(w), " x \ny\n z ", "only the selected line")
     }
 
-    func testEOLToSpace() {
+    func testEOLToSpace() throws {
         let v = editor("a\nb\n")
         ops(v).eolToSpace()
         XCTAssertEqual(text(v), "a b ")
         let w = editor(" a \n b ")
-        ops(w).trimAndEolToSpace()
+        try ops(w).trimAndEolToSpace()
         XCTAssertEqual(text(w), "a b")
+    }
+
+    /// #21: a trim or a removal of empty lines that takes too long changes nothing and says so.
+    func testLinesThatTakeTooLongAreLeftAlone() throws {
+        var now = 0.0
+        let slow = { now += 2; return now }
+        let original = String(repeating: "a \n\n", count: 50)
+        let v = editor(original)
+        v.send(SCI_GOTOPOS, 1)
+        v.send(SCI_REPLACESEL, 0, string: "b")
+        let typed = "ab" + original.dropFirst()
+        let ops = LineOperations(editor: v, clock: slow)
+        let edits: [(String, () throws -> Void)] = [
+            ("empty lines", { try ops.removeEmptyLines(includingBlank: true) }), ("trim", { try ops.trim(.trailing) }),
+            ("trim and EOL to space", { try ops.trimAndEolToSpace() }),
+        ]
+        for (name, edit) in edits {
+            XCTAssertThrowsError(try edit(), name) { XCTAssertTrue($0 is SearchGivenUp, name) }
+            XCTAssertEqual(text(v), typed, name)
+            XCTAssertEqual(v.send(SCI_GETCURRENTPOS), 2, name)
+        }
+        v.send(SCI_UNDO)
+        XCTAssertEqual(text(v), original, "Undo takes back the typing, nothing else")
+        try LineOperations(editor: v).trim(.trailing)
+        XCTAssertEqual(text(v), String(repeating: "a\n\n", count: 50), "with time enough it works")
     }
 
     func testTabAndSpaceConversions() {

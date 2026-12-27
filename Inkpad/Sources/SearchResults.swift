@@ -215,6 +215,7 @@ extension SearchEngine {
     enum FindAllOutcome: Equatable {
         case found([SearchResultHit])
         case invalidRegex
+        case tooComplex
     }
 
     /// Find All in one document: the whole document, or the selection with In selection (unless
@@ -242,7 +243,10 @@ extension SearchEngine {
             let end = min(prefixLength + min(match.end, lineEnd) - lineStart, limit)
             hits[hits.count - 1].segments.append(start..<max(start, end))
         }
-        if case .invalidRegex = outcome { return .invalidRegex }
-        return .found(hits)
+        switch outcome {
+        case .invalidRegex: return .invalidRegex
+        case .tooComplex: return .tooComplex
+        case .done, .readOnly: return .found(hits)
+        }
     }
 }

@@ -33,16 +33,18 @@ echo "== libscintilla-boostregex.a"
 # upstream's regex engine for Scintilla (MAC-29): boostregex/BoostRegExSearch.cxx with Boost.Regex
 # in header-only standalone mode, plugged in through SCI_OWNREGEX — exactly how upstream builds
 # it (boostregex/nppSpecifics.mak), so Regex searches use Boost's Perl syntax, not Scintilla's.
+# Compiled from copies with a time limit for each search (#21).
 BRX=$ROOT/build/obj-boostregex
 mkdir -p "$BRX"
+"$ROOT/scripts/patched-regex.sh" "$NPP/boostregex" "$BRX/patched"
 brx_objs=()
-for src in $NPP/boostregex/{BoostRegExSearch,UTF8DocumentIterator}.cxx $ROOT/scripts/deps/BoostRegexLocale.cxx; do
+for src in $BRX/patched/{BoostRegExSearch,UTF8DocumentIterator}.cxx $ROOT/scripts/deps/BoostRegexLocale.cxx; do
   name=${src:t:r}
   o=$BRX/$name.o
   brx_objs+=$o
   [[ -f $o && ! $src -nt $o ]] || xcrun clang++ -target $TARGET -std=c++17 -O2 -fPIC -DNDEBUG $HARDEN \
     -DSCI_OWNREGEX -DBOOST_REGEX_STANDALONE \
-    -I"$NPP/scintilla/include" -I"$NPP/scintilla/src" -I"$NPP/boostregex" -c "$src" -o "$o"
+    -I"$NPP/scintilla/include" -I"$NPP/scintilla/src" -I"$BRX/patched" -I"$NPP/boostregex" -c "$src" -o "$o"
 done
 rm -f "$OUT/libscintilla-boostregex.a"
 xcrun libtool -static -o "$OUT/libscintilla-boostregex.a" $brx_objs
@@ -51,6 +53,8 @@ xcrun libtool -static -o "$OUT/libscintilla-boostregex.a" $brx_objs
 cp "$NPP/scintilla/include/BoostRegexSearch.h" "$OUT/"   # upstream's extra SCFIND_REGEXP_* flags
 
 echo "== Scintilla.framework"
+# Xcode does not see that the archive in OTHER_LDFLAGS changed: without the binary it links again.
+rm -f "$OUT/Scintilla.framework/Versions/A/Scintilla"
 xcodebuild -quiet \
   -project "$NPP/scintilla/cocoa/Scintilla/Scintilla.xcodeproj" -scheme Scintilla \
   -configuration Release -arch arm64 -derivedDataPath "$ROOT/build/dd-scintilla" \
@@ -66,6 +70,10 @@ xcodebuild -quiet \
 symbols=$(nm "$OUT/Scintilla.framework/Scintilla")
 if [[ $symbols != *BoostRegexSearch* ]]; then
   echo "Scintilla.framework does not use upstream's Boost regex engine (SCI_OWNREGEX not applied)" >&2
+  exit 1
+fi
+if [[ $symbols != *RegexDeadline* ]]; then
+  echo "Scintilla.framework lacks the time limit for regex searches" >&2
   exit 1
 fi
 

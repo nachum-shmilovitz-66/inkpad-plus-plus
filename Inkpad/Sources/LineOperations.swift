@@ -8,6 +8,8 @@ import Foundation
 /// Each command is one undo step; "blank" means space and tab only, as in upstream.
 struct LineOperations {
     let editor: ScintillaView
+    /// The clock of the limit for operations of many searches (RegexTime); tests bring their own.
+    var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     // MARK: - Helpers
 
@@ -58,18 +60,33 @@ struct LineOperations {
         return try body()
     }
 
+    /// One undo step that leaves the text as it was when a search in it is given up (#21).
+    private func giveUpSafely(_ edit: () throws -> Void) throws {
+        _ = try editor.attempt(0..<length) { try edit(); return true }
+    }
+
+    /// Where the search in the target found the pattern, or nil.
+    private func search(_ pattern: [UInt8]) throws -> Int? {
+        let found = editor.searchInTarget(pattern)
+        if found < -1 { throw SearchGivenUp() }  // the patterns here are valid
+        return found >= 0 ? found : nil
+    }
+
     /// Replace-all of a Boost regex with nothing in `range`; returns the range's new end, or nil
-    /// when nothing matched.
+    /// when nothing matched. Throws when it takes too long: `giveUpSafely` then takes back what it did.
     @discardableResult
-    private func deleteAll(_ pattern: String, in range: Range<Int>) -> Int? {
+    private func deleteAll(_ pattern: String, in range: Range<Int>) throws -> Int? {
         let bytes = Array(pattern.utf8)
         var start = range.lowerBound, end = range.upperBound
         var changed = false
+        var matches = 0
+        let time = RegexTime(clock: clock)
         editor.send(SCI_SETSEARCHFLAGS, Int(SCFIND_REGEXP | SCFIND_POSIX))
         while start <= end {
+            if matches > 0, time.isOver(bytes: start - end + range.count, matches: matches) { throw SearchGivenUp() }
             editor.send(SCI_SETTARGETRANGE, start, end)
-            let found = editor.searchInTarget(bytes)
-            guard found >= 0 else { break }
+            guard let found = try search(bytes) else { break }
+            matches += 1
             let matchEnd = editor.send(SCI_GETTARGETEND)
             if matchEnd == found { start = found + 1; continue }  // never loop on an empty match
             editor.replaceTarget([])
@@ -198,21 +215,21 @@ struct LineOperations {
 
     /// Remove Empty Lines (optionally those holding only blanks), over the selection or the whole
     /// document; like upstream, the document's final line ending goes too.
-    func removeEmptyLines(includingBlank: Bool) {
+    /// Throws SearchGivenUp, changing nothing, when it takes too long.
+    func removeEmptyLines(includingBlank: Bool) throws {
         let selected = hasSelection
         var start = selected ? editor.send(SCI_GETSELECTIONSTART) : 0
         var end = selected ? editor.send(SCI_GETSELECTIONEND) : length
         let reachesEnd = end == length
-        undoGroup {
-            if let newEnd = deleteAll(includingBlank ? "^(?>[\\t ]*[\\r\\n]+)+" : "^[\\r\\n]+", in: start..<end) { end = newEnd }
+        try giveUpSafely {
+            if let newEnd = try deleteAll(includingBlank ? "^(?>[\\t ]*[\\r\\n]+)+" : "^[\\r\\n]+", in: start..<end) { end = newEnd }
             if reachesEnd {
                 let from = max(start, lineStart(max(lineCount - 2, 0)))
                 let pattern = includingBlank ? "[\\r\\n]+^[\\t ]*$|^[\\t ]+$" : "[\\r\\n]+^$"
                 let bytes = Array(pattern.utf8)
                 editor.send(SCI_SETSEARCHFLAGS, Int(SCFIND_REGEXP | SCFIND_POSIX))
                 editor.send(SCI_SETTARGETRANGE, from, length)
-                let found = editor.searchInTarget(bytes)
-                if found >= 0 { editor.send(SCI_DELETERANGE, found, length - found) }
+                if let found = try search(bytes) { editor.send(SCI_DELETERANGE, found, length - found) }
                 end = length
             }
         }
@@ -277,8 +294,13 @@ struct LineOperations {
     enum Trim { case trailing, leading, both }
 
     /// Trim Trailing / Leading / Leading and Trailing Space, over the selected lines or everything.
-    func trim(_ which: Trim) {
+    /// Throws SearchGivenUp, changing nothing, when it takes too long.
+    func trim(_ which: Trim) throws {
         guard !isRectangular else { return }
+        try giveUpSafely { try trimLines(which) }
+    }
+
+    private func trimLines(_ which: Trim) throws {
         let range = blankScope()
         let pattern: String
         switch which {
@@ -286,7 +308,7 @@ struct LineOperations {
         case .leading: pattern = "^[\\t ]+"
         case .both: pattern = "^[\\t ]+|[\\t ]+$"
         }
-        let newEnd = undoGroup { deleteAll(pattern, in: range) }
+        let newEnd = try deleteAll(pattern, in: range)
         if let newEnd, hasSelection || range != 0..<length { editor.send(SCI_SETSEL, range.lowerBound, newEnd) }
     }
 
@@ -310,10 +332,10 @@ struct LineOperations {
     }
 
     /// Trim both and EOL to Space.
-    func trimAndEolToSpace() {
+    func trimAndEolToSpace() throws {
         guard !isRectangular else { return }
-        undoGroup {
-            trim(.both)
+        try giveUpSafely {
+            try trimLines(.both)
             if !hasSelection {
                 editor.send(SCI_SETTARGETRANGE, 0, length)
                 editor.send(SCI_LINESJOIN)

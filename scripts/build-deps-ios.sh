@@ -122,6 +122,10 @@ objects() {  # objects <obj-dir> <sources...>
   for src in "$@"; do print -r -- "$dir/${src:h:t}_${src:t:r}.o"; done
 }
 
+# Copies of the regex engine with a time limit for each search (#21).
+REGEX=$GEN/boostregex-patched
+"$ROOT/scripts/patched-regex.sh" "$NPP/boostregex" "$REGEX"
+
 for sdk in $sdks; do
   case $sdk in
     iphoneos) target=arm64-apple-ios$MIN_IOS ;;
@@ -133,9 +137,9 @@ for sdk in $sdks; do
   mkdir -p "$OUT/$sdk"
 
   echo "== $sdk: libscintilla.a (core, Boost regex, Core Text surface)"
-  sci_srcs=("$SCI"/src/*.cxx "$NPP"/boostregex/{BoostRegExSearch,UTF8DocumentIterator}.cxx)
+  sci_srcs=("$SCI"/src/*.cxx "$REGEX"/{BoostRegExSearch,UTF8DocumentIterator}.cxx)
   compile "$OBJ/$sdk/scintilla" $base -DSCI_LEXER -DSCI_OWNREGEX -DBOOST_REGEX_STANDALONE \
-    -I"$SCI/include" -I"$SCI/src" -I"$NPP/boostregex" -- $sci_srcs
+    -I"$SCI/include" -I"$SCI/src" -I"$REGEX" -I"$NPP/boostregex" -- $sci_srcs
   # The surface is Objective-C++ with ARC, like the rest of the Cocoa backend.
   compile "$OBJ/$sdk/surface" $base -x objective-c++ -fobjc-arc -I"$GEN" -I"$ROOT/iOS/Engine" \
     -I"$SCI/include" -I"$SCI/src" -- "$GEN/PlatIOSSurface.mm"
@@ -146,6 +150,7 @@ for sdk in $sdks; do
   xcrun libtool -static -o "$OUT/$sdk/libscintilla.a" $sci_objs
   symbols=$(nm -C "$OUT/$sdk/libscintilla.a" 2>/dev/null)
   [[ $symbols == *BoostRegexSearch* ]] || { echo "libscintilla.a lacks upstream's Boost regex engine" >&2; exit 1; }
+  [[ $symbols == *RegexDeadline* ]] || { echo "libscintilla.a lacks the time limit for regex searches" >&2; exit 1; }
   cp "$OBJ/$sdk/locale/deps_BoostRegexLocale.o" "$OUT/$sdk/BoostRegexLocale.o"
 
   echo "== $sdk: liblexilla.a"

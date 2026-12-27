@@ -24,6 +24,8 @@ extension ScintillaView {
     /// SCI_SEARCHINTARGET. The bytes are passed NUL-terminated: upstream's Boost regex engine reads
     /// the pattern as a C string and ignores the length, so an unterminated buffer let it read past
     /// the pattern into whatever followed (results changed from run to run).
+    /// -1 when not found, -2 for an invalid regex, -3 when the search took too long or too much memory
+    /// (scripts/deps/RegexDeadline.h, #21).
     @discardableResult
     func searchInTarget(_ pattern: [UInt8]) -> Int {
         let terminated = pattern + [0]

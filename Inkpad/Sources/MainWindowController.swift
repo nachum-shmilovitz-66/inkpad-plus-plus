@@ -650,8 +650,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         case 5: ops.joinLines()
         case 6: ops.moveLines(up: true)
         case 7: ops.moveLines(up: false)
-        case 8: ops.removeEmptyLines(includingBlank: false)
-        case 9: ops.removeEmptyLines(includingBlank: true)
+        case 8: orSayGivenUp { try ops.removeEmptyLines(includingBlank: false) }
+        case 9: orSayGivenUp { try ops.removeEmptyLines(includingBlank: true) }
         case 10: ops.insertBlankLine(above: true)
         case 11: ops.insertBlankLine(above: false)
         case 20: sort(ops, .reverse)
@@ -674,15 +674,28 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         } catch {}
     }
 
+    /// A trim or a removal of empty lines that takes too long changes nothing (#21): say so.
+    private func orSayGivenUp(_ edit: () throws -> Void) {
+        do {
+            try edit()
+        } catch {
+            MacroRecorder.shared.searchGaveUp()
+            let alert = NSAlert()
+            alert.messageText = SearchGivenUp.title
+            alert.informativeText = SearchGivenUp.message
+            if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+        }
+    }
+
     @IBAction func blankOperation(_ sender: Any?) {
         guard let editor = activeTab?.editor, let tag = (sender as? NSMenuItem)?.tag else { return }
         let ops = LineOperations(editor: editor)
         switch tag {
-        case 1: ops.trim(.trailing)
-        case 2: ops.trim(.leading)
-        case 3: ops.trim(.both)
+        case 1: orSayGivenUp { try ops.trim(.trailing) }
+        case 2: orSayGivenUp { try ops.trim(.leading) }
+        case 3: orSayGivenUp { try ops.trim(.both) }
         case 4: ops.eolToSpace()
-        case 5: ops.trimAndEolToSpace()
+        case 5: orSayGivenUp { try ops.trimAndEolToSpace() }
         case 6: ops.convertTabs(.tabToSpace)
         case 7: ops.convertTabs(.spaceToTabAll)
         case 8: ops.convertTabs(.spaceToTabLeading)

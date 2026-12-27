@@ -135,11 +135,21 @@ extension MainWindow {
             try EditDispatch.lineOperation(tag, editor: document.view)
         } catch let error as LineOperations.SortError {
             showError("Sort Error", detail: error.message)
-        } catch {}
+        } catch {
+            sayGivenUp()
+        }
     }
 
     func blankOperation(_ tag: Int) {
-        editable { EditDispatch.blankOperation(tag, editor: $0) }
+        editable {
+            do { try EditDispatch.blankOperation(tag, editor: $0) } catch { sayGivenUp() }
+        }
+    }
+
+    /// A trim or a removal of empty lines that takes too long changes nothing (#21).
+    private func sayGivenUp() {
+        MacroRecorder.shared.searchGaveUp()
+        showError(SearchGivenUp.title, detail: SearchGivenUp.message)
     }
 
     func comment(_ tag: Int) {
