@@ -296,7 +296,7 @@ tests replace them. `MainWindowTests` drives real widgets: `build-linux.sh --tes
   build with the Swift runtime static, `dpkg-shlibdeps` for Depends, app id / icon `app.inkpad.Inkpad`,
   `Linux/packaging/app.inkpad.Inkpad.desktop`). `scripts/build-linux-packages.sh` builds, tests and packages
   arm64 + x86_64 on the Mac in Docker, one container at a time (it replaced `.github/workflows/linux.yml` on
-  2026-12-20); the packages are attached to the release by hand (`gh release upload`).
+  2026-12-20).
   Shared tests that need AppKit, ditto, pkgutil or CryptoKit are guarded; the rest run on Linux too.
 
 ## iOS version (MAC-98, started 2026-12-17)
@@ -447,16 +447,16 @@ macOS 26.6 on Apple Silicon (arm64), Xcode 27.0, Swift 6.4. Progress file for th
   2026-10-18 (`MARKETING_VERSION` in `project.yml`; MAC-71). Every release still bumps the **patch** only
   (1.1.1, 1.1.2, …). When the user sets a version, the next deploy patch releases that version as is.
 - **`deploy patch`** means, in order: run the unit tests (a failure stops everything) → bump the
-  patch → update and close the GitHub issues → commit and push → build the `.pkg` installers into `dist/`
-  for every requested platform (currently macOS arm64 only; `.pkg`, never `.dmg`): `Inkpad++-<v>.pkg`
-  (a second, public package is built only when a personal name override exists, MAC-75) →
-  publish **`Inkpad++-<v>.pkg`** as GitHub release `v<version>` with
-  `scripts/github-release.sh dist/Inkpad++-<v>.pkg <version>`, which writes the notes from the commits
-  since the previous release and deletes every older release so only the newest one stays (MAC-68,
-  user's rule 2026-10-18; tags stay) → build the four Linux packages (MAC-97) on the Mac with
-  `scripts/build-linux-packages.sh` (Docker, arm64 + x86_64: tests, packages, install check) and attach them
-  to that release by hand: `gh release upload v<v> dist/inkpad_<v>_*.deb dist/Inkpad++-<v>-*.AppImage
-  --clobber`; check that the release lists them → ask the user whether to install it.
+  patch (also the first entry of `Android/app/src/main/assets/help/changes-en.json`: what changed, in a user's
+  words) → update and close the GitHub issues → commit and push → build every file into `dist/`:
+  `scripts/make-pkg.sh` (macOS arm64, `.pkg`, never `.dmg`; signed, notarized and checked with Gatekeeper; a second,
+  public package is built only when a personal name override exists, MAC-75), `scripts/release-android.sh` (the
+  signed `.apk`) and `scripts/build-linux-packages.sh` (MAC-97: Docker, arm64 + x86_64: tests, packages, install
+  check) → publish them all at once with `scripts/github-release.sh <version> [notes.md]`: it checks the files,
+  adds `latest.json` (the installed Android apps read it, so **every** release carries it and the `.apk`), writes
+  the notes from the commits since the previous release, uploads to a draft, publishes it, and deletes every older
+  release so only the newest one stays (MAC-68, user's rule 2026-10-18; tags stay) → check the published files →
+  ask the user whether to install it.
 - **Installing** (when the user says yes): it needs their admin password / Touch ID, so open the `.pkg`
   in Installer (`open dist/Inkpad++-<v>.pkg`) for them to confirm — never try `sudo installer`. If
   Inkpad++ is running, **ask the user whether to close it** first (it may hold unsaved work); the

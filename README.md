@@ -1,15 +1,15 @@
 # Inkpad++
 
-**Inkpad++ by Shmilovitz** — a native macOS text and code editor: Swift + AppKit UI over the
-Scintilla/Lexilla editing engine, with 93 languages, themes, Find in Files, macros and more.
+**Inkpad++ by Shmilovitz** — a native text and code editor for macOS, Linux, Android, iPhone and iPad,
+over the Scintilla/Lexilla editing engine, with 93 languages, themes, Find in Files, macros and more.
 
 Credits: Inkpad++ is a port of [Notepad++](https://notepad-plus-plus.org/) by Don Ho (v8.9.8.1),
 whose language, styler and theme files it reads unchanged. It is an independent project, not
 affiliated with or endorsed by Notepad++. See `NOTICE`. License: GPLv3.
 
-Current release: **1.1.10** (milestones 1–7 done; notarization pending). Each release's installer is
-on the repository's GitHub Releases page (only the newest is kept), and Inkpad++ › Check for Updates…
-offers it from inside the app.
+Current release: **1.1.11**. The files for macOS (`.pkg`), Linux (`.deb`, `.AppImage`) and Android (`.apk`)
+are on the repository's GitHub Releases page (only the newest release is kept), and the app offers a new
+version by itself. The version for iPhone and iPad is in testing with TestFlight.
 See `CLAUDE.md` for the roadmap and known gaps.
 
 ## Features
@@ -134,8 +134,19 @@ Settings live in `~/.config/Inkpad++`, logs in `~/.local/state/Inkpad++/logs`. C
 shows a new version that has a package for this computer and opens its release page; it does not
 install packages itself.
 
+### Android
+Inkpad++ for phones and tablets (Android 9 or later): the same Scintilla engine in a native Kotlin and
+Jetpack Compose app. It has the desktop's features: tabs, two views and the session, unsaved text kept
+between starts, Find / Replace / Find in Files / Mark, the Language menu, themes and the Style Configurator,
+Settings, the edit commands, the Column Editor, macros and the Shortcut Mapper, Function List, Document Map,
+Folder as Workspace, Send Feedback and Help. Files open in place from Android's file picker, from "Open with"
+and from Share. It works by touch, mouse and hardware keyboard.
+
+Download `Inkpad++-<version>.apk` from the release on the phone and open it; Android asks once to allow
+installs from the browser. Later versions are offered, checked and installed inside the app. It asks only for
+the network (updates and feedback) and for permission to install its own updates.
+
 ### Coming next
-- Notarization of the installer (MAC-54).
 - Toolbar buttons still to come with their commands: Save All, Close All, Print, Show Indent Guide,
   Document List.
 - Not ported yet: User Defined Languages, "Find in these search results…", printing, backups and
@@ -162,7 +173,21 @@ Installer: `scripts/make-pkg.sh` → `dist/Inkpad++-<version>.pkg`, which instal
 into `/Applications`. It runs the unit tests first, then builds Release. The app is signed with a
 Developer ID Application certificate and the package with a Developer ID Installer certificate when
 those are in the keychain (override with `SIGN_IDENTITY` / `PKG_SIGN_IDENTITY`, or `-` for ad-hoc
-and unsigned); set `NOTARY_PROFILE` to notarize.
+and unsigned). It is notarized with the keychain profile `rdpilot-notary` (`NOTARY_PROFILE` names another
+one, `-` skips it).
+
+## Build (Android)
+
+The Android app lives in `Android/` (Gradle, Kotlin). On a Mac with Android Studio, the Android SDK 36.1 and
+NDK 27.1:
+
+```bash
+scripts/fetch-vendor.sh
+scripts/build-deps-android.sh     # Scintilla, Lexilla and uchardet for arm64-v8a and x86_64
+cd Android && ./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+`scripts/release-android.sh` tests, builds, signs and checks the release; it needs the release key.
 
 ## Build (Linux)
 
@@ -181,7 +206,7 @@ The binary and the data files next to it are in
 tested release and packages it into `dist/` (the AppImage needs `appimagetool`; `--no-appimage`
 skips it). `scripts/build-linux-packages.sh` does both architectures on the Mac in Docker (arm64
 natively, x86_64 under Rosetta): it builds and tests each, packages it and checks that the `.deb`
-installs and runs. The packages are then attached to the release by hand with `gh release upload`.
+installs and runs. The release script publishes them together with the other files.
 
 ## License
 

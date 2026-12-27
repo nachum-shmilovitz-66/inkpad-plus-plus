@@ -1,7 +1,7 @@
 Inkpad++ by Shmilovitz
 Copyright (C) 2026 Shmilovitz
 
-Inkpad++ is a macOS port of Notepad++ (https://notepad-plus-plus.org/), version 8.9.8.1,
+Inkpad++ is a port to macOS, Linux, iOS and Android of Notepad++ (https://notepad-plus-plus.org/), version 8.9.8.1,
 Copyright (C) Don Ho and the Notepad++ contributors, licensed under the GNU General Public
 License v3 or later. Parts of Inkpad++ are ported from Notepad++'s source code, and it reads
 Notepad++'s language, styler, theme and function-list files unchanged.
@@ -13,5 +13,10 @@ credit.
 It also uses Scintilla and Lexilla (Copyright 1998-2024 Neil Hodgson, Historical Permission
 Notice and Disclaimer license), Boost.Regex (Boost Software License 1.0) and uchardet (MPL 1.1 /
 GPL 2.0 / LGPL 2.1), as built from the Notepad++ source tree.
+
+The Android app also contains Kotlin, kotlinx.coroutines and kotlinx.serialization (JetBrains) and
+the AndroidX and Jetpack Compose libraries (The Android Open Source Project), all under the Apache
+License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), and the C++ library of the Android NDK
+(LLVM Project, Apache License 2.0 with LLVM exceptions).
 
 Inkpad++ is distributed under the GNU General Public License v3; see LICENSE.

@@ -8,8 +8,9 @@
 # class — an Application identity cannot sign a .pkg); override with PKG_SIGN_IDENTITY, or set it
 # to - to leave the package unsigned. Unsigned packages still install locally, with a Gatekeeper
 # prompt.
-# Notarization (needed for other Macs to open it without a warning) runs only when NOTARY_PROFILE
-# names a profile stored with `xcrun notarytool store-credentials`, and only for a signed package.
+# Notarization (needed for other Macs to open it without a warning) uses the profile the user stored with
+# `xcrun notarytool store-credentials rdpilot-notary` (shared by all their apps; NOTARY_PROFILE names another
+# one, NOTARY_PROFILE=- skips it), and only for a signed package. Gatekeeper must accept the result (MAC-54).
 #
 # Running app: the package lists Inkpad++ as a "must-close" app, so if it is running when you
 # click Install, macOS Installer asks whether to close it (or cancel) before touching
@@ -29,6 +30,10 @@ ROOT=${0:A:h:h}
 cd "$ROOT"
 STAGE=$ROOT/build/pkg-root
 COMPONENT=$ROOT/build/Inkpad++-component.pkg
+
+NOTARY_PROFILE=${NOTARY_PROFILE:-rdpilot-notary}
+[[ $NOTARY_PROFILE == - ]] || xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null \
+  || { echo "the notarization profile $NOTARY_PROFILE does not work; NOTARY_PROFILE=- builds without it" >&2; exit 1; }
 
 [[ -d build/deps/Scintilla.framework && -f build/deps/liblexilla.a ]] || scripts/build-deps.sh
 xcodegen generate --quiet
@@ -160,10 +165,12 @@ PY
   rm -rf "$STAGE" "$COMPONENT" "$DISTXML" "$COMPONENT_PLIST"
   "$ROOT/scripts/check-pkg.sh" "$PKG"  # MAC-59: the package as shipped, checked
 
-  if [[ -n ${NOTARY_PROFILE:-} && $PKG_IDENTITY != - ]]; then
+  if [[ $NOTARY_PROFILE != - && $PKG_IDENTITY != - ]]; then
     echo "== Notarizing (profile $NOTARY_PROFILE)"
     xcrun notarytool submit "$PKG" --keychain-profile "$NOTARY_PROFILE" --wait
     xcrun stapler staple "$PKG"
+    spctl --assess --type install -v "$PKG"
+    xcrun stapler validate "$PKG"
   fi
 }
 

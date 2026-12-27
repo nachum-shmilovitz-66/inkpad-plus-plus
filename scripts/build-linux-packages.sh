@@ -12,8 +12,7 @@
 #      desktop entry
 #
 # Usage: scripts/build-linux-packages.sh [all|arm64|x64]      (default: all)
-# Then attach the four packages to the release by hand:
-#   gh release upload v<version> dist/inkpad_<v>_*.deb dist/Inkpad++-<v>-*.AppImage --clobber
+# The release script (see "deploy patch" in CLAUDE.md) publishes the four packages with the other files.
 #
 # Apple silicon runs the arm64 container natively; x86_64 runs under Rosetta and takes longer.
 # Docker Desktop is started if it is not running and quit again at the end (only if this script
