@@ -47,7 +47,8 @@ class DocumentFiles(
         } catch (_: RuntimeException) {
             null   // another app's provider may do anything
         }
-        return shown?.takeIf(String::isNotBlank) ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifEmpty { "?" }
+        val name = shown?.takeIf(String::isNotBlank) ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        return name.filterNot(Char::isISOControl).take(LONGEST_NAME).ifBlank { "?" }
     }
 
     /** Size and time of a file, to notice a change made by another program. Asks its provider: call it off the main thread. */
@@ -74,28 +75,30 @@ class DocumentFiles(
     }
 
     /** The whole file. Throws [app.inkpad.core.TooLargeException] before reading more than the editor takes. */
-    fun read(uri: Uri): ByteArray = guarded {
+    fun read(uri: Uri, patience: Patience = Patience()): ByteArray = guarded {
         val input = resolver.openInputStream(uri) ?: throw FileNotFoundException()
-        input.use { readAll(it) }
+        input.use { readAll(it, patience) }
     }
 
     /**
      * Replaces the file's contents. The old contents are kept in the app's private folder until the
      * new ones are written, and put back when writing fails (a full disk, a lost connection).
      */
-    fun write(uri: Uri, bytes: ByteArray) {
+    fun write(uri: Uri, bytes: ByteArray, patience: Patience = Patience()) {
         val copy = File(File(copies, UUID.randomUUID().toString()), safeName(name(uri)))
         inUse += copy
         try {
-            val hasCopy = copyTo(copy, uri)
+            val hasCopy = copyTo(copy, uri, patience)
+            patience.step()
             try {
-                guarded { overwrite(uri) { it.write(bytes) } }
+                guarded { overwrite(uri) { bytes.inputStream().copyTo(it, patience) } }
             } catch (e: NotOpenedException) {
                 forget(copy)
                 throw SaveException(restored = true, e)
             } catch (e: IOException) {
-                val restored = hasCopy && try {
-                    guarded { overwrite(uri) { out -> copy.inputStream().use { it.copyTo(out) } } }
+                // Given up: the user may have saved again, so the old contents only stay as a copy.
+                val restored = hasCopy && !patience.isOver && try {
+                    guarded { overwrite(uri) { out -> copy.inputStream().use { it.copyTo(out, patience) } } }
                     true
                 } catch (_: IOException) {
                     false
@@ -127,7 +130,7 @@ class DocumentFiles(
         for (flags in listOf(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, Intent.FLAG_GRANT_READ_URI_PERMISSION)) {
             try {
                 return resolver.takePersistableUriPermission(uri, flags)
-            } catch (_: SecurityException) {
+            } catch (_: RuntimeException) {
                 // Read-only, or lent for now only: the document still works while the app is open.
             }
         }
@@ -151,7 +154,7 @@ class DocumentFiles(
      * Keeps the file's contents in [copy]; false when it can't be opened for reading, for example one
      * that was just created. A copy that can't be finished stops the save before the file is touched.
      */
-    private fun copyTo(copy: File, uri: Uri): Boolean {
+    private fun copyTo(copy: File, uri: Uri, patience: Patience): Boolean {
         val input = try {
             guarded { resolver.openInputStream(uri) }
         } catch (_: IOException) {
@@ -159,7 +162,7 @@ class DocumentFiles(
         } ?: return false
         try {
             copy.parentFile?.mkdirs()
-            guarded { input.use { copy.outputStream().use(it::copyTo) } }
+            guarded { input.use { copy.outputStream().use { out -> it.copyTo(out, patience, TextFile.MAXIMUM_OPEN_SIZE) } } }
             return true
         } catch (e: IOException) {
             forget(copy)
@@ -173,16 +176,10 @@ class DocumentFiles(
         for (mode in listOf("rwt", "wt", "w")) {
             val descriptor = try {
                 resolver.openFileDescriptor(uri, mode)
-            } catch (e: IllegalArgumentException) {
-                refused = e
-                null
-            } catch (e: UnsupportedOperationException) {
+            } catch (e: RuntimeException) {
                 refused = e
                 null
             } catch (e: FileNotFoundException) {
-                refused = e
-                null
-            } catch (e: SecurityException) {
                 refused = e
                 null
             } ?: continue
@@ -213,33 +210,41 @@ class DocumentFiles(
         }
     }
 
-    private fun readAll(input: InputStream): ByteArray {
+    private fun readAll(input: InputStream, patience: Patience): ByteArray {
         val out = ByteArrayOutputStream(maxOf(input.available(), 0).coerceAtMost(TextFile.MAXIMUM_OPEN_SIZE.toInt()) + 1)
         val buffer = ByteArray(1 shl 16)
         while (true) {
             val count = input.read(buffer)
+            patience.step()
             if (count < 0) return out.toByteArray()
             TextFile.checkSize(out.size().toLong() + count)
             out.write(buffer, 0, count)
         }
     }
 
-    /** Providers are other apps' code: a refusal or a fault of theirs is an I/O error here. */
+    private fun InputStream.copyTo(out: OutputStream, patience: Patience, limit: Long = Long.MAX_VALUE) {
+        val buffer = ByteArray(1 shl 16)
+        var copied = 0L
+        while (true) {
+            val count = read(buffer)
+            patience.step()
+            if (count < 0) return
+            copied += count
+            if (copied > limit) throw IOException("more than fits")
+            out.write(buffer, 0, count)
+        }
+    }
+
+    /** Providers are other apps' code, and Android hands on what they throw: any fault of theirs is an I/O error here. */
     private inline fun <T> guarded(work: () -> T): T = try {
         work()
-    } catch (e: SecurityException) {
-        throw IOException(e)
-    } catch (e: IllegalArgumentException) {
-        throw IOException(e)
-    } catch (e: IllegalStateException) {
-        throw IOException(e)
-    } catch (e: UnsupportedOperationException) {
-        throw IOException(e)
-    } catch (e: NullPointerException) {
+    } catch (e: RuntimeException) {
         throw IOException(e)
     }
 
     companion object {
+        private const val LONGEST_NAME = 255
+
         /** The copies of saves that are under way, of every instance. */
         private val inUse: MutableSet<File> = ConcurrentHashMap.newKeySet()
 
@@ -248,5 +253,21 @@ class DocumentFiles(
     }
 }
 
-/** A name from another app as a file name of our own: never a path, never hidden. */
-fun safeName(name: String): String = name.filterNot { it == '\u0000' }.replace('/', '_').trimStart('.').take(100).ifEmpty { "text" }
+/** In bytes; file systems take 255, and " (2)" or a part file's ending must still fit. */
+private const val SAFE_NAME = 180
+
+/** A name from another app as a file name of our own: never a path, never hidden, never too long. */
+fun safeName(name: String): String {
+    val plain = name.filterNot(Char::isISOControl).replace('/', '_').trimStart('.').ifEmpty { "text" }
+    if (plain.toByteArray().size <= SAFE_NAME) return plain
+    val ending = plain.substringAfterLast('.', "").takeIf { it.length in 1..10 }?.let { ".$it" }.orEmpty()
+    val stem = StringBuilder()
+    var size = ending.toByteArray().size
+    for (point in plain.codePoints()) {
+        val character = String(Character.toChars(point))
+        size += character.toByteArray().size
+        if (size > SAFE_NAME) break
+        stem.append(character)
+    }
+    return "$stem$ending"
+}

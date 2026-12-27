@@ -23,8 +23,8 @@ android {
         minSdk = 28
         targetSdk = 36
         versionName = marketingVersion
-        // 1.1.10 is 10110: always rises with the version, as Android requires of an update.
-        versionCode = marketingVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+        // 1.1.10 is 1001010: always rises with the version, as Android requires of an update.
+        versionCode = marketingVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 1_000_000 + minor * 1000 + patch }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {

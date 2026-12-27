@@ -5,14 +5,20 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.database.sqlite.SQLiteException
 import android.net.Uri
+import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import app.inkpad.files.DocumentFiles
+import app.inkpad.files.Patience
 import app.inkpad.files.SaveException
+import app.inkpad.files.StalledException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -30,6 +36,7 @@ class DocumentFilesTest {
         var fault: RuntimeException? = null
         var brokenPipes = 0
         var onWrite = {}
+        var shownName = file.name
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             fault?.let { throw it }
@@ -54,7 +61,7 @@ class DocumentFilesTest {
         }
 
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor =
-            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(file.name)) }
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(shownName)) }
 
         override fun onCreate() = true
         override fun getType(uri: Uri): String? = null
@@ -126,6 +133,19 @@ class DocumentFilesTest {
         assertEquals("the old and longer text", provider.file.readText())
     }
 
+    @Test fun aSaveThatWasGivenUpTouchesTheFileNoMore() {
+        val patience = Patience(1)
+        assertThrows(StalledException::class.java) { runBlocking { patience.run(Dispatchers.IO) { Thread.sleep(700) } } }
+        assertThrows(IOException::class.java) { files.write(uri, "new".toByteArray(), patience) }
+        assertEquals("the old and longer text", provider.file.readText())
+    }
+
+    @Test fun aProvidersNameIsCutAndPlain() {
+        provider.shownName = "a\nb".padEnd(5000, 'x')
+        assertEquals(255, files.name(uri).length)
+        assertTrue(files.name(uri).startsWith("abx"))
+    }
+
     @Test fun theCopyOfASaveUnderWayIsNotOffered() {
         var offered: List<File>? = null
         provider.onWrite = { offered = files.leftoverCopies() }
@@ -134,7 +154,7 @@ class DocumentFilesTest {
     }
 
     @Test fun aProvidersFaultIsAnInputError() {
-        for (fault in listOf(SecurityException(), IllegalStateException(), NullPointerException())) {
+        for (fault in listOf(SecurityException(), IllegalStateException(), NullPointerException(), SQLiteException(), OperationCanceledException())) {
             provider.fault = fault
             assertThrows(IOException::class.java) { files.read(uri) }
         }

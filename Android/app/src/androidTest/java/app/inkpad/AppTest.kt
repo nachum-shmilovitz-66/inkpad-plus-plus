@@ -155,22 +155,20 @@ class AppTest {
     @Test fun textAndFilesSharedByOtherAppsOpenInTabs() {
         launch(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "shared words"))
         compose.waitUntil(10_000) { text == "shared words" }
-        val folder = File(context.cacheDir, "feedback").apply { mkdirs() }
-        val file = File(folder, "lent.py").apply { writeText("def lent(): pass\n") }
-        val lent = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.help.files", file)
-        activity {
-            it.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_STREAM, lent))
+        fun share(uri: Uri) = activity {
+            it.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri))
         }
+        share(Uri.parse("content://app.inkpad.test.lent/file"))
         compose.waitUntil(10_000) { text == "def lent(): pass\n" }
         assertEquals("python", activity { it.editor.active.language.name })
-        // A file: address could name the app's own files.
+        // Neither a file: address nor Inkpad's own provider: both could name the app's own files.
         val before = activity { it.editor.allDocuments.size }
-        activity {
-            it.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file)))
-        }
+        val own = File(File(context.cacheDir, "feedback").apply { mkdirs() }, "own.txt").apply { writeText("own") }
+        share(Uri.fromFile(own))
+        share(androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.help.files", own))
         Thread.sleep(500)
         assertEquals(before, activity { it.editor.allDocuments.size })
-        file.delete()
+        own.delete()
     }
 
     @Test fun aHardwareKeyboardTypesIntoTheDocumentButNotBehindAPage() {

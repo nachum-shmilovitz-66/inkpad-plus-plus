@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Another app, as far as Inkpad can tell: it runs in the test package's own process. -->
+        <provider android:name="app.inkpad.lent.LentProvider" android:authorities="app.inkpad.test.lent" android:exported="true" />
+    </application>
+</manifest>

@@ -18,11 +18,15 @@ import app.inkpad.core.TextEncoding
 import app.inkpad.files.DocumentFiles
 import app.inkpad.generated.Sci
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -64,9 +68,11 @@ class EditorWindowTest {
     private fun uri(file: File): Uri = Uri.fromFile(file)
 
     /** An app start. File work runs in place, so a test is one call on the main thread. */
-    private fun start(finished: Boolean = true, files: DocumentFiles = DocumentFiles.of(instrumentation.targetContext)): EditorWindow {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val window = EditorWindow(instrumentation.targetContext, scope, state, values, io = Dispatchers.Unconfined, files = files)
+    private fun start(
+        finished: Boolean = true, files: DocumentFiles = DocumentFiles.of(instrumentation.targetContext), io: CoroutineDispatcher = Dispatchers.Unconfined,
+    ): EditorWindow {
+        val scope = CoroutineScope(SupervisorJob() + if (io == Dispatchers.Unconfined) io else Dispatchers.Main)
+        val window = EditorWindow(instrumentation.targetContext, scope, state, values, io = io, files = files)
         windows += window
         window.features = listOf(WindowMenus(window).also { it.register(window.commands) })
         window.host = object : WindowHost {
@@ -279,6 +285,53 @@ class EditorWindowTest {
         answer = 0
         window.does { reload(active) }
         assertEquals("one", window.active.text)
+    }
+
+    @Test fun aFileThatNeverArrivesDoesNotKeepOthersFromBeingSaved() {
+        val answer = CountDownLatch(1)
+        val provider = SlowProvider(file("lent.txt", "one"))
+        val window = onMain { start(files = DocumentFiles(ContentResolver.wrap(provider), File(folder, "copies")), io = Dispatchers.IO) }
+        fun waitFor(what: () -> Boolean) {
+            val end = System.currentTimeMillis() + 10_000
+            while (!onMain(what)) check(System.currentTimeMillis() < end) { "Waited in vain; asked: ${onMain { window.questions.map { it.title + it.text } }}" }.also { Thread.sleep(20) }
+        }
+        val isFirst = AtomicBoolean(true)
+        provider.onOpen = { if (isFirst.getAndSet(false)) answer.await() }
+        try {
+            onMain { window.scope.launch { window.openFile(lent) } }
+            Thread.sleep(200)
+            onMain {
+                window.active.type("typed meanwhile")
+                window.scope.launch { window.saveAs(window.active) }
+            }
+            waitFor { picked.isNotEmpty() }
+            onMain { window.onPlaceChosen(Uri.parse("content://app.inkpad.test/mine")) }
+            waitFor { !window.active.isModified }
+            assertEquals("typed meanwhile", provider.file.readText())
+        } finally {
+            answer.countDown()
+        }
+    }
+
+    @Test fun aSaveThatOutlivesTheWindowStillReachesItsFile() {
+        val answer = CountDownLatch(1)
+        val provider = SlowProvider(file("lent.txt", "one"))
+        val window = onMain { start(files = DocumentFiles(ContentResolver.wrap(provider), File(folder, "copies")), io = Dispatchers.IO) }
+        onMain { window.scope.launch { window.openFile(lent) } }
+        while (onMain { window.active.uri } == null) Thread.sleep(20)
+        provider.onOpen = { answer.await() }
+        val save = onMain {
+            window.active.type(" two")
+            window.scope.launch { window.save(window.active) }
+        }
+        Thread.sleep(200)
+        onMain {
+            window.scope.cancel()
+            window.release()
+        }
+        answer.countDown()
+        runBlocking { save.join() }
+        assertEquals("one two", provider.file.readText())
     }
 
     @Test fun twoTabsNeverHaveTheSameFile() = test {

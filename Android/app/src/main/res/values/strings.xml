@@ -105,6 +105,7 @@
     <string name="error_save_title">The file wasn’t saved</string>
     <string name="error_save_failed">“%1$s” could not be written. Your text is still here: try again, or use Save As to keep it in another place.</string>
     <string name="error_save_damaged">“%1$s” was only partly written, and its earlier contents could not be put back. Your text is still here: use Save As now to keep it in another place. The earlier contents may be under File, Recovered Text.</string>
+    <string name="error_save_stalled">The place where “%1$s” is stored doesn’t answer, so Inkpad++ stopped waiting. The file may be incomplete. Your text is still here: try again, or use Save As to keep it in another place.</string>
     <string name="error_save_open">“%1$s” is open in another tab. Close that tab first, or choose another name.</string>
     <string name="error_memory_edit">There isn’t enough free memory for this. The document is unchanged. Close other files or apps and try again.</string>
     <string name="put_aside">There isn’t enough free memory to show your unsaved text of “%1$s”. It is kept under File, Recovered Text.</string>

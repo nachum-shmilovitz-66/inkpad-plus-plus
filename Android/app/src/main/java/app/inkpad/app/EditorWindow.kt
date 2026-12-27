@@ -28,6 +28,8 @@ import app.inkpad.core.UnrepresentableException
 import app.inkpad.engine.EditorNotification
 import app.inkpad.engine.Uchardet
 import app.inkpad.files.DocumentFiles
+import app.inkpad.files.Patience
+import app.inkpad.files.StalledException
 import app.inkpad.files.safeName
 import app.inkpad.files.SaveException
 import app.inkpad.files.UpstreamData
@@ -39,6 +41,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.resume
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -239,7 +242,7 @@ class EditorWindow(
 
     /** Another tab, view or file is the active one now. */
     private fun activeChanged() {
-        if (isRestoring) return
+        if (isRestoring || isReleased) return
         active.refresh()
         features.forEach(Feature::onActiveDocument)
         saveSession()
@@ -319,17 +322,14 @@ class EditorWindow(
     private fun shown(uri: Uri): Document? = uri.documentKey.let { key -> allDocuments.firstOrNull { it.uri?.documentKey == key } }
 
     /** Opens the file in a tab of its own, or shows the tab that has it. */
-    suspend fun openFile(uri: Uri): Document? = withFiles {
-        shown(uri)?.let {
-            focus(it)
-            return@withFiles it
+    suspend fun openFile(uri: Uri): Document? = shown(uri)?.also(::focus) ?: when (val loaded = loadAside(uri)) {
+        is Loading.Failed -> {
+            showMessage(context.getString(R.string.error_open_title), loaded.message)
+            null
         }
-        when (val loaded = load(uri)) {
-            is Loading.Failed -> {
-                showMessage(context.getString(R.string.error_open_title), loaded.message)
-                null
-            }
-            is Loading.Done -> {
+        is Loading.Done -> fileWork.withLock {
+            // Asked for twice while it was read.
+            shown(uri)?.also(::focus) ?: run {
                 val reused = active.takeIf { it.isPristine }
                 val document = reused ?: forFile()
                 document.show(loaded.text, uri, loaded.name, loaded.disk, loaded.digest)
@@ -346,17 +346,27 @@ class EditorWindow(
         class Failed(val message: String) : Loading
     }
 
-    private suspend fun load(uri: Uri): Loading {
+    /** Not one at a time with the other work on files: a provider that never answers must not keep the user from saving. */
+    private suspend fun loadAside(uri: Uri): Loading {
+        working++
+        try {
+            return load(uri)
+        } finally {
+            working--
+        }
+    }
+
+    private suspend fun load(uri: Uri, patience: Patience = Patience()): Loading {
         var name = ""
         fun failed(text: Int, vararg more: Any) = Loading.Failed(context.getString(text, name, *more))
         val detector = Uchardet.takeIf { look.detectsEncoding }
         return try {
-            withContext(io) {
+            patience.run(io) {
                 files.keepAccess(uri)
                 name = files.name(uri)
                 // Looked at first: a change between the look and the reading shows up as one.
                 val disk = (files.look(uri) as? FileLook.Found)?.snapshot
-                val bytes = files.read(uri)
+                val bytes = files.read(uri, it)
                 Loading.Done(name, TextFile.decode(bytes, detector), disk, digest(bytes))
             }
         } catch (_: TooLargeException) {
@@ -395,7 +405,7 @@ class EditorWindow(
         if (owner.isClosed) return false
         // Two documents of one file would overwrite each other.
         if (shown(target).let { it != null && it.owner !== owner }) {
-            showMessage(context.getString(R.string.error_save_title), context.getString(R.string.error_save_open, withContext(io) { files.name(target) }))
+            showMessage(context.getString(R.string.error_save_title), context.getString(R.string.error_save_open, nameOf(target)))
             return false
         }
         return write(owner, target)
@@ -459,21 +469,25 @@ class EditorWindow(
         var name = document.name
         try {
             val text = document.view.utf8()
-            val (disk, digest) = withContext(io) {
+            val (disk, digest) = Patience().run(io) {
                 // Encoded in full before the file is touched: a text that does not fit leaves it as it was.
                 val bytes = TextFile.encode(text, encoding)
                 if (!isOwn) {
                     files.keepAccess(target)
                     name = files.name(target)
                 }
-                files.write(target, bytes)
+                files.write(target, bytes, it)
                 (files.look(target) as? FileLook.Found)?.snapshot to digest(bytes)
             }
+            // The text is in the file; its editor is gone with the window.
+            if (document.isClosed) return@withContext null
             document.saved(target, name, encoding, edits, disk, digest)
         } catch (_: UnrepresentableException) {
             return@withContext Problem(context.getString(R.string.error_unrepresentable, encoding.statusName), offersUtf8 = true)
         } catch (_: OutOfMemoryError) {
             return@withContext Problem(context.getString(R.string.error_save_failed, name))
+        } catch (_: StalledException) {
+            return@withContext Problem(context.getString(R.string.error_save_stalled, name))
         } catch (e: SaveException) {
             // A file that never could be read, such as a new one, has nothing to lose.
             return@withContext Problem(context.getString(if (!e.restored && isOwn) R.string.error_save_damaged else R.string.error_save_failed, name))
@@ -494,20 +508,18 @@ class EditorWindow(
         if (asks && owner.isModified && !confirmsReload(owner)) return
         while (true) {
             val edits = owner.edits
-            val isDone = withFiles {
-                when (val loaded = load(uri)) {
-                    is Loading.Failed -> {
-                        showMessage(context.getString(R.string.error_open_title), loaded.message)
-                        true
-                    }
-                    is Loading.Done -> {
-                        if (!owner.isClosed && owner.uri == uri && owner.edits == edits) owner.reload(loaded.text, loaded.disk, loaded.digest)
-                        owner.isClosed || owner.uri != uri || owner.edits == edits
-                    }
-                }
+            val digest = owner.digest
+            val loaded = when (val loaded = loadAside(uri)) {
+                is Loading.Failed -> return showMessage(context.getString(R.string.error_open_title), loaded.message)
+                is Loading.Done -> loaded
+            }
+            val isDone = fileWork.withLock {
+                if (owner.isClosed || owner.uri != uri) return
+                // The same edits and no save in between: what was read is still what the user asked for.
+                (owner.edits == edits && owner.digest === digest).also { if (it) owner.reload(loaded.text, loaded.disk, loaded.digest) }
             }
             // Something was typed while the file was read: that is the user's to give up.
-            if (isDone || !confirmsReload(owner)) return
+            if (isDone || owner.isModified && !confirmsReload(owner)) return
         }
     }
 
@@ -551,9 +563,10 @@ class EditorWindow(
             try {
                 val text = document.view.utf8()
                 val copy = withContext(io) {
-                    val folder = File(context.cacheDir, SHARE_FOLDER)
-                    folder.deleteRecursively()
-                    unusedFile(folder, name).apply { writeAtomically(TextFile.encode(text, encoding)) }
+                    val shared = File(context.cacheDir, SHARE_FOLDER)
+                    shared.deleteRecursively()
+                    // A new address each time: an app may still hold the permission for an earlier one.
+                    unusedFile(File(shared, UUID.randomUUID().toString()), name).apply { writeAtomically(TextFile.encode(text, encoding)) }
                 }
                 host?.share(copy)
             } catch (_: IOException) {
@@ -625,10 +638,14 @@ class EditorWindow(
     private suspend fun askAboutDisk(document: Document, uri: Uri) {
         val before = document.disk
         val known = document.digest
-        val (found, now) = withContext(io) {
-            val found = files.look(uri)
-            // A new time alone is no change: some providers set it later, on their own.
-            found to if (found is FileLook.Found && before != null && found.snapshot != before) digestOf(uri) else null
+        val (found, now) = try {
+            Patience().run(io) {
+                val found = files.look(uri)
+                // A new time alone is no change: some providers set it later, on their own.
+                found to if (found is FileLook.Found && before != null && found.snapshot != before) digestOf(uri, it) else null
+            }
+        } catch (_: StalledException) {
+            return
         }
         // It was saved, moved or closed meanwhile.
         if (document.isClosed || document.uri != uri || document.disk != before || isBusy) return
@@ -663,8 +680,8 @@ class EditorWindow(
         }
     }
 
-    private fun digestOf(uri: Uri): ByteArray? = try {
-        digest(files.read(uri))
+    private fun digestOf(uri: Uri, patience: Patience): ByteArray? = try {
+        digest(files.read(uri, patience))
     } catch (_: TooLargeException) {
         ByteArray(0)
     } catch (_: IOException) {
@@ -676,7 +693,12 @@ class EditorWindow(
 
     /** Reopens what the last run left. When the app ended while doing that it asks first, so that one bad file can't keep it from starting. */
     suspend fun restoreLastRun() {
-        val (state, texts) = withContext(io) { readSession() to unsaved.load() }
+        val (state, texts) = withContext(io) {
+            // The app they were shared with has read them by now.
+            val yesterday = System.currentTimeMillis() - 24 * 3_600_000
+            File(context.cacheDir, SHARE_FOLDER).listFiles().orEmpty().filter { it.lastModified() < yesterday }.forEach(File::deleteRecursively)
+            readSession() to unsaved.load()
+        }
         val session = state?.takeIf { look.remembersSession && !it.isEmpty }
         if (session == null && texts.isEmpty()) return finishRestoring()
         isRestoring = true
@@ -735,13 +757,15 @@ class EditorWindow(
         val actives = arrayOfNulls<Document>(2)
         var focused = state?.activeView ?: 0
         val missing = mutableListOf<String>()
+        // Files of a provider that didn't answer once are not waited for again and again.
+        val silent = mutableSetOf<String?>()
         for ((view, list, activeIndex) in listOf(
             Triple(0, state?.documents.orEmpty(), state?.activeIndex), Triple(1, state?.subDocuments.orEmpty(), state?.subActiveIndex),
         )) {
             for ((index, entry) in list.withIndex()) {
                 val uri = Uri.parse(entry.path)
                 val document = panes[0].tabs.items.firstOrNull { view == 1 && it.twin == null && it.uri == uri }?.let { clone(it, 1) }
-                    ?: reopen(uri, view)
+                    ?: reopen(uri, view, silent)
                 if (document == null) {
                     // Not worth a message when its unsaved text comes back below.
                     if (texts.none { it.uri == entry.path }) missing += recent.files.firstOrNull { it.uri == entry.path }?.name ?: nameOf(uri)
@@ -805,10 +829,20 @@ class EditorWindow(
         }
     }
 
-    private suspend fun nameOf(uri: Uri) = withContext(io) { files.name(uri) }
+    private suspend fun nameOf(uri: Uri): String = try {
+        Patience(Patience.SHORT).run(io) { files.name(uri) }
+    } catch (_: StalledException) {
+        uri.lastPathSegment.orEmpty()
+    }
 
-    private suspend fun reopen(uri: Uri, view: Int): Document? {
-        val loaded = load(uri) as? Loading.Done ?: return null
+    private suspend fun reopen(uri: Uri, view: Int, silent: MutableSet<String?>): Document? {
+        if (uri.authority in silent) return null
+        val patience = Patience(Patience.SHORT)
+        val loaded = load(uri, patience) as? Loading.Done
+        if (loaded == null) {
+            if (patience.isOver) silent += uri.authority
+            return null
+        }
         val document = forFile()
         document.show(loaded.text, uri, loaded.name, loaded.disk, loaded.digest)
         add(document, view)
@@ -821,7 +855,7 @@ class EditorWindow(
     }
 
     fun saveSession() {
-        if (isRestoring || keepsNothing) return
+        if (isRestoring || isReleased || keepsNothing) return
         val (main, mainActive) = entries(panes[0])
         val (other, otherActive) = entries(panes[1])
         val state = SessionState(
@@ -852,7 +886,7 @@ class EditorWindow(
      * be ended at any moment, so it waits for the disk.
      */
     fun keepUnsaved(ifDue: Boolean = false, now: Boolean = false) {
-        if (isRestoring || keepsNothing) return
+        if (isRestoring || isReleased || keepsNothing) return
         val started = System.nanoTime()
         if (ifDue && started < keepAfter) return
         val documents = mutableMapOf<String, Document>()
@@ -913,7 +947,11 @@ class EditorWindow(
         finishRestoring()
     }
 
+    /** Work that must not be cut off, such as a save, may end after this. */
+    private var isReleased = false
+
     fun release() {
+        isReleased = true
         features.forEach(Feature::release)
         allDocuments.forEach(Document::close)
         questions.clear()

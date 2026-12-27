@@ -133,8 +133,9 @@ class MainActivity : ComponentActivity(), WindowHost {
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> return
         }
-        // Only what the other app lends through its provider; a file: address could name Inkpad's own files.
-        val lent = files.filter { it.scheme == "content" }.distinct().take(MOST_FILES)
+        // Only what the other app lends through its provider: a file: address or Inkpad's own provider would name Inkpad's own files.
+        val lent = files.filter { it.scheme == "content" && it.authority.orEmpty().substringAfter('@').let { !it.startsWith("$packageName.") } }
+            .distinct().take(MOST_FILES)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         when {
             lent.isNotEmpty() -> openAll(lent)
