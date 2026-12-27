@@ -36,6 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -137,6 +138,7 @@ class AppTest {
     }
 
     @Test fun theKeyboardTakesTheRoomOfAPanelNotOfTheText() {
+        assumeTrue("a wide window has its panels at the sides", context.resources.configuration.screenWidthDp < WIDE)
         launch()
         perform("toggleFunctionList:#0")
         val panel = compose.onNodeWithContentDescription("Close Function List")

@@ -1,17 +1,18 @@
 package app.inkpad.search
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performTouchInput
-import app.inkpad.generated.Sci
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,12 +20,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.inkpad.TestDocument
 import app.inkpad.TestWorkbench
+import app.inkpad.generated.Sci
 import app.inkpad.onMain
+import app.inkpad.ui.WIDE
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,7 +63,9 @@ class SearchDockTest {
         onMain(work)
         compose.setContent {
             MaterialTheme {
-                Column(Modifier.width(360.dp)) {
+                // The panel lays itself out for the window's width: a wide one has room for one long row.
+                val isWide = LocalConfiguration.current.screenWidthDp >= WIDE
+                Column(if (isWide) Modifier.fillMaxSize() else Modifier.width(360.dp).fillMaxHeight()) {
                     search.BottomDock()
                     search.Overlays()
                 }

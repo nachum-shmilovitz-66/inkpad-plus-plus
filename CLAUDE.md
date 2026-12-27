@@ -207,7 +207,7 @@ and Distribution checks, injected network and tools); `UpdateController.swift` i
 for size, GitHub's sha256 digest, a Developer ID Installer signature of team 96Y4LX7FVB chained to Apple
 Root CA, and a Distribution titled Inkpad++ installing app.inkpad.Inkpad <v>; then it opens in Installer
 (must-close quits the app). Builds not named Inkpad++ only show the update and its release page
-(`UpdateInstallPolicy`). The offer always has View Release Page (MAC-118). The check needs the repository to be public (a private one answers 404).
+(`UpdateInstallPolicy`). The offer always has View Release Page (MAC-118). Answers are bounded and time-limited (`LimitedRequest`, #20). The check needs the repository to be public (a private one answers 404).
 
 Send Feedback (MAC-84, 2026-12-15, ported from RDPilot's `docs/handover/feedback-and-logs.md`): Help › Send
 Feedback…. `Feedback.swift` is the headless logic (zip via `ditto`, attachment rules: images and
@@ -428,6 +428,20 @@ mirror the Mac's 1–7. Issue #19 lists the standard app features; the first pub
   tentative text in the document, and positions are converted between UTF-16 units and bytes.
 - `files/DocumentFiles.kt` reads and writes through the Storage Access Framework. A save encodes first, keeps a private
   copy of the old contents, and puts it back when writing fails.
+- `files/Patience.kt`: another app's file provider may never answer. Every read, write and folder listing goes through
+  `Patience.run(io, name)`, which gives up after a limit, never lets two works of one name overlap ("write <documentKey>"
+  for saves, also those of Replace in Files) and lets a late one stop at its next `step()`, so a save that hung while
+  opening can't empty the file after a later save.
+- Commands are named "action#tag" with the Mac's action names (`commands/CommandRegistry.kt`). The parts (search, edit and
+  macro, settings, panels, help) are `Feature`s of the `Workbench`; `ui/InkpadApp.kt` puts them together. A macro that waits
+  (files, a question) belongs to its document: the editors take no input, and another document in front ends it.
+- Edits run through `CommandRegistry.inMemory` and `undoStep` (`search/RegexWork.kt`): too little memory takes the change back
+  and is told. Regex operations of many matches have a limit as a whole (`RegexTime`), next to the engine's per search.
+- On a phone, docked panels and first-screen cards give their room to the text while the keyboard is open.
+- Updates: `update/` reads `latest.json` of the newest release, checks size, SHA-256, package name, version and signing
+  certificate of the APK, then hands it to Android's installer. `scripts/release-android.sh` builds the signed APK: the key is
+  `~/.config/inkpad/inkpad-release.jks`, its password the Keychain item `inkpad-release-key`. A lost key means that installed
+  apps can't be updated.
 - Build and test: `cd Android && JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew
   :app:assembleDebug :app:testDebugUnitTest`, and `:app:connectedDebugAndroidTest` on an emulator (own AVD, android-36
   image). `src/androidTest` covers what needs the native engine or the device's own codecs.
