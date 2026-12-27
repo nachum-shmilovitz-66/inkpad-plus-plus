@@ -105,12 +105,59 @@ enum Feedback {
         return URL(string: "https://mail.google.com/mail/?view=cm&fs=1&to=\(esc(to))&su=\(esc(subject))&body=\(esc(body))")!
     }
 
+    // MARK: The zips' folder
+
+    /// Zips left behind (a report handed to email, a crash) are deleted at app start after this long.
+    static let maxZipAge: TimeInterval = 14 * 24 * 3600
+
+    /// Whether this is the name of a zip made here, and nothing else.
+    static func isZipName(_ name: String) -> Bool {
+        name.hasPrefix("\(appName)-feedback-") && name.hasSuffix(".zip") && FeedbackAttachments.fileName(name) == name
+    }
+
+    /// The folder, private to the user also when it was already there.
+    static func prepareFolder(_ folder: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    }
+
+    /// Deletes the zips older than `maxZipAge`, except one the user is sending by email.
+    static func pruneZips(in folder: URL = folder, now: Date = Date()) {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where isZipName(name) {
+            let zip = folder.appendingPathComponent(name)
+            guard !shownZips.contains(zip), let attributes = try? fm.attributesOfItem(atPath: zip.path),
+                  let written = attributes[.modificationDate] as? Date, now.timeIntervalSince(written) > maxZipAge else { continue }
+            try? fm.removeItem(at: zip)
+        }
+    }
+
+    /// The zips shown to the user to drag into an email since the app started: a report that goes
+    /// out by itself meanwhile leaves its zip there, for `pruneZips` to delete later.
+    static let shownZips = ShownZips()
+
+    final class ShownZips: @unchecked Sendable {
+        private let lock = NSLock()
+        private var paths: Set<String> = []
+        func insert(_ zip: URL) {
+            lock.lock()
+            defer { lock.unlock() }
+            paths.insert(zip.path)
+        }
+        func contains(_ zip: URL) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return paths.contains(zip.path)
+        }
+    }
+
     /// The zip: message.txt, info.txt, the newest logs (when given a folder), screenshot.png (when
     /// given) and attachments/<name>. Two in the same second get -2, -3, ….
     static func writeZip(folder: URL, now: Date, message: String, info: String, logDirectory: URL?, screenshot: Data?,
                          attachments: [FeedbackAttachment] = []) throws -> URL {
         let fm = FileManager.default
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try prepareFolder(folder)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd-HHmmss"
@@ -156,7 +203,10 @@ enum Feedback {
         ditto.arguments = ["-c", "-k", "--norsrc", stage.path, zip.path]
         try ditto.run()
         ditto.waitUntilExit()
-        guard ditto.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+        guard ditto.terminationStatus == 0 else {
+            try? fm.removeItem(at: zip)
+            throw CocoaError(.fileWriteUnknown)
+        }
         #endif
         return zip
     }
@@ -196,7 +246,7 @@ enum Feedback {
         return String(format: "%.1f MB", locale: Locale(identifier: "en_US_POSIX"), Double(bytes) / mb)
     }
 
-    /// What sending did: the zip, what to tell the user, and how it went.
+    /// What sending did: the zip (already deleted once it was sent), what to tell the user, and how it went.
     struct Outcome: Equatable {
         enum Kind: Equatable, Sendable {
             /// The service has it.
@@ -239,7 +289,8 @@ enum Feedback {
     /// opens with the message and the zip is shown. A report the service can't take now is kept in
     /// `outbox` to go later (MAC-117); a refused one, one bigger than the service takes
     /// (`maxZipBytes`) and one that can't be kept offer email instead (`openEmail`). Nothing opens
-    /// by itself then, and nothing when the zip can't be written.
+    /// by itself then, and nothing when the zip can't be written. The zip holds logs and screenshots,
+    /// so it is deleted once the service has the report.
     @concurrent static func deliver(message: String, includeLogs: Bool, screenshot: Data?, attachments: [FeedbackAttachment] = [],
                         version: String, openTabs: Int, folder: URL, logDirectory: URL, now: Date = Date(),
                         opener: Opener, upload: ((Data) async -> FeedbackAnswer)?, outbox: FeedbackOutbox? = nil,
@@ -260,10 +311,12 @@ enum Feedback {
         let email = gmailLink(to: address, subject: subject(version: version), body: emailBody)
         guard let upload else {
             opener.openInChrome(email)
+            shownZips.insert(zip)
             opener.reveal(zip)
             return Outcome(kind: .emailed, zip: zip, message: FeedbackText.sentByEmail(zip.lastPathComponent))
         }
         guard let data = try? Data(contentsOf: zip) else {
+            try? FileManager.default.removeItem(at: zip)
             return Outcome(kind: .failed, zip: nil, message: FeedbackText.failed("the zip can't be read"))
         }
         guard data.count <= maxZipBytes else {
@@ -275,6 +328,7 @@ enum Feedback {
         progress(.uploading(bytes: request.count))
         switch await upload(request) {
         case .sent:
+            try? FileManager.default.removeItem(at: zip)
             return Outcome(kind: .sent, zip: zip, message: FeedbackText.sentDirect)
         case .refused(let reason):
             return Outcome(kind: .refused, zip: zip, message: FeedbackText.refused(reason), email: email)
@@ -282,7 +336,8 @@ enum Feedback {
             guard let outbox, outbox.canKeep(bytes: request.count) else {
                 return Outcome(kind: .notKept, zip: zip, message: FeedbackText.notKept(full: outbox != nil), email: email)
             }
-            guard (try? outbox.keep(request: request, id: id, message: message, after: .later(offline: offline))) != nil else {
+            guard (try? outbox.keep(request: request, id: id, message: message, zipName: zip.lastPathComponent,
+                                          after: .later(offline: offline))) != nil else {
                 return Outcome(kind: .notKept, zip: zip, message: FeedbackText.notKept(full: false), email: email)
             }
             return Outcome(kind: .kept, zip: zip, message: FeedbackText.savedForLater, email: email)
@@ -293,7 +348,10 @@ enum Feedback {
     static func openEmail(_ outcome: Outcome, opener: Opener) {
         guard let email = outcome.email else { return }
         opener.openInChrome(email)
-        if let zip = outcome.zip { opener.reveal(zip) }
+        if let zip = outcome.zip {
+            shownZips.insert(zip)
+            opener.reveal(zip)
+        }
     }
 
     /// "Send by Email" for a kept report: its zip is written again and Gmail opens. The report
@@ -302,11 +360,11 @@ enum Feedback {
         guard let parts = outbox.emailParts(id) else { return false }
         let zip = folder.appendingPathComponent(parts.zipName)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
+            try prepareFolder(folder)
             try parts.zip.write(to: zip, options: .atomic)
         } catch { return false }
         opener.openInChrome(gmailLink(to: address, subject: parts.subject, body: parts.body))
+        shownZips.insert(zip)
         opener.reveal(zip)
         return true
     }
@@ -353,6 +411,18 @@ enum FeedbackService {
     static let timeout: TimeInterval = 60
     /// The biggest zip the service takes; a bigger report goes the Gmail way.
     static let maxZipBytes = 12 * 1024 * 1024
+    /// The service's answer is one short line of JSON; reading stops here.
+    static let maxAnswerBytes = 64 * 1024
+
+    /// Nothing kept on disk or shared with the app's other requests: no cookies, no cache.
+    static var privateConfiguration: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        return configuration
+    }
 
     /// "contact" (#1) only when one was typed: trimmed, one line, at most 100 characters. The Gmail
     /// fallback never carries it. "impact" (MAC-116) only when one was chosen. "id" (MAC-117): the
@@ -411,18 +481,15 @@ enum FeedbackService {
     /// Posts a request and reads the answer. The service answers directly with HTTP 200: a
     /// redirect is never followed (it would carry the report to another address) and counts as a
     /// failure to try again. No Origin header is sent: the service refuses web pages.
-    static func send(_ request: Data, to url: URL, session: URLSession = .shared) async -> FeedbackAnswer {
+    static func send(_ request: Data, to url: URL, configuration: URLSessionConfiguration = privateConfiguration) async -> FeedbackAnswer {
         var r = URLRequest(url: url, timeoutInterval: timeout)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = request
         let data: Data, response: URLResponse
         do {
-            #if os(Linux)
-            (data, response) = try await LinuxPost.data(for: r, configuration: session.configuration)
-            #else
-            (data, response) = try await session.data(for: r, delegate: NoRedirect.shared)
-            #endif
+            (data, response) = try await LimitedRequest.data(for: r, configuration: configuration, limit: maxAnswerBytes,
+                                                             redirect: { _ in nil })
         } catch {
             return .later(offline: isOffline(error))
         }
@@ -432,70 +499,85 @@ enum FeedbackService {
     }
 
     /// Posts a request; true when the service says it kept the report.
-    static func post(_ request: Data, to url: URL, session: URLSession = .shared) async -> Bool {
-        await send(request, to: url, session: session) == .sent
+    static func post(_ request: Data, to url: URL, configuration: URLSessionConfiguration = privateConfiguration) async -> Bool {
+        await send(request, to: url, configuration: configuration) == .sent
     }
-
-    /// Refuses every redirect, so the task ends with the redirect's own answer.
-    final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
-        static let shared = NoRedirect()
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
-    }
-
-    #if os(Linux)
-    /// One post on Linux, where swift-corelibs-foundation never asks a per-task delegate about a
-    /// redirect and sends the report on to the other address (FeedbackRedirectTests): a session of
-    /// its own whose delegate refuses redirects and collects the answer.
-    final class LinuxPost: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        private var data = Data()
-        private var response: URLResponse?
-        private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
-
-        static func data(for request: URLRequest, configuration: URLSessionConfiguration) async throws -> (Data, URLResponse) {
-            let post = LinuxPost()
-            let session = URLSession(configuration: configuration, delegate: post, delegateQueue: nil)
-            defer { session.finishTasksAndInvalidate() }
-            return try await withCheckedThrowingContinuation { continuation in
-                post.continuation = continuation
-                session.dataTask(with: request).resume()
-            }
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-            self.response = response
-            completionHandler(nil)
-        }
-
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-            self.response = response
-            completionHandler(.allow)
-        }
-
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            self.data.append(data)
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            guard let continuation else { return }
-            self.continuation = nil
-            if let error {
-                continuation.resume(throwing: error)
-            } else if let response = response ?? task.response {
-                continuation.resume(returning: (data, response))
-            } else {
-                continuation.resume(throwing: URLError(.badServerResponse))
-            }
-        }
-    }
-    #endif
 
     /// What Send uploads with: nil when no service is configured.
-    static func uploader(url: String = url, session: URLSession = .shared) -> ((Data) async -> FeedbackAnswer)? {
+    static func uploader(url: String = url, configuration: URLSessionConfiguration = privateConfiguration) -> ((Data) async -> FeedbackAnswer)? {
         guard !url.isEmpty, let target = URL(string: url) else { return nil }
-        return { await send($0, to: target, session: session) }
+        return { await send($0, to: target, configuration: configuration) }
+    }
+}
+
+/// One request whose answer is never larger than `limit`: reading stops there, whatever the server
+/// goes on sending. `redirect` says where a redirect may go (nil: nowhere; the redirect itself is
+/// then the answer). It has a session and delegate of its own on every platform, because
+/// swift-corelibs-foundation never asks a per-task delegate about a redirect, nor one that
+/// implements the async form of the method, and follows it (FeedbackRedirectTests).
+final class LimitedRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    struct TooLarge: Error {}
+
+    private let limit: Int
+    private let redirect: (URLRequest) -> URLRequest?
+    // Set before the task starts, then used only on the session's serial delegate queue.
+    private var data = Data()
+    private var response: URLResponse?
+    private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+
+    private init(limit: Int, redirect: @escaping (URLRequest) -> URLRequest?) {
+        self.limit = limit
+        self.redirect = redirect
+    }
+
+    static func data(for request: URLRequest, configuration: URLSessionConfiguration, limit: Int,
+                     redirect: @escaping (URLRequest) -> URLRequest?) async throws -> (Data, URLResponse) {
+        let reader = LimitedRequest(limit: limit, redirect: redirect)
+        let session = URLSession(configuration: configuration, delegate: reader, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withCheckedThrowingContinuation { continuation in
+            reader.continuation = continuation
+            session.dataTask(with: request).resume()
+        }
+    }
+
+    private func finish(_ result: Result<(Data, URLResponse), Error>) {
+        continuation?.resume(with: result)
+        continuation = nil
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        self.response = response
+        data = Data()
+        completionHandler(redirect(request))
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        self.response = response
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard continuation != nil else { return }  // already too large; the cancel is on its way
+        guard self.data.count + data.count <= limit else {
+            self.data = Data()
+            finish(.failure(TooLarge()))
+            dataTask.cancel()
+            return
+        }
+        self.data.append(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(error))
+        } else if let response = response ?? task.response {
+            finish(.success((data, response)))
+        } else {
+            finish(.failure(URLError(.badServerResponse)))
+        }
     }
 }
 
@@ -653,6 +735,7 @@ enum FeedbackText {
     static let delete = "Delete"
     static let tooManyTries = "Not sent after 10 tries."
     static let expired = "Not sent within 14 days."
+    static let unreadable = "The saved report can't be read any more."
     /// A kept report in the list: its first words, when it was written, and why it stopped, if it did.
     static func waitingLine(_ item: FeedbackOutbox.Item) -> String {
         let format = DateFormatter()

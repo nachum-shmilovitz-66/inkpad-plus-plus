@@ -168,6 +168,118 @@ final class FeedbackOutboxTests: XCTestCase {
         XCTAssertEqual(box.items().count, 1, "opening an email isn't sending it")
     }
 
+    /// Writes a kept report's index file with `values` changed.
+    private func damage(_ box: FeedbackOutbox, _ id: String, _ values: [String: Any]) throws {
+        let url = box.folder.appendingPathComponent("\(id).json")
+        var index = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        for (key, value) in values { index[key] = value }
+        try JSONSerialization.data(withJSONObject: index).write(to: url)
+    }
+
+    /// Regression: a step of -7 and sizes or tries of Int.max stopped the app at every start.
+    func testDamagedIndexValuesAreBroughtBackIntoRange() throws {
+        let box = outbox()
+        for id in [idA, idB] {
+            try box.keep(request: request(id: id), id: id, message: "Hi", after: .later(offline: false))
+            try damage(box, id, ["step": -7, "bytes": Int.max, "tries": Int.min, "written": 1e15, "nextTry": 1e15])
+        }
+        XCTAssertFalse(box.canKeep(bytes: 1), "added up without an overflow")
+        let item = try XCTUnwrap(box.items().first)
+        XCTAssertEqual(item.step, 0)
+        XCTAssertEqual(item.bytes, FeedbackOutbox.maxBytes)
+        XCTAssertEqual(item.tries, 0)
+        XCTAssertEqual(item.written, clock, "never in the future, or it would never get too old")
+        XCTAssertLessThanOrEqual(item.nextTry, clock.addingTimeInterval(8 * 3600))
+        XCTAssertNotNil(box.record(.later(offline: false), for: idA))
+
+        try damage(box, idA, ["step": Int.max, "tries": Int.max, "bytes": -5])
+        XCTAssertEqual(box.items().first { $0.id == idA }?.bytes, 0)
+        XCTAssertEqual(box.record(.later(offline: false), for: idA)?.problem, FeedbackText.tooManyTries)
+        try damage(box, idB, ["step": Int.max])
+        XCTAssertEqual(box.record(.later(offline: true), for: idB)?.nextTry, clock.addingTimeInterval(6 * 3600))
+        XCTAssertEqual(FeedbackOutbox.delay(step: -7), 60)
+    }
+
+    /// Regression: a request replaced by a link sent the file it pointed to.
+    func testOnlyARealRequestIsSent() throws {
+        let box = outbox()
+        try box.keep(request: request(id: idA), id: idA, message: "Hi", after: .later(offline: true))
+        let url = box.folder.appendingPathComponent("\(idA).request")
+        let elsewhere = dir.appendingPathComponent("elsewhere")
+        let fm = FileManager.default
+        try request(id: idA).write(to: elsewhere)
+        try fm.removeItem(at: url)
+        try fm.createSymbolicLink(at: url, withDestinationURL: elsewhere)
+        XCTAssertNil(box.requestForSending(idA), "a link, even to a real request")
+        XCTAssertNil(box.emailParts(idA))
+        try fm.removeItem(at: url)
+        try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        XCTAssertNil(box.requestForSending(idA), "a folder")
+        try fm.removeItem(at: url)
+        XCTAssertNil(box.requestForSending(idA), "missing")
+        for text in ["secret notes", "[1]", #"{"body":"no key"}"#, #"{"key":"shmilovitz-feedback-v1"}"#, ""] {
+            try Data(text.utf8).write(to: url)
+            XCTAssertNil(box.requestForSending(idA), text)
+        }
+        try Data(count: FeedbackOutbox.maxBytes + 1).write(to: url)
+        XCTAssertNil(box.requestForSending(idA), "too large")
+        try request(id: idA).write(to: url)
+        XCTAssertNotNil(box.requestForSending(idA))
+
+        // The index file too.
+        let index = box.folder.appendingPathComponent("\(idA).json")
+        try fm.moveItem(at: index, to: dir.appendingPathComponent("index"))
+        try fm.createSymbolicLink(at: index, withDestinationURL: dir.appendingPathComponent("index"))
+        XCTAssertEqual(box.items(), [])
+    }
+
+    // MARK: - The zips
+
+    /// Regression: zips were never deleted, so logs and screenshots stayed behind.
+    func testAReportsZipGoesWithIt() async throws {
+        let zips = dir.appendingPathComponent("zips")
+        let box = FeedbackOutbox(folder: dir.appendingPathComponent("Outbox"), zipFolder: zips)
+        box.now = { [unowned self] in self.clock }
+        let quiet = Feedback.Opener(openInChrome: { _ in }, reveal: { _ in })
+        func keep(_ id: String) async throws -> Feedback.Outcome {
+            let outcome = await Feedback.deliver(message: "Offline", includeLogs: false, screenshot: nil, version: "1.1.9",
+                                                 openTabs: 0, folder: zips, logDirectory: dir, opener: quiet,
+                                                 upload: { _ in .later(offline: true) }, outbox: box, id: id)
+            XCTAssertEqual(outcome.kind, .kept)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(outcome.zip).path), "still there for an email")
+            return outcome
+        }
+        func exists(_ outcome: Feedback.Outcome) -> Bool { FileManager.default.fileExists(atPath: outcome.zip!.path) }
+
+        let sent = try await keep(idA)
+        box.record(.sent, for: idA)
+        XCTAssertFalse(exists(sent), "sent by itself later")
+        let deleted = try await keep(idA)
+        box.remove(idA)
+        XCTAssertFalse(exists(deleted), "deleted by the user")
+
+        // The user is dragging it into an email while the report goes out by itself.
+        let emailed = try await keep(idA)
+        Feedback.openEmail(emailed, opener: quiet)
+        box.record(.sent, for: idA)
+        XCTAssertTrue(exists(emailed))
+        let kept = try await keep(idB)
+        Feedback.openEmail(kept, opener: quiet)
+        box.remove(idB)
+        XCTAssertFalse(exists(kept), "the user's own Delete takes it along")
+    }
+
+    func testADamagedZipNameDeletesNothingElse() throws {
+        let zips = dir.appendingPathComponent("zips")
+        let box = FeedbackOutbox(folder: dir.appendingPathComponent("Outbox"), zipFolder: zips)
+        try FileManager.default.createDirectory(at: zips, withIntermediateDirectories: true)
+        let other = dir.appendingPathComponent("Inkpad++-feedback-1.zip")
+        try Data([1]).write(to: other)
+        try box.keep(request: request(id: idA), id: idA, message: "Hi", zipName: "../Inkpad++-feedback-1.zip", after: .later(offline: true))
+        box.remove(idA)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+
     // MARK: - Sending through deliver
 
     func testAnUnsentReportIsKeptWithItsId() async throws {
@@ -317,6 +429,19 @@ final class FeedbackOutboxTests: XCTestCase {
         XCTAssertFalse(r.isRunning)
         XCTAssertEqual(box.items().count, 1)
         XCTAssertTrue(r.hasTimer, "still waiting for the next step")
+    }
+
+    /// A report whose file can't be read stops with the reason: left waiting it would be due again
+    /// every second.
+    @MainActor func testAnUnreadableReportStops() async throws {
+        let box = outbox()
+        try box.keep(request: request(id: idA), id: idA, message: "Hi", after: .later(offline: true))
+        try Data("damaged".utf8).write(to: box.folder.appendingPathComponent("\(idA).request"))
+        let fake = Fake()
+        let r = retrier(box, fake) { _ in XCTFail("nothing to send"); return .sent }
+        await waitForChange(r) { r.start() }
+        XCTAssertEqual(box.items().first?.problem, FeedbackText.unreadable)
+        XCTAssertFalse(r.hasTimer)
     }
 
     @MainActor func testSendNowAndDelete() async throws {

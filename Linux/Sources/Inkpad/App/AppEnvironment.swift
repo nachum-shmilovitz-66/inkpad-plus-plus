@@ -23,11 +23,15 @@ enum AppEnvironment {
         if isRunningTests {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Inkpad++Tests-\(ProcessInfo.processInfo.processIdentifier)")
         }
-        let env = ProcessInfo.processInfo.environment
-        let base = env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
-        return base.appendingPathComponent("Inkpad++")
+        return configFolder(ProcessInfo.processInfo.environment).appendingPathComponent("Inkpad++")
     }()
+
+    /// $XDG_CONFIG_HOME, or ~/.config when it isn't set to an absolute path (the XDG specification
+    /// says to ignore a relative one, which would depend on the folder the app was started in).
+    static func configFolder(_ environment: [String: String]) -> URL {
+        environment["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
+    }
 
     /// Adds a file to the desktop's recent files (GtkRecentManager), never from the tests.
     static func noteRecentDocument(_ url: URL) {

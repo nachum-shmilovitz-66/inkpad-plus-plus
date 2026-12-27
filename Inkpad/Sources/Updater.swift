@@ -21,6 +21,8 @@ enum UpdateSource {
     static let packageIdentifier = "app.inkpad.Inkpad"
     /// No real installer comes near this; anything larger is not ours.
     static let maximumInstallerSize = 200 * 1024 * 1024
+    /// GitHub's release JSON is a few KB; reading stops here.
+    static let maximumReleaseSize = 1024 * 1024
 }
 
 // MARK: - Versions
@@ -242,8 +244,11 @@ enum UpdateEvaluator {
         }
     }
 
+    /// `url.path` is percent-decoded, so "%2e%2e" is found as ".." too: a browser would go up from
+    /// this repository's folder to someone else's.
     static func isRepositoryURL(_ url: URL, under section: String) -> Bool {
-        url.scheme == "https" && url.host == "github.com" && url.port == nil && url.user == nil
+        let folders = url.path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        return !folders.contains("..") && !folders.contains(".") && url.scheme == "https" && url.host == "github.com" && url.port == nil && url.user == nil
             && url.path.hasPrefix("/\(UpdateSource.owner)/\(UpdateSource.repository)\(section)")
     }
 }
@@ -377,15 +382,14 @@ struct ProcessRunner: CommandRunning {
 }
 
 final class URLSessionUpdateNetwork: NSObject, UpdateNetworking, URLSessionTaskDelegate {
-    private lazy var session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 60
-        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }()
+    private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    private let configuration: URLSessionConfiguration
     private let userAgent: String
 
-    init(version: String) {
-        userAgent = "\(UpdateSource.publicName)/\(version) (macOS)"
+    init(version: String, configuration: URLSessionConfiguration = .ephemeral) {
+        configuration.timeoutIntervalForRequest = 60
+        self.configuration = configuration
+        userAgent = "\(UpdateSource.publicName)/\(version) (\(Feedback.platform))"
     }
 
     private func request(_ url: URL, accept: String) -> URLRequest {
@@ -398,8 +402,13 @@ final class URLSessionUpdateNetwork: NSObject, UpdateNetworking, URLSessionTaskD
     func data(from url: URL) async throws -> (Data, Int) {
         var request = request(url, accept: "application/vnd.github+json")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        let (data, response) = try await session.data(for: request)
-        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        do {
+            let (data, response) = try await LimitedRequest.data(for: request, configuration: configuration,
+                                                                 limit: UpdateSource.maximumReleaseSize, redirect: Self.httpsOnly)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch is LimitedRequest.TooLarge {
+            throw UpdateError.malformedRelease
+        }
     }
 
     func download(from url: URL, to destination: URL) async throws -> Int {
@@ -409,9 +418,13 @@ final class URLSessionUpdateNetwork: NSObject, UpdateNetworking, URLSessionTaskD
     }
 
     /// GitHub sends release downloads on to its storage host: follow HTTPS redirects only.
+    static func httpsOnly(_ request: URLRequest) -> URLRequest? { request.url?.scheme == "https" ? request : nil }
+
+    /// With the completion handler: swift-corelibs-foundation knows only this form, and follows
+    /// every redirect without it.
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest) async -> URLRequest? {
-        request.url?.scheme == "https" ? request : nil
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.httpsOnly(request))
     }
 }
 
@@ -454,14 +467,18 @@ final class Updater {
 
     /// Asks GitHub for the latest release. A completed check (any answer) counts for the schedule.
     func check(now: Date = Date()) async throws -> UpdateCheckResult {
-        let (data, status) = try await network.data(from: UpdateSource.latestReleaseAPI)
+        let data: Data, status: Int
+        do { (data, status) = try await network.data(from: UpdateSource.latestReleaseAPI) } catch let error as UpdateError {
+            lastCheck = now  // GitHub answered, but not with a release
+            throw error
+        }
         lastCheck = now
         switch status {
         case 200: break
         case 404: throw UpdateError.noPublishedRelease  // no release yet, or the repository is not public
         default: throw UpdateError.http(status)
         }
-        guard data.count <= 1024 * 1024, let release = try? GitHubRelease.decode(data) else { throw UpdateError.malformedRelease }
+        guard data.count <= UpdateSource.maximumReleaseSize, let release = try? GitHubRelease.decode(data) else { throw UpdateError.malformedRelease }
         return try UpdateEvaluator.evaluate(release, currentVersion: currentVersion, skippedVersion: skippedVersion)
     }
 

@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sheet.reloadWaiting()
             }
             FeedbackRetrier.shared.start()  // reports kept from before
+            Feedback.pruneZips()
         }
         AppLog.write("Started: " + Feedback.info(version: UpdateController.currentVersion, openTabs: mainWindow.openTabs.count, machine: nil))
     }

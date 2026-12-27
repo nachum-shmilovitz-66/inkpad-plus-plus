@@ -8,7 +8,8 @@
 #
 # Usage: scripts/package-linux.sh [--skip-tests] [--no-appimage]
 #   In Docker from the Mac: docker run --rm -v "$PWD":/src inkpad-linux scripts/package-linux.sh --no-appimage
-#   The AppImage needs appimagetool on PATH (or $APPIMAGETOOL); scripts/build-linux-packages.sh provides it.
+#   The AppImage needs appimagetool on PATH (or $APPIMAGETOOL) and the runtime file in $APPIMAGE_RUNTIME
+#   (appimagetool would download one, unchecked); scripts/build-linux-packages.sh provides both, checked.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -106,8 +107,10 @@ APPRUN
   ln -s app.inkpad.Inkpad.png "$APPDIR/.DirIcon"
   TOOL=${APPIMAGETOOL:-appimagetool}
   command -v "$TOOL" >/dev/null || { echo "appimagetool not found: install it or pass --no-appimage" >&2; exit 1; }
+  RUNTIME=${APPIMAGE_RUNTIME:-}
+  [[ -s $RUNTIME ]] || { echo "set APPIMAGE_RUNTIME to the AppImage runtime file, or pass --no-appimage" >&2; exit 1; }
   IMAGE=$DIST/Inkpad++-$VERSION-$MACHINE.AppImage
   rm -f "$DIST"/Inkpad++-*-"$MACHINE".AppImage
-  ARCH=$MACHINE "$TOOL" --no-appstream "$APPDIR" "$IMAGE" >/dev/null
+  ARCH=$MACHINE "$TOOL" --no-appstream --runtime-file "$RUNTIME" "$APPDIR" "$IMAGE" >/dev/null
   echo "== built: $IMAGE"
 fi

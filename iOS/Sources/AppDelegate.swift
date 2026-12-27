@@ -6,7 +6,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         AppLog.write("launch \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (iOS)")
         _ = FileBookmarks.ownContainers  // records this container
-        if !AppEnvironment.isRunningTests { Document.removeOldExports() }
+        if !AppEnvironment.isRunningTests {
+            Document.removeOldExports()
+            Feedback.pruneZips()
+        }
         return true
     }
 

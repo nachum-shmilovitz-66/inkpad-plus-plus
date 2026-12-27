@@ -37,6 +37,8 @@ final class FeedbackOutbox: @unchecked Sendable {
         var lastOffline = false
         /// Why it is no longer tried (a final refusal, too many tries, too old): shown in the list.
         var problem: String?
+        /// The report's zip in `zipFolder`, deleted together with the report.
+        var zipName: String?
 
         var isWaiting: Bool { problem == nil }
     }
@@ -48,20 +50,27 @@ final class FeedbackOutbox: @unchecked Sendable {
     /// The waits after each failed try: 1, 5 and 30 minutes, 3 hours, then every 6 hours.
     static let delays: [TimeInterval] = [60, 300, 1800, 3 * 3600, 6 * 3600]
 
+    /// No real index file comes near this.
+    static let maxIndexBytes = 64 * 1024
+
     /// The app's own outbox, in its private folder.
-    static let shared = FeedbackOutbox(folder: AppEnvironment.supportDirectory.appendingPathComponent("Feedback Outbox"))
+    static let shared = FeedbackOutbox(folder: AppEnvironment.supportDirectory.appendingPathComponent("Feedback Outbox"),
+                                       zipFolder: Feedback.folder)
 
     let folder: URL
+    /// Where Send Feedback writes the reports' zips.
+    let zipFolder: URL?
     var now: () -> Date = Date.init
     /// The ±20 % spread on each wait (tests pin it).
     var spread: () -> Double = { Double.random(in: 0.8...1.2) }
     private let lock = NSLock()
 
-    init(folder: URL) {
+    init(folder: URL, zipFolder: URL? = nil) {
         self.folder = folder
+        self.zipFolder = zipFolder
     }
 
-    static func delay(step: Int) -> TimeInterval { delays[min(step, delays.count - 1)] }
+    static func delay(step: Int) -> TimeInterval { delays[min(max(step, 0), delays.count - 1)] }
 
     // MARK: Reading
 
@@ -84,14 +93,15 @@ final class FeedbackOutbox: @unchecked Sendable {
         return all.count < Self.maxItems && all.reduce(0) { $0 + $1.bytes } + bytes <= Self.maxBytes
     }
 
-    /// The request to send for a kept report. When it goes out later than it was written, its
+    /// The request to send for a kept report; nil when the file isn't a request made here (damaged,
+    /// or replaced by something else), so that nothing else is ever sent. When it goes out later than it was written, its
     /// info block gets a "Written:" line (cloud.md rule 6).
     func requestForSending(_ id: String) -> Data? {
         lock.lock()
         defer { lock.unlock() }
-        guard let item = loadItem(id), let data = try? Data(contentsOf: requestURL(id)) else { return nil }
-        guard var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let body = fields["body"] as? String else { return data }
+        guard let item = loadItem(id), let data = Self.contents(of: requestURL(id), upTo: Self.maxBytes),
+              var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              fields["key"] as? String == FeedbackService.key, let body = fields["body"] as? String else { return nil }
         let line = "Written: " + Self.writtenText(item.written)
         if !body.contains("\n" + line) { fields["body"] = body + "\n" + line }
         return (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? data
@@ -120,13 +130,14 @@ final class FeedbackOutbox: @unchecked Sendable {
 
     /// Keeps a report the user's own Send couldn't deliver (`answer` is that try's). Throws when
     /// it can't be written; the caller checks `canKeep` first.
-    @discardableResult func keep(request: Data, id: String, message: String, after answer: FeedbackAnswer) throws -> Item {
+    @discardableResult func keep(request: Data, id: String, message: String, zipName: String? = nil,
+                                 after answer: FeedbackAnswer) throws -> Item {
         lock.lock()
         defer { lock.unlock() }
         try prepareFolder()
         let offline = answer == .later(offline: true)
         var item = Item(id: id, written: now(), preview: Self.preview(message), bytes: request.count,
-                        tries: offline ? 0 : 1, nextTry: now(), lastOffline: offline)
+                        tries: offline ? 0 : 1, nextTry: now(), lastOffline: offline, zipName: zipName)
         item.nextTry = now().addingTimeInterval(Self.delay(step: 0) * spread())
         try write(request, to: requestURL(id))
         try save(item)
@@ -135,13 +146,14 @@ final class FeedbackOutbox: @unchecked Sendable {
 
     /// Records the answer to a later try: a sent report is deleted, a refused one stops with the
     /// reason, any other waits for the next step (after 10 tries that reached a server it stops).
+    /// A sent report's zip goes too, unless the user is just sending it by email.
     @discardableResult func record(_ answer: FeedbackAnswer, for id: String) -> Item? {
         lock.lock()
         defer { lock.unlock() }
         guard var item = loadItem(id) else { return nil }
         switch answer {
         case .sent:
-            removeFiles(id)
+            removeFiles(id, keepingShownZip: true)
             return nil
         case .refused(let reason):
             item.problem = reason
@@ -194,14 +206,34 @@ final class FeedbackOutbox: @unchecked Sendable {
         }.sorted { $0.written < $1.written }
     }
 
+    /// A report's index file, its values brought back into range: a damaged one must not stop the app.
     private func loadItem(_ id: String) -> Item? {
-        guard Self.isID(id), let data = try? Data(contentsOf: itemURL(id)),
+        guard Self.isID(id), let data = Self.contents(of: itemURL(id), upTo: Self.maxIndexBytes),
               var item = try? Self.decoder.decode(Item.self, from: data), item.id == id else { return nil }
+        item.bytes = min(max(item.bytes, 0), Self.maxBytes)
+        item.tries = min(max(item.tries, 0), Self.maxServerTries)
+        item.step = min(max(item.step, 0), Self.delays.count - 1)
+        item.written = min(max(item.written, Date(timeIntervalSince1970: 0)), now())
+        item.nextTry = min(item.nextTry, now().addingTimeInterval(Self.delay(step: .max) * 1.2))
         if item.problem == nil, now().timeIntervalSince(item.written) > Self.maxAge {
             item.problem = FeedbackText.expired
             try? save(item)
         }
         return item
+    }
+
+    /// A regular file's contents: no link (it could name any other file), no device or pipe, and
+    /// nothing larger than `limit`.
+    private static func contents(of url: URL, upTo limit: Int) -> Data? {
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size <= limit else {
+            close(descriptor)
+            return nil
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        return (try? handle.read(upToCount: Int(info.st_size))) ?? nil
     }
 
     private func save(_ item: Item) throws {
@@ -237,8 +269,12 @@ final class FeedbackOutbox: @unchecked Sendable {
         }
     }
 
-    private func removeFiles(_ id: String) {
+    private func removeFiles(_ id: String, keepingShownZip: Bool = false) {
         guard Self.isID(id) else { return }
+        if let zipFolder, let name = loadItem(id)?.zipName, Feedback.isZipName(name) {
+            let zip = zipFolder.appendingPathComponent(name)
+            if !(keepingShownZip && Feedback.shownZips.contains(zip)) { try? FileManager.default.removeItem(at: zip) }
+        }
         try? FileManager.default.removeItem(at: requestURL(id))
         try? FileManager.default.removeItem(at: itemURL(id))
     }
@@ -362,7 +398,12 @@ final class FeedbackRetrier: @unchecked Sendable {
         Task.detached { [weak self] in
             var sent = 0, failed = 0
             for id in ids {
-                guard let request = outbox.requestForSending(id) else { continue }
+                guard let request = outbox.requestForSending(id) else {
+                    // Damaged: it stops here and says so (left waiting, it would be due again at once).
+                    outbox.record(.refused(FeedbackText.unreadable), for: id)
+                    failed += 1
+                    continue
+                }
                 let answer = await upload(request)
                 outbox.record(answer, for: id)
                 if answer == .sent { sent += 1 } else { failed += 1 }

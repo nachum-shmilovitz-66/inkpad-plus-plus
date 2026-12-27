@@ -4,8 +4,8 @@ import XCTest
 
 /// MAC-115 on Linux: a feedback post against a real HTTP server on this machine. The shared tests'
 /// URLProtocol stub can't report a redirect to swift-corelibs-foundation, so only a server that
-/// answers with one shows that the report isn't sent on to the other address. With the per-task
-/// delegate the Mac and iOS use, it is: `LinuxPost` is there for that.
+/// answers with one shows that the report isn't sent on to the other address. With a per-task
+/// delegate it was: `LimitedRequest` is there for that.
 final class FeedbackRedirectTests: XCTestCase {
     private var server: LocalServer!
 
@@ -32,7 +32,37 @@ final class FeedbackRedirectTests: XCTestCase {
     }
 }
 
+/// The updater's own network class against the same server.
+final class UpdateRedirectTests: XCTestCase {
+    private var server: LocalServer!
+
+    override func setUpWithError() throws { server = try LocalServer() }
+    override func tearDown() { server.stop() }
+
+    /// Regression: every redirect was followed here, also one to plain HTTP.
+    func testARedirectToHTTPIsNotFollowed() async throws {
+        for status in [301, 302, 307, 308] {
+            server.reset(redirectStatus: status)
+            let (_, answer) = try await URLSessionUpdateNetwork(version: "1.1.10").data(from: server.url("/feedback"))
+            XCTAssertEqual(answer, status)
+            XCTAssertEqual(server.requests.map(\.line), ["GET /feedback"], "\(status) is not followed")
+        }
+    }
+
+    func testAnEndlessAnswerIsCutOff() async {
+        server.reset(redirectStatus: nil, endless: true)
+        do {
+            _ = try await URLSessionUpdateNetwork(version: "1.1.10").data(from: server.url("/latest"))
+            XCTFail("accepted")
+        } catch { XCTAssertEqual(error as? UpdateError, .malformedRelease) }
+        server.reset(redirectStatus: nil, endless: true)
+        let answer = await FeedbackService.send(Data("{}".utf8), to: server.url("/feedback"))
+        XCTAssertEqual(answer, .later(offline: false))
+    }
+}
+
 /// Listens on 127.0.0.1 and answers `{"ok":true}`; with a redirect status, `/feedback` points to `/catch`.
+/// `endless`: the answer goes on until the client hangs up (or 100 MB went out).
 private final class LocalServer: @unchecked Sendable {
     struct Request {
         var line: String
@@ -45,15 +75,17 @@ private final class LocalServer: @unchecked Sendable {
     private let lock = NSLock()
     private var received: [Request] = []
     private var redirectStatus: Int?
+    private var endless = false
 
     var requests: [Request] { lock.withLock { received } }
 
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(port)\(path)")! }
 
-    func reset(redirectStatus: Int?) {
+    func reset(redirectStatus: Int?, endless: Bool = false) {
         lock.withLock {
             received = []
             self.redirectStatus = redirectStatus
+            self.endless = endless
         }
     }
 
@@ -115,6 +147,13 @@ private final class LocalServer: @unchecked Sendable {
             received.append(Request(line: line, headers: "\n" + lines.dropFirst().joined(separator: "\n"),
                                     body: String(decoding: body, as: UTF8.self)))
             return redirectStatus
+        }
+        if lock.withLock({ endless }) {
+            let head = Array("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n".utf8)
+            _ = send(client, head, head.count, Int32(MSG_NOSIGNAL))
+            let spaces = [UInt8](repeating: 0x20, count: 64 * 1024)
+            for _ in 0..<1600 where send(client, spaces, spaces.count, Int32(MSG_NOSIGNAL)) <= 0 { return }
+            return
         }
         let json = #"{"ok":true}"#
         var answer = "HTTP/1.1 200 OK\r\n"

@@ -270,6 +270,19 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(update.pageURL, UpdateSource.releasesPage)
     }
 
+    /// Regression: "..", also percent-encoded, led from this repository's folder to any page of the site.
+    func testPathsThatGoUpAreRefused() throws {
+        let base = "https://github.com/nachum-shmilovitz-66/inkpad-plus-plus/releases/"
+        for path in ["../../../evil/x", "%2e%2e/%2e%2e/%2e%2e/evil/x", "%2E./x", "tag/..%2f..%2fevil", "./x", "tag/..%5c..%5cevil"] {
+            let result = try UpdateEvaluator.evaluate(Self.release("v1.2.0", page: base + path), currentVersion: "1.1.2", skippedVersion: nil)
+            guard case .available(let update) = result else { return XCTFail("\(result)") }
+            XCTAssertEqual(update.pageURL, UpdateSource.releasesPage, path)
+        }
+        let asset = Self.asset("Inkpad++-1.2.0.pkg", url: base + "download/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/x/Inkpad%2B%2B-1.2.0.pkg")
+        XCTAssertNil(UpdateEvaluator.installerAsset(in: Self.release("v1.2.0", assets: [asset]), version: SemanticVersion(1, 2, 0)))
+        XCTAssertTrue(UpdateEvaluator.isRepositoryURL(URL(string: base + "tag/v1.2.0..3")!, under: "/releases/"), "dots in a name are fine")
+    }
+
     // MARK: - Asset selection
 
     func testPicksTheInkpadInstallerOnly() {
@@ -453,6 +466,39 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(network.requested, [UpdateSource.latestReleaseAPI])
         XCTAssertEqual(updater.lastCheck, now)
         XCTAssertFalse(updater.isAutomaticCheckDue(now: now.addingTimeInterval(60)))
+    }
+
+    /// The real network class over a stub: the JSON comes through, one that is too large is cut off,
+    /// and such an answer counts as a check.
+    func testTheReleaseJSONIsReadUpToALimit() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FeedbackServiceStub.self]
+        let network = URLSessionUpdateNetwork(version: "1.1.2", configuration: config)
+        FeedbackServiceStub.answer = (200, "{}")
+        let (data, status) = try await network.data(from: UpdateSource.latestReleaseAPI)
+        XCTAssertEqual(data, Data("{}".utf8))
+        XCTAssertEqual(status, 200)
+        XCTAssertEqual(FeedbackServiceStub.last?.value(forHTTPHeaderField: "User-Agent"), "Inkpad++/1.1.2 (\(Feedback.platform))")
+
+        FeedbackServiceStub.answer = (200, String(repeating: " ", count: UpdateSource.maximumReleaseSize + 1))
+        let updater = Updater(network: network, runner: StubRunner(), defaults: defaults, currentVersion: "1.1.2", temporaryDirectory: temp)
+        do {
+            _ = try await updater.check()
+            XCTFail("accepted")
+        } catch { XCTAssertEqual(error as? UpdateError, .malformedRelease) }
+        XCTAssertNotNil(updater.lastCheck)
+    }
+
+    func testOnlyHTTPSRedirectsAreFollowed() {
+        let network = URLSessionUpdateNetwork(version: "1.1.2")
+        let task = URLSession.shared.dataTask(with: UpdateSource.latestReleaseAPI)  // never started
+        let response = HTTPURLResponse(url: UpdateSource.latestReleaseAPI, statusCode: 302, httpVersion: nil, headerFields: nil)!
+        for (address, followed) in [("https://objects.githubusercontent.com/x", true), ("http://github.com/x", false), ("ftp://github.com/x", false)] {
+            var next: URLRequest?
+            network.urlSession(.shared, task: task, willPerformHTTPRedirection: response,
+                               newRequest: URLRequest(url: URL(string: address)!)) { next = $0 }
+            XCTAssertEqual(next != nil, followed, address)
+        }
     }
 
     func testTheEndpointIsThePublicRepositorysLatestRelease() {

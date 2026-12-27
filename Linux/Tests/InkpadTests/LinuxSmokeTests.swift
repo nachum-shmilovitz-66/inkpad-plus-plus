@@ -20,6 +20,15 @@ final class LinuxSmokeTests: XCTestCase {
         XCTAssertNotNil(StyleTheme.default.global("Default Style"))
     }
 
+    /// Regression: a relative XDG_CONFIG_HOME put the settings into the folder the app was started in.
+    func testTheConfigFolderIsAbsolute() {
+        XCTAssertEqual(AppEnvironment.configFolder(["XDG_CONFIG_HOME": "/srv/config"]).path, "/srv/config")
+        let usual = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config").path
+        for environment in [[:], ["XDG_CONFIG_HOME": ""], ["XDG_CONFIG_HOME": "config"], ["XDG_CONFIG_HOME": "../x"]] {
+            XCTAssertEqual(AppEnvironment.configFolder(environment).path, usual, "\(environment)")
+        }
+    }
+
     func testMacFontsMapToMonospace() {
         XCTAssertEqual(LinuxFonts.family(for: "Menlo"), "Monospace")
         XCTAssertEqual(LinuxFonts.family(for: "Courier New"), "Monospace")

@@ -55,6 +55,48 @@ final class SafeXMLTests: XCTestCase {
         XCTAssertThrowsError(try SafeXML.document(data: utf16.data(using: .utf16LittleEndian)!))
     }
 
+    /// Regression: the same declarations in UTF-7 or EBCDIC aren't ASCII, so they passed, and libxml2
+    /// converted the file: a theme of 530 bytes became 1 GB.
+    func testOtherEncodingsAreRefused() {
+        func assertRefused(_ data: Data, _ what: String, line: UInt = #line) {
+            XCTAssertThrowsError(try SafeXML.document(data: data), what, line: line) {
+                XCTAssertEqual($0 as? SafeXML.Failure, .unsupportedEncoding, what, line: line)
+            }
+        }
+        let hidden = "+ADwAIQ-DOCTYPE x +AFsAPAAh-ENTITY e +ACI-lol+ACIAPgBdAD4APA-a+AD4AJg-e+ADsAPA-/a+AD4-"
+        for encoding in ["UTF-7", "utf-7", "IBM037", "EBCDIC-CP-US", "UTF-32", "ISO-2022-JP", "SHIFT_JIS", "UTF-8//IGNORE"] {
+            assertRefused(Data("<?xml version=\"1.0\" encoding=\"\(encoding)\"?>\(hidden)".utf8), encoding)
+            assertRefused(Data("<?xml version='1.0'\n\tencoding = '\(encoding)' standalone='yes' ?><a/>".utf8), encoding)
+            assertRefused(Data([0xEF, 0xBB, 0xBF]) + Data("<?xml version=\"1.0\" encoding=\"\(encoding)\"?><a/>".utf8), encoding)
+            assertRefused("<?xml version=\"1.0\" encoding=\"\(encoding)\"?><a/>".data(using: .utf16LittleEndian)!, encoding)
+        }
+        // Declarations that could be read in two ways.
+        assertRefused(Data("<?xml version=\"encoding='UTF-8'\" encoding=\"UTF-7\"?><a/>".utf8), "two encodings")
+        assertRefused(Data("<?xml version=\"1.0\" standalone=\"yes\" encoding=\"UTF-7\"?><a/>".utf8), "another order")
+        assertRefused(Data(("<?xml version=\"1.0\"" + String(repeating: " ", count: 2000) + "encoding=\"UTF-7\"?><a/>").utf8), "far away")
+        // Starts that aren't ASCII's or UTF-16's.
+        assertRefused(Data([0x4C, 0x6F, 0xA7, 0x94, 0x93, 0x40]), "<?xml in EBCDIC")
+        assertRefused(Data("+ADw-a/+AD4-".utf8), "UTF-7")
+        assertRefused(Data([0x3C, 0, 0, 0, 0x61, 0, 0, 0]), "UTF-32, little endian")
+        assertRefused(Data([0, 0, 0, 0x3C, 0, 0, 0, 0x61]), "UTF-32, big endian")
+        assertRefused(Data([0xFF, 0xFE, 0, 0, 0x3C, 0, 0, 0]), "UTF-32 with a mark")
+        assertRefused(Data("no XML".utf8), "text")
+        assertRefused(Data(), "nothing")
+    }
+
+    func testTheUsualEncodingsStillLoad() throws {
+        for encoding in ["UTF-8", "utf-8", "US-ASCII", "ISO-8859-1", "iso-8859-15", "Windows-1252", "windows-1255"] {
+            let doc = try SafeXML.document(data: Data("<?xml version=\"1.0\" encoding=\"\(encoding)\" ?>\r\n<a b=\"1\"/>".utf8))
+            XCTAssertEqual(doc.rootElement()?.name, "a", encoding)
+        }
+        XCTAssertNoThrow(try SafeXML.document(data: Data(" \r\n\t<a/>".utf8)), "whitespace first")
+        XCTAssertNoThrow(try SafeXML.document(data: Data("<?xml-stylesheet href=\"x\"?><a/>".utf8)), "not a declaration")
+        XCTAssertNoThrow(try SafeXML.document(data: Data([0xEF, 0xBB, 0xBF]) + Data(theme.utf8)), "UTF-8 with a mark")
+        let utf16 = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>"
+        XCTAssertNoThrow(try SafeXML.document(data: Data([0xFF, 0xFE]) + utf16.data(using: .utf16LittleEndian)!))
+        XCTAssertNoThrow(try SafeXML.document(data: Data([0xFE, 0xFF]) + utf16.data(using: .utf16BigEndian)!))
+    }
+
     func testOversizedFilesAreNotRead() throws {
         let big = root.appendingPathComponent("big.xml")
         try Data(count: SafeXML.maximumSize + 1).write(to: big)

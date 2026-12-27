@@ -96,7 +96,6 @@ final class FeedbackModel: ObservableObject {
         switch outcome.kind {
         case .sent:
             AppLog.write("Feedback sent to the feedback service")
-            if let zip = outcome.zip { try? FileManager.default.removeItem(at: zip) }  // logs and screenshots don't stay behind
             status = .sent(outcome.message)
             try? await Task.sleep(for: .seconds(1.6))
             onFinish()
