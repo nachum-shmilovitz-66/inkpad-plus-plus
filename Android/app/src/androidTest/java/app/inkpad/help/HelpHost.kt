@@ -57,7 +57,8 @@ class HelpHost(
 ) {
     val bench = onMain { TestWorkbench() }
     val phone = RecordingPhone(bench.context)
-    val values = MemoryValues()
+    /** This version was opened before: what changed in it is not shown again, whichever version the test build has. */
+    val values = MemoryValues().also { it["LastVersion"] = version }
     var server: (HttpRequest) -> HttpResponse = { throw IOException("nothing answers") }
     val requests = mutableListOf<HttpRequest>()
     val plans = mutableListOf<Long?>()

@@ -317,11 +317,12 @@ class SearchFeatureTest {
         assertEquals(nothing, search.isGivenUp(SearchMacroStep.Operation.REPLACE_ALL_IN_OPENED))
         assertEquals(hard, document.text)
         // The other documents are replaced, and the one that is not is named.
+        val first = document
         val other = add("b.txt", "x")
         search.isGivenUp(SearchMacroStep.Operation.REPLACE_ALL_IN_OPENED)
         assertEquals("y", other.text)
-        assertEquals(hard, document.text)
-        assertTrue(messages.single().second.endsWith(":\n" + document.name))
+        assertEquals(hard, first.text)
+        assertTrue(messages.single().second.endsWith(":\n" + first.name))
         search.release()
     }
 
