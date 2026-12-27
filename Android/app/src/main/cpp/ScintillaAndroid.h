@@ -67,6 +67,7 @@ class ScintillaAndroid final : public ScintillaBase, private Overlays {
 	void InsertCharacters(std::string_view utf8, Scintilla::CharacterSource source);
 	void DrawImeUnderline(size_t bytes);
 	void SelectMarked();
+	void RecordReplacedByNothing();
 	void PaintCallTip(jobject canvas, Surface &surface);
 	/// Shows the whole top line when the caret is on it.
 	void SettleTopLine();
