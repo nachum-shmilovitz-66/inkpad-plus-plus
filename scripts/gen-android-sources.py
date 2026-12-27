@@ -4,6 +4,7 @@
   Sci.kt            SCI_*, SCE_*, SC_* ... constants from Scintilla.h and SciLexer.h
   LanguageTable.kt  from Inkpad/Sources/LanguageTable.swift
   CodePageTable.kt  from Inkpad/Sources/CodePageTable.swift
+  LanguageMenuTable.kt  from Inkpad/Sources/LanguageMenuTable.swift
 
 Usage: scripts/gen-android-sources.py [--check]     (--check: fail if a committed file is out of date)
 """
@@ -50,8 +51,47 @@ def code_pages():
             "val codePageTable: List<CodePageInfo> = listOf(\n" + body + "\n)\n")
 
 
+def language_menu():
+    source = swift("LanguageMenuTable.swift")
+    text = source[source.index("let languageMenuEntries"):]
+
+    def quoted(value):
+        return '"' + value.replace("$", "\\$") + '"'
+
+    def item(title, language):
+        return f"LanguageMenuItem.Item({quoted(title)}, {quoted(language)})"
+
+    pair = r'\("((?:[^"\\]|\\.)*)", "([^"]*)"\)'
+    rows, count = [], 0
+    for line in text.splitlines()[1:]:
+        line = line.strip().rstrip(",")
+        if line == "]":
+            break
+        if line == ".separator":
+            rows.append("LanguageMenuItem.Separator")
+        elif match := re.fullmatch(r'\.item\(title: "(.*)", language: "(.*)"\)', line):
+            rows.append(item(*match.groups()))
+            count += 1
+        elif match := re.fullmatch(r'\.submenu\(title: "(.*)", items: \[(.*)\]\)', line):
+            items = [item(*found) for found in re.findall(pair, match.group(2))]
+            count += len(items)
+            body = "".join(f"            {each},\n" for each in items)
+            rows.append(f"LanguageMenuItem.Submenu(\n        {quoted(match.group(1))},\n        listOf(\n{body}        ),\n    )")
+        else:
+            raise AssertionError("LanguageMenuTable.swift changed its form: " + line)
+    assert count > 80, "LanguageMenuTable.swift changed its form"
+    body = "".join(f"    {row},\n" for row in rows)
+    return (HEADER + "/** upstream's compact Language menu; the languages are langs.model.xml names. */\n"
+            "sealed interface LanguageMenuItem {\n"
+            "    data class Item(val title: String, val language: String) : LanguageMenuItem\n"
+            "    data class Submenu(val title: String, val items: List<Item>) : LanguageMenuItem\n"
+            "    data object Separator : LanguageMenuItem\n}\n\n"
+            "val languageMenuItems: List<LanguageMenuItem> = listOf(\n" + body + ")\n")
+
+
 stale = []
-for name, text in (("Sci.kt", constants()), ("LanguageTable.kt", languages()), ("CodePageTable.kt", code_pages())):
+for name, text in (("Sci.kt", constants()), ("LanguageTable.kt", languages()), ("CodePageTable.kt", code_pages()),
+                   ("LanguageMenuTable.kt", language_menu())):
     path = OUT / name
     if path.exists() and path.read_text(encoding="utf-8") == text:
         continue

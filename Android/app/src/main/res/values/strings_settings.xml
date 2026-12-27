@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keeps what an editor's line-number margin shows, on the view itself. -->
+    <item name="settings_line_numbers" type="id" />
+
+    <!-- Commands -->
+    <string name="settings_view_menu">View</string>
+    <string name="settings_show_all_characters">Show All Characters</string>
+    <string name="settings_word_wrap">Word Wrap</string>
+    <string name="settings_zoom_in">Zoom In</string>
+    <string name="settings_zoom_in_equals">Zoom In (=)</string>
+    <string name="settings_zoom_out">Zoom Out</string>
+    <string name="settings_zoom_restore">Restore Default Zoom</string>
+    <string name="settings_menu">Settings</string>
+    <string name="settings_open">Settings…</string>
+    <string name="settings_style_configurator">Style Configurator…</string>
+
+    <!-- The page -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_general">General</string>
+    <string name="settings_new_document">New Document</string>
+    <string name="settings_editing">Editing</string>
+    <string name="settings_margins">Margins/Border/Edge</string>
+    <string name="settings_indentation">Indentation</string>
+    <string name="settings_searching">Searching</string>
+    <string name="settings_file_status">File Status Auto-Detection</string>
+    <string name="settings_recent_files">Recent Files</string>
+    <string name="settings_misc">Misc.</string>
+    <string name="settings_decrease">Decrease: %1$s</string>
+    <string name="settings_increase">Increase: %1$s</string>
+    <string name="settings_none">None</string>
+
+    <!-- General -->
+    <string name="settings_app_theme">App theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_editor_theme">Editor theme</string>
+    <string name="settings_use_dark_theme">Use a dark editor theme</string>
+
+    <!-- Themes -->
+    <string name="settings_theme">Theme</string>
+    <string name="settings_default_theme">Default (stylers.xml)</string>
+    <string name="settings_import_theme">Import Theme…</string>
+    <string name="settings_delete_theme">Delete Theme…</string>
+    <string name="settings_delete">Delete</string>
+    <string name="settings_delete_theme_title">Delete the theme?</string>
+    <string name="settings_delete_theme_text">“%1$s” and the changes you made to it are removed from Inkpad++.</string>
+    <string name="settings_delete_failed">“%1$s” could not be deleted. Try again.</string>
+    <string name="settings_theme_imported">Theme “%1$s” imported</string>
+    <string name="settings_import_failed">The theme wasn’t imported</string>
+    <string name="settings_import_too_large">The file is too large to be a theme. Choose a theme file (.xml).</string>
+    <string name="settings_import_not_theme">The file is not a theme. Choose a theme file (.xml).</string>
+    <string name="settings_import_unreadable">The file could not be read. Choose it again.</string>
+    <string name="settings_import_not_written">The theme could not be saved. Free some space and try again.</string>
+
+    <!-- New Document -->
+    <string name="settings_line_ending">Format (Line ending)</string>
+    <string name="settings_encoding">Encoding</string>
+    <string name="settings_utf8_bom">UTF-8 with BOM</string>
+    <string name="settings_utf16_be">UTF-16 Big Endian with BOM</string>
+    <string name="settings_utf16_le">UTF-16 Little Endian with BOM</string>
+    <string name="settings_default_language">Default language</string>
+
+    <!-- Editing -->
+    <string name="settings_current_line">Current line indicator</string>
+    <string name="settings_highlight">Highlight background</string>
+    <string name="settings_frame">Frame</string>
+    <string name="settings_frame_width">Frame width</string>
+    <string name="settings_caret_width">Caret width</string>
+    <string name="settings_caret_block">Block</string>
+    <string name="settings_caret_block_after">Block After</string>
+    <string name="settings_blink_rate">Caret blink rate (ms, 0 = none)</string>
+    <string name="settings_line_wrap">Line wrap</string>
+    <string name="settings_wrap_default">Default</string>
+    <string name="settings_wrap_aligned">Aligned</string>
+    <string name="settings_wrap_indent">Indent</string>
+    <string name="settings_line_spacing">Line spacing</string>
+    <string name="settings_virtual_space">Enable virtual space</string>
+    <string name="settings_scroll_beyond">Enable scrolling beyond last line</string>
+    <string name="settings_multi_editing">Enable Multi-Editing</string>
+    <string name="settings_eol_rounded">Display EOL as rounded boxes</string>
+
+    <!-- Margins -->
+    <string name="settings_fold_style">Folder margin style</string>
+    <string name="settings_fold_simple">Simple</string>
+    <string name="settings_fold_arrow">Arrow</string>
+    <string name="settings_fold_circle">Circle tree</string>
+    <string name="settings_fold_box">Box tree</string>
+    <string name="settings_line_numbers">Display line number</string>
+    <string name="settings_dynamic_width">Dynamic width</string>
+    <string name="settings_bookmark_margin">Display bookmark</string>
+    <string name="settings_edge_columns">Vertical edge columns (e.g. 80 120)</string>
+    <string name="settings_edge_background">Background mode</string>
+    <string name="settings_padding_left">Padding left</string>
+    <string name="settings_padding_right">Padding right</string>
+
+    <!-- Indentation -->
+    <string name="settings_language">Language</string>
+    <string name="settings_indent_default">[Default]</string>
+    <string name="settings_use_default">Use default value</string>
+    <string name="settings_indent_size">Indent size</string>
+    <string name="settings_spaces">Replace tabs by spaces</string>
+    <string name="settings_backspace_unindents">Backspace key unindents instead of removing single space</string>
+
+    <!-- Searching -->
+    <string name="settings_in_selection">Auto-check In selection from (characters, 0 = never)</string>
+    <string name="settings_fill_find">Fill Find Field with Selected Text</string>
+    <string name="settings_fill_max">Max characters</string>
+    <string name="settings_word_under_caret">Select Word Under Caret when Nothing Selected</string>
+    <string name="settings_find_stays">Find dialog remains open after search that outputs to results window</string>
+    <string name="settings_confirm_replace_all">Confirm Replace All in All Opened Documents</string>
+    <string name="settings_replace_stays">Replace: Don’t move to the following occurrence</string>
+
+    <!-- File status, recent files, misc. -->
+    <string name="settings_file_status_enable">Enable</string>
+    <string name="settings_file_status_silent">Update silently</string>
+    <string name="settings_max_recent">Max. number of recent files</string>
+    <string name="settings_sql_backslash">SQL: treat backslash as escape character</string>
+    <string name="settings_scale_fonts">Scale font sizes (Windows points to screen units)</string>
+    <string name="settings_reset_button">Reset to defaults…</string>
+    <string name="settings_reset_note">Puts every setting on this page back to its default. The editor theme and your styles stay.</string>
+    <string name="settings_reset">Reset</string>
+    <string name="settings_reset_title">Reset the settings?</string>
+    <string name="settings_reset_text">Every setting goes back to its default. The editor theme and your styles stay.</string>
+
+    <!-- Style Configurator -->
+    <string name="settings_style_title">Style Configurator</string>
+    <string name="settings_save_close">Save &amp; Close</string>
+    <string name="settings_global_styles">Global Styles</string>
+    <string name="settings_style">Style</string>
+    <string name="settings_foreground">Foreground colour</string>
+    <string name="settings_background">Background colour</string>
+    <string name="settings_inherit">(none)</string>
+    <string name="settings_font_name">Font name</string>
+    <string name="settings_font_size">Size</string>
+    <string name="settings_bold">Bold</string>
+    <string name="settings_italic">Italic</string>
+    <string name="settings_underline">Underline</string>
+    <string name="settings_extensions">Extensions</string>
+    <string name="settings_default_extensions">Default ext.: %1$s</string>
+    <string name="settings_user_extensions">User ext.</string>
+    <string name="settings_default_keywords">Default keywords</string>
+    <string name="settings_user_keywords">User-defined keywords</string>
+    <string name="settings_global_override">Global override</string>
+    <string name="settings_override_foreground">Enable global foreground colour</string>
+    <string name="settings_override_background">Enable global background colour</string>
+    <string name="settings_override_font">Enable global font</string>
+    <string name="settings_override_size">Enable global font size</string>
+    <string name="settings_override_bold">Enable global bold font style</string>
+    <string name="settings_override_italic">Enable global italic font style</string>
+    <string name="settings_override_underline">Enable global underline font style</string>
+    <string name="settings_colour_value">Colour %1$s</string>
+    <string name="settings_hex">Colour (RRGGBB)</string>
+    <string name="settings_theme_unreadable">The theme file could not be read. Choose another theme.</string>
+    <string name="settings_theme_not_saved">The theme could not be saved. Your changes are still here: free some space and try again.</string>
+    <string name="settings_save_theme_title">Save the theme?</string>
+    <string name="settings_save_theme_text">“%1$s” has changes that aren’t saved.</string>
+    <string name="settings_discard_title">Discard the changes?</string>
+    <string name="settings_discard_text">The changes in the Style Configurator aren’t saved.</string>
+    <string name="settings_discard">Discard</string>
+    <string name="settings_keep_editing">Keep editing</string>
+</resources>
