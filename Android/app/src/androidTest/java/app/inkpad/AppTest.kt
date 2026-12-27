@@ -1,0 +1,197 @@
+package app.inkpad
+
+import android.content.Intent
+import android.net.Uri
+import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import app.inkpad.app.StoredValues
+import app.inkpad.commands.CommandEntry
+import app.inkpad.commands.MenuEntry
+import app.inkpad.commands.SubmenuEntry
+import app.inkpad.generated.Sci
+import app.inkpad.ui.MainActivity
+import app.inkpad.update.UpdateCenter
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** The whole app, as its parts are put together. */
+class AppTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val context get() = instrumentation.targetContext
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    @Before fun setUp() {
+        forget()
+        StoredValues(context)[UpdateCenter.LOOK_KEY] = "false"
+    }
+
+    @After fun tearDown() {
+        if (::scenario.isInitialized) scenario.close()
+        forget()
+    }
+
+    private fun forget() {
+        File(context.filesDir, "state").deleteRecursively()
+        context.getSharedPreferences("settings", 0).edit().clear().commit()
+    }
+
+    private fun launch(intent: Intent = Intent(Intent.ACTION_MAIN)) {
+        scenario = ActivityScenario.launch(intent.setClass(context, MainActivity::class.java))
+        compose.waitForIdle()
+    }
+
+    private fun <T> activity(work: (MainActivity) -> T): T {
+        var result: Result<T>? = null
+        scenario.onActivity { result = runCatching { work(it) } }
+        compose.waitForIdle()
+        return result!!.getOrThrow()
+    }
+
+    private val text: String get() = activity { String(it.editor.active.view.utf8()) }
+    private fun type(text: String) = activity { it.editor.active.view.send(Sci.SCI_REPLACESEL, 0L, text) }
+    private fun perform(id: String) = activity { it.editor.commands.perform(id) }
+    private fun back() {
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+    }
+
+    private fun string(id: Int) = context.getString(id)
+
+    @Test fun everyMenuItemIsACommandAndNoShortcutIsTakenTwice() {
+        launch()
+        activity { activity ->
+            val commands = activity.editor.commands
+            val seen = mutableSetOf<String>()
+            fun walk(entries: List<MenuEntry>) {
+                for (entry in entries) when (entry) {
+                    is CommandEntry -> {
+                        assertTrue("${entry.id} is not registered", commands[entry.id] != null)
+                        assertTrue(entry.title ?: commands[entry.id]!!.title, (entry.title ?: commands[entry.id]!!.title).isNotBlank())
+                        seen += entry.id
+                    }
+                    is SubmenuEntry -> walk(entry.entries())
+                    else -> Unit
+                }
+            }
+            walk(activity.app.menus())
+            assertTrue("only ${seen.size} commands in the menus", seen.size > 150)
+            val taken = commands.all.mapNotNull { command -> commands.shortcut(command.id)?.let { it to command.id } }.groupBy({ it.first }, { it.second })
+            assertEquals(emptyList<List<String>>(), taken.values.filter { it.size > 1 })
+        }
+    }
+
+    @Test fun aRecordedReplacePlaysAgain() {
+        launch()
+        type("one one one one")
+        perform("startRecording:#0")
+        activity {
+            it.editor.active.view.send(Sci.SCI_DOCUMENTSTART)
+            it.editor.commands.perform("showReplacePanel:#0")
+        }
+        compose.onNodeWithTag("find").performTextInput("one")
+        compose.onNodeWithTag("replace").performTextInput("two")
+        compose.onNodeWithTag("replaceAll").performClick()
+        assertEquals("two two two two", text)
+        perform("startRecording:#0")
+        type(" one")
+        perform("playbackMacro:#0")
+        assertEquals(0, Regex("one").findAll(text).count())
+    }
+
+    @Test fun backClosesPanelsBeforeTheApp() {
+        launch()
+        perform("showFindPanel:#0")
+        compose.onNodeWithTag("findPanel").assertIsDisplayed()
+        // The first Back may only put the keyboard away.
+        back()
+        if (activity { it.app.takesBack }) back()
+        compose.onNodeWithTag("findPanel").assertDoesNotExist()
+        assertEquals(Lifecycle.State.RESUMED, scenario.state)
+        assertFalse(activity { it.app.takesBack })
+    }
+
+    @Test fun theGearOpensSettingsWithHelpAndUpdates() {
+        launch()
+        compose.onNodeWithContentDescription(string(R.string.help_gear)).performClick()
+        for (card in listOf(R.string.help_updates, R.string.help_feedback_command, R.string.help_about_command)) {
+            compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(string(card)))
+        }
+        back()
+        assertEquals(Lifecycle.State.RESUMED, scenario.state)
+        perform("orderFrontStandardAboutPanel:#0")
+        compose.onNodeWithText("Shmilovitz", substring = true).assertExists()
+    }
+
+    @Test fun textSurvivesANewWindowAndANewStart() {
+        launch()
+        type("not saved")
+        scenario.recreate()
+        compose.waitUntil(10_000) { text == "not saved" }
+        scenario.close()
+        launch()
+        compose.waitUntil(10_000) { text == "not saved" }
+        assertTrue(activity { it.editor.active.isModified })
+    }
+
+    @Test fun textAndFilesSharedByOtherAppsOpenInTabs() {
+        launch(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "shared words"))
+        compose.waitUntil(10_000) { text == "shared words" }
+        val folder = File(context.cacheDir, "feedback").apply { mkdirs() }
+        val file = File(folder, "lent.py").apply { writeText("def lent(): pass\n") }
+        val lent = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.help.files", file)
+        activity {
+            it.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_STREAM, lent))
+        }
+        compose.waitUntil(10_000) { text == "def lent(): pass\n" }
+        assertEquals("python", activity { it.editor.active.language.name })
+        // A file: address could name the app's own files.
+        val before = activity { it.editor.allDocuments.size }
+        activity {
+            it.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_STREAM, Uri.fromFile(file)))
+        }
+        Thread.sleep(500)
+        assertEquals(before, activity { it.editor.allDocuments.size })
+        file.delete()
+    }
+
+    @Test fun aHardwareKeyboardTypesIntoTheDocumentButNotBehindAPage() {
+        launch()
+        compose.waitUntil(5_000) { activity { it.editor.active.view.isFocused } }
+        instrumentation.sendStringSync("ab")
+        assertEquals("ab", text)
+        perform("showHelp:#0")
+        instrumentation.sendStringSync("cd")
+        back()
+        compose.waitUntil(5_000) { activity { it.editor.active.view.isFocused } }
+        instrumentation.sendStringSync("e")
+        assertEquals("abe", text)
+    }
+
+    @Test fun theStatusBarGoesToALineAndTurnsOvertypeOn() {
+        launch()
+        compose.onNodeWithTag("status.TYPING").performScrollTo().performClick()
+        assertEquals(1L, activity { it.editor.active.view.send(Sci.SCI_GETOVERTYPE) })
+        compose.onNodeWithText(string(R.string.status_overtype)).assertExists()
+        compose.onNodeWithTag("status.POSITION").performScrollTo().performClick()
+        compose.onNodeWithTag("goTo").assertIsDisplayed()
+    }
+}

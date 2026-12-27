@@ -81,6 +81,9 @@ interface Chrome {
     /** A shortcut as the menus show it. */
     fun describe(id: String): String?
 
+    /** What a tap on a text of the status bar does at once; null when it has a menu. */
+    fun statusAction(field: StatusField): (() -> Unit)?
+
     /** The menu behind a text of the status bar, or null. */
     fun statusMenu(field: StatusField): Menu?
     fun tabMenu(document: Document): Menu
@@ -218,20 +221,27 @@ private fun DocumentView(window: EditorWindow, chrome: Chrome, view: Int, isLow:
             }
         }
         val editor = tabs.active?.view ?: return@Column
-        AndroidView(factory = ::EditorHolder, update = { it.show(editor) }, onRelease = EditorHolder::removeAllViews, modifier = Modifier.fillMaxWidth().weight(1f))
+        AndroidView(factory = ::EditorHolder, update = { it.show(editor, view == window.activeView) }, onRelease = EditorHolder::removeAllViews, modifier = Modifier.fillMaxWidth().weight(1f))
     }
 }
 
 /** Holds the editor of a view's active tab. */
 private class EditorHolder(context: Context) : FrameLayout(context) {
-    fun show(editor: View) {
+    /** Android gives the first button of a new window the focus, which is then the whole Compose view's. */
+    private fun hasNoOtherEditor(): Boolean {
+        val focused = rootView.findFocus() ?: return true
+        return generateSequence(parent) { it.parent }.any { it === focused }
+    }
+
+    fun show(editor: View, isActive: Boolean) {
         if (editor.parent === this) return
         // The new editor takes the focus before the old one goes, so that the keyboard stays open.
         val old = getChildAt(0)
         val hadFocus = old?.isFocused == true
         (editor.parent as? ViewGroup)?.removeView(editor)
         addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        if (hadFocus) editor.requestFocus()
+        // A new view's editor takes it too, for a hardware keyboard; once it is on the screen.
+        if (hadFocus) editor.requestFocus() else if (old == null && isActive) post { if (hasNoOtherEditor()) editor.requestFocus() }
         if (old != null) removeView(old)
     }
 }
@@ -276,7 +286,10 @@ private fun StatusText(text: String, field: StatusField, window: EditorWindow, c
     MenuAnchor(menu, isWide, window.commands, chrome::describe, { menu = null }) {
         Text(
             text,
-            Modifier.then(if (opens) Modifier.clickable(role = Role.Button) { menu = chrome.statusMenu(field) } else Modifier)
+            Modifier.then(if (opens) Modifier.clickable(role = Role.Button) {
+                    val action = chrome.statusAction(field)
+                    if (action != null) action() else menu = chrome.statusMenu(field)
+                } else Modifier)
                 .heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 7.dp).testTag("status.${field.name}"),
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false,
         )

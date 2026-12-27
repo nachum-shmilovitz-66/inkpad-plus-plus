@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,6 +25,7 @@ import app.inkpad.R
 import app.inkpad.app.EditorWindow
 import app.inkpad.app.StoredValues
 import app.inkpad.app.WindowHost
+import app.inkpad.generated.Sci
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -121,11 +123,24 @@ class MainActivity : ComponentActivity(), WindowHost {
         super.onDestroy()
     }
 
+    /** Opens what another app sent: files it lends, or a piece of text. */
     private fun openFrom(intent: Intent) {
-        val uri: Uri = intent.data ?: return
-        // Only what another app lends through its provider; a file: address could name Inkpad's own files.
-        if (intent.action !in listOf(Intent.ACTION_VIEW, Intent.ACTION_EDIT) || uri.scheme != "content") return
-        openAll(listOf(uri))
+        val files = when (intent.action) {
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        // Only what the other app lends through its provider; a file: address could name Inkpad's own files.
+        val lent = files.filter { it.scheme == "content" }.distinct().take(MOST_FILES)
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        when {
+            lent.isNotEmpty() -> openAll(lent)
+            intent.action == Intent.ACTION_SEND && !text.isNullOrEmpty() -> lifecycleScope.launch {
+                restoring.join()
+                editor.newDocument().view.send(Sci.SCI_REPLACESEL, 0L, text)
+            }
+        }
     }
 
     private fun openAll(uris: List<Uri>) {
@@ -176,6 +191,9 @@ class MainActivity : ComponentActivity(), WindowHost {
 
     private companion object {
         var wasOpened = false
+
+        /** Shared to the app in one go. */
+        const val MOST_FILES = 50
         const val SAVING_AS = "savingAs"
         const val KEEP_EVERY = 2_000L
 

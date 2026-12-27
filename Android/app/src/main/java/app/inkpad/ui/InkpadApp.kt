@@ -18,6 +18,7 @@ import app.inkpad.commands.ShortcutKeys
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.commands.commandId
 import app.inkpad.edit.EditFeature
+import app.inkpad.generated.Sci
 import app.inkpad.help.HelpCard
 import app.inkpad.help.HelpFeature
 import app.inkpad.panels.PanelsFeature
@@ -125,10 +126,18 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
 
     override fun describe(id: String): String? = window.commands.shortcut(id)?.let(ShortcutKeys::describe)
 
+    override fun statusAction(field: StatusField): (() -> Unit)? = when (field) {
+        StatusField.POSITION -> ({ window.commands.perform(commandId("showGoTo:")) })
+        StatusField.TYPING -> ({
+            window.active.view.send(Sci.SCI_EDITTOGGLEOVERTYPE)
+            window.active.refresh()
+        })
+        else -> null
+    }
+
     override fun statusMenu(field: StatusField): Menu? = when (field) {
         StatusField.ENCODING -> Menu(text(R.string.menu_encoding), files::encodingMenu)
         StatusField.LINE_ENDING -> Menu(text(R.string.eol_conversion), files::lineEndingMenu)
-        StatusField.POSITION -> Menu(text(R.string.search_menu)) { listOf(CommandEntry(commandId("showGoTo:"))) }
         StatusField.LANGUAGE -> Menu(text(R.string.menu_language), ::languageMenu)
         else -> null
     }
