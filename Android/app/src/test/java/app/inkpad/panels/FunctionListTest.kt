@@ -84,6 +84,28 @@ class FunctionListTest {
         assertEquals(listOf("A" to "inner", "A" to "other", "" to "outer"), found.map { it.className to it.name })
     }
 
+    /** The engine gives a search up that takes too long. */
+    @Test
+    fun whatWasFoundBeforeASearchGaveUpIsKept() {
+        val plain = PlainText("def one\ndef two\ndef three\ndef four\n")
+        var searches = 0
+        val text = object : SearchText by plain {
+            override fun search(pattern: String, from: Int, to: Int): Span? {
+                if (from > plain.text(0, plain.length).indexOf("def two")) throw SearchGaveUpException()
+                searches++
+                return plain.search(pattern, from, to)
+            }
+        }
+        val function = FunctionParserDefinition.Function("^def \\w+", emptyList(), emptyList())
+        val parser = FunctionListParser(text, FunctionParserDefinition("t", null, function, null))
+        assertEquals(listOf("def one", "def two"), runBlocking { parser.parse() }.map { it.name })
+        assertTrue(parser.gaveUp)
+        assertEquals("no search after the one that gave up", 2, searches)
+        val easy = FunctionListParser(plain, unit())
+        assertEquals(4, runBlocking { easy.parse() }.size)
+        assertEquals(false, easy.gaveUp)
+    }
+
     @Test
     fun treeSortingAndSearch() {
         val entries = listOf(

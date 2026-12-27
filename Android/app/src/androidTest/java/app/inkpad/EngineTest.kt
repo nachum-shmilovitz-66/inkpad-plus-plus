@@ -1,15 +1,21 @@
 package app.inkpad
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Picture
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import app.inkpad.core.CodePageCoding
 import app.inkpad.core.SafeXml
 import app.inkpad.core.SafeXmlException
+import app.inkpad.core.StyleTheme
 import app.inkpad.core.TextEncoding
 import app.inkpad.core.TextFile
+import app.inkpad.engine.Engine
 import app.inkpad.engine.Uchardet
 import app.inkpad.generated.Sci
 import app.inkpad.generated.codePageTable
@@ -18,9 +24,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.xml.sax.SAXException
 
 /** The native engine on a device: text, lexers, search, drawing and the input method. */
 class EngineTest {
@@ -43,6 +51,38 @@ class EngineTest {
         assertEquals("foo-bar", find("(?<first>fo+)-(\\w+)", Sci.SCFIND_REGEXP))
         assertEquals("ABC".lowercase(), find("ABC", 0))
         assertEquals(null, find("ABC", Sci.SCFIND_MATCHCASE))
+    }
+
+    @Test fun aSearchThatGetsNowhereGivesUp() = editorTest {
+        text = "int x;" + " ".repeat(20_000) + "abc def"
+        fun search(pattern: String): Long {
+            view.send(Sci.SCI_SETTARGETRANGE, 0, view.length)
+            view.send(Sci.SCI_SETSEARCHFLAGS, Sci.SCFIND_REGEXP)
+            return view.send(Sci.SCI_SEARCHINTARGET, pattern.toByteArray().size.toLong(), pattern)
+        }
+        val start = System.nanoTime()
+        assertEquals(-3L, search("(\\s*\\s*\\s*)*;;"))
+        val millis = (System.nanoTime() - start) / 1_000_000
+        assertTrue("$millis ms", millis in 900..3000)
+        assertEquals("the next one has its own time", 20_006L, search("([a-z]+) ([a-z]+)$"))
+        view.send(Sci.SCI_REPLACETARGETRE, 5L, "\\2 \\1")
+        assertEquals("def abc", text.takeLast(7))
+        assertEquals(-1L, search("nothing"))
+    }
+
+    /** A theme file from anywhere: its numbers go straight to the engine. */
+    @Test fun aThemeCannotCrashTheEngine() = editorTest {
+        text = "int x;"
+        val styles = listOf(-1, 256, 20_000_000, Int.MIN_VALUE).joinToString("") {
+            "<WordsStyle name=\"a\" styleID=\"$it\" fgColor=\"010203\" fontSize=\"9\" />"
+        }
+        val theme = StyleTheme(
+            """<NotepadPlus><LexerStyles><LexerType name="cpp">$styles<WordsStyle name="b" styleID="11" fgColor="030201" fontSize="2000000000" />
+</LexerType></LexerStyles><GlobalStyles>${styles.replace("WordsStyle", "WidgetStyle")}</GlobalStyles></NotepadPlus>""".toByteArray(),
+        )
+        styler.apply(data.catalog.language("cpp")!!, theme, view)
+        assertEquals(0x010203L, view.send(Sci.SCI_STYLEGETFORE, 11L))
+        picture()
     }
 
     @Test fun everyLanguageHasItsLexer() = editorTest {
@@ -307,6 +347,62 @@ class EngineTest {
         Unit
     }
 
+    /** The gesture detector has a handler of its own, which still runs after the editor is gone. */
+    @Test fun aLongPressAfterTheEditorWasReleased() {
+        val view = onMain {
+            val host = EditorHost()
+            val now = SystemClock.uptimeMillis()
+            fun touch(action: Int, at: Long) = MotionEvent.obtain(now, at, action, 200f, 200f, 0).let { host.view.dispatchTouchEvent(it) }
+            touch(MotionEvent.ACTION_DOWN, now)
+            host.view.apply { release() }
+        }
+        Thread.sleep(ViewConfiguration.getLongPressTimeout() + 300L)
+        onMain { assertTrue(view.isReleased) }
+    }
+
+    @Test fun noCallNeedsAnEditor() = onMain {
+        val bytes = "x".toByteArray()
+        val state = FloatArray(7) { 5f }
+        with(Engine) {
+            assertEquals(0L, send(0, Sci.SCI_GETLENGTH, 0, 0))
+            assertEquals(0L, sendBytes(0, Sci.SCI_ADDTEXT, 1, bytes))
+            assertEquals(0L, sendKeyed(0, Sci.SCI_SETPROPERTY, bytes, bytes, 0))
+            appendText(0, bytes)
+            assertNull(textRange(0, 0, 1))
+            assertEquals(0, readBytes(0, Sci.SCI_GETSELTEXT, 0).size)
+            assertFalse(setLexer(0, "cpp".toByteArray()))
+            defineMarkerImage(0, 1, 1, 1, ByteArray(4))
+            resize(0, 1f, 1f)
+            draw(0, Canvas())
+            scrollTo(0, 1f, 1f)
+            scrollState(0, state)
+            touch(0, Engine.TOUCH_DOWN, 1f, 1f, 1, 0)
+            assertFalse(key(0, 1, 0))
+            insertText(0, bytes)
+            pasteText(0, bytes)
+            compose(0, bytes)
+            commit(0, bytes)
+            finishComposing(0)
+            markForReplacement(0, 0, 1)
+            assertEquals(0, composingLength(0))
+            setFocus(0, true)
+            tick(0, 0)
+            assertFalse(idle(0))
+            destroy(0)
+        }
+        assertEquals("left as it was", 35f, state.sum())
+    }
+
+    @Test fun textIsInsertedInsideTheDocumentOnly() = editorTest {
+        text = "one\ntwo"
+        for (position in listOf(8L, 1L shl 40, -2L)) view.send(Sci.SCI_INSERTTEXT, position, "x\n")
+        assertEquals("one\ntwo", text)
+        assertEquals(2L, view.send(Sci.SCI_GETLINECOUNT))
+        view.send(Sci.SCI_INSERTTEXT, 7, "!")
+        view.send(Sci.SCI_INSERTTEXT, -1, ">")
+        assertEquals(">one\ntwo!", text)
+    }
+
     // endregion
     // region Encodings and XML, which the device's own libraries do
 
@@ -328,6 +424,12 @@ class EngineTest {
         val xml = "<?xml version=\"1.0\"?><!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>"
         assertThrows(SafeXmlException::class.java) { SafeXml.parse(xml.toByteArray()) }
         assertNotNull(SafeXml.parse("<a b=\"1\"/>".toByteArray()))
+    }
+
+    @Test fun deeplyNestedXmlIsRefused() {
+        fun nested(depth: Int) = ("<a>".repeat(depth) + "</a>".repeat(depth)).toByteArray()
+        assertNotNull(SafeXml.parse(nested(100)))
+        for (depth in listOf(101, 5_000, 200_000)) assertThrows(SAXException::class.java) { SafeXml.parse(nested(depth)) }
     }
 
     @Test fun theShippedThemeAndLanguagesLoad() = editorTest {

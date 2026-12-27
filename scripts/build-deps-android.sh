@@ -3,18 +3,28 @@
 # links against, from the read-only upstream tree in vendor/, with the NDK:
 #   build/android-deps/<abi>/libscintilla.a   Scintilla's portable core (src/) and upstream's Boost
 #                                             regex engine (SCI_OWNREGEX), with the Unicode letters
-#                                             facet of scripts/deps/BoostRegexLocale.cxx
+#                                             facet of scripts/deps/BoostRegexLocale.cxx and the time
+#                                             limit of scripts/deps/RegexDeadline.h
 #   build/android-deps/<abi>/liblexilla.a     every Lexilla lexer, upstream's three extra ones, MAC-65 patches
 #   build/android-deps/<abi>/libuchardet.a    upstream's charset detector (encoding detection)
+#   build/android-deps/<abi>/inputs.sha256    what these were built from; the release script compares it
 #   build/android-deps/include/               Scintilla.h, SciLexer.h ..., for the JNI layer
 # The platform half (drawing on a Canvas, input, windows) is Inkpad's own: Android/app/src/main/cpp,
 # built by Gradle. vendor/ stays pristine.
 #
 # Usage: scripts/build-deps-android.sh [--clean] [arm64-v8a|x86_64 ...]   (default: both)
+#        scripts/build-deps-android.sh --inputs   prints the hash of what an engine is built from now
 # JOBS=n limits the parallel compiler processes.
 set -euo pipefail
 
 ROOT=${0:A:h:h}
+
+# This script (with the compiler's version and flags) and scripts/deps: the patches and vendor.lock, to which
+# fetch-vendor.sh holds the upstream sources. The names count too, so a new patch or a removed one is seen.
+inputs=$(cd "$ROOT" && find scripts/build-deps-android.sh scripts/deps -type f ! -name .DS_Store | LC_ALL=C sort |
+  tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256 | cut -d' ' -f1)
+if [[ ${1:-} == --inputs ]]; then echo "$inputs"; exit 0; fi
+
 NPP=$ROOT/vendor/upstream
 OUT=$ROOT/build/android-deps
 OBJ=$ROOT/build/android-obj
@@ -67,6 +77,16 @@ done
 for copy in "$OBJ"/patching/*.cxx(N); do
   cmp -s "$copy" "$PATCHED/${copy:t}" || cp "$copy" "$PATCHED/${copy:t}"
 done
+
+# The regex engine's copies with the time limit, in one folder: they include each other by name.
+REGEX=$OBJ/boostregex-patched
+rm -rf "$OBJ/patching-regex"; mkdir -p "$REGEX" "$OBJ/patching-regex"
+cp "$NPP"/boostregex/{BoostRegExSearch.cxx,UTF8DocumentIterator.cxx,UTF8DocumentIterator.h,AnsiDocumentIterator.h} "$OBJ/patching-regex/"
+for patch in "$ROOT"/scripts/deps/regex-patches/*.sh; do sh "$patch" "$OBJ/patching-regex"; done
+for copy in "$OBJ"/patching-regex/*; do
+  cmp -s "$copy" "$REGEX/${copy:t}" || cp "$copy" "$REGEX/${copy:t}"
+done
+
 lex_srcs=()
 for src in "$LEX"/lexers/*.cxx(N); do
   (( ${patched_names[(Ie)${src:t:r}]} )) || lex_srcs+=$src
@@ -107,12 +127,18 @@ for abi in $abis; do
   esac
   # stdint.h first: upstream relies on the implicit includes of other compilers, as on Linux.
   base=(-target $target -std=c++17 -O2 -fPIC -fvisibility=hidden -DNDEBUG $HARDEN -include stdint.h -Wno-deprecated-declarations)
-  mkdir -p "$OUT/$abi"
+  mkdir -p "$OUT/$abi" "$OBJ/$abi"
+  rm -f "$OUT/$abi/inputs.sha256"   # until the build is complete
+  # Object files know their source only, not the headers and flags: other inputs compile everything again.
+  if [[ $(cat "$OBJ/$abi/inputs.sha256" 2>/dev/null) != "$inputs" ]]; then
+    rm -rf "$OBJ/$abi"; mkdir -p "$OBJ/$abi"
+    echo "$inputs" > "$OBJ/$abi/inputs.sha256"
+  fi
 
   echo "== $abi: libscintilla.a (core, Boost regex)"
-  sci_srcs=("$SCI"/src/*.cxx "$NPP"/boostregex/{BoostRegExSearch,UTF8DocumentIterator}.cxx "$ROOT/scripts/deps/BoostRegexLocale.cxx")
+  sci_srcs=("$SCI"/src/*.cxx "$REGEX"/{BoostRegExSearch,UTF8DocumentIterator}.cxx "$ROOT/scripts/deps/BoostRegexLocale.cxx")
   compile "$OBJ/$abi/scintilla" $base -DSCI_LEXER -DSCI_OWNREGEX -DBOOST_REGEX_STANDALONE \
-    -I"$SCI/include" -I"$SCI/src" -I"$NPP/boostregex" -- $sci_srcs
+    -I"$SCI/include" -I"$SCI/src" -I"$ROOT/scripts/deps" -I"$NPP/boostregex" -- $sci_srcs
   archive "$OUT/$abi/libscintilla.a" "$OBJ/$abi/scintilla" $sci_srcs
 
   echo "== $abi: liblexilla.a"
@@ -126,6 +152,8 @@ for abi in $abis; do
 
   symbols=$("$BIN/llvm-nm" -C "$OUT/$abi/libscintilla.a" 2>/dev/null)
   [[ $symbols == *BoostRegexSearch* ]] || { echo "libscintilla.a lacks upstream's Boost regex engine" >&2; exit 1; }
+  [[ $symbols == *RegexDeadline* ]] || { echo "libscintilla.a lacks the time limit for regex searches" >&2; exit 1; }
+  echo "$inputs" > "$OUT/$abi/inputs.sha256"
 done
 
 echo "== done: $OUT"

@@ -102,3 +102,24 @@ final class ThemeManagerTests: XCTestCase {
     }
 #endif
 }
+
+/// Numbers from a theme file go straight to the engine.
+final class StyleThemeTests: XCTestCase {
+    func testNumbersTheEngineCannotTakeAreLeftOut() throws {
+        let ids = ["-1", "0", "255", "256", "20000000", "99999999999999999999", "x"]
+        let xml = """
+            <NotepadPlus><LexerStyles><LexerType name="cpp">
+            \(ids.map { "<WordsStyle name=\"\($0)\" styleID=\"\($0)\" />" }.joined())
+            <WordsStyle name="huge" styleID="1" fontSize="201" /><WordsStyle name="large" styleID="2" fontSize="200" />
+            </LexerType></LexerStyles>
+            <GlobalStyles><WidgetStyle name="Caret colour" styleID="2069" fgColor="FF0000" /></GlobalStyles></NotepadPlus>
+            """
+        let theme = StyleTheme(document: try SafeXML.document(data: Data(xml.utf8)))
+        let styles = try XCTUnwrap(theme.lexerStyles["cpp"])
+        XCTAssertEqual(styles.map(\.name), ["0", "255", "huge", "large"])
+        XCTAssertEqual(styles.map(\.fontSize), [nil, nil, nil, 200])
+        let caret = try XCTUnwrap(theme.global("Caret colour"), "upstream's themes give it a number that is no style's")
+        XCTAssertEqual(caret.styleID, StyleEntry.noStyle)
+        XCTAssertEqual(caret.foreground, 0x0000FF)
+    }
+}

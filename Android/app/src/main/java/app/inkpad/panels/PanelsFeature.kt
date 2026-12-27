@@ -24,6 +24,7 @@ import app.inkpad.commands.commandId
 import app.inkpad.core.StyleTheme
 import app.inkpad.engine.EditorNotification
 import app.inkpad.generated.Sci
+import java.util.WeakHashMap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,6 +92,14 @@ class PanelsFeature(
     var isParsing by mutableStateOf(false)
         private set
 
+    /** What a parse had found when the engine gave a search up. */
+    private class GivenUp(val language: String, val entries: List<FunctionEntry>) {
+        var textChanged = false
+    }
+
+    /** Reading such a text holds the main thread for a second or more, so it isn't read again until it changes. */
+    private val givenUp = WeakHashMap<OpenDocument, GivenUp>()
+
     // region Commands and menus
 
     override fun register(commands: CommandRegistry) {
@@ -155,8 +164,9 @@ class PanelsFeature(
 
     override fun onNotification(document: OpenDocument, notification: EditorNotification) {
         when (notification.code) {
-            Sci.SCN_MODIFIED -> if (notification.modificationType and (Sci.SC_MOD_INSERTTEXT or Sci.SC_MOD_DELETETEXT) != 0 && isParsed(document)) {
-                reloadFunctionList(parseDelayMillis)
+            Sci.SCN_MODIFIED -> if (notification.modificationType and (Sci.SC_MOD_INSERTTEXT or Sci.SC_MOD_DELETETEXT) != 0) {
+                val slow = givenUp[document]?.also { it.textChanged = true }
+                if (isParsed(document)) reloadFunctionList(if (slow == null) parseDelayMillis else parseDelayMillis * SLOW_FACTOR)
             }
             // upstream reads the functions again on a save.
             Sci.SCN_SAVEPOINTREACHED -> if (isParsed(document)) reloadFunctionList()
@@ -222,21 +232,26 @@ class PanelsFeature(
             // Never at once: this may be called from one of the editor's notifications.
             delay(delayMillis.coerceAtLeast(1))
             val definition = withContext(bench.io) { parser(request.language) }
-            var sliceStart = System.nanoTime()
-            val tree = definition?.let {
-                val entries = FunctionListParser(EditorSearchText(view), it) {
-                    if (System.nanoTime() - sliceStart > SLICE_NANOS) {
-                        delay(1)
-                        sliceStart = System.nanoTime()
-                    }
-                }.parse()
-                FunctionTree.from(request.name, entries)
-            }
+            val known = givenUp[document]?.takeIf { !it.textChanged && it.language == request.language }
+            val tree = definition?.let { FunctionTree.from(request.name, known?.entries ?: read(request, it)) }
             isParsing = false
             if (view.isReleased) return@launch
             functionList.show(tree) { view.send(Sci.SCI_LINEFROMPOSITION, it.toLong()).toInt() }
             markFunction()
         }
+    }
+
+    private suspend fun read(request: Parsed, definition: FunctionParserDefinition): List<FunctionEntry> {
+        var sliceStart = System.nanoTime()
+        val parser = FunctionListParser(EditorSearchText(request.document.view), definition) {
+            if (System.nanoTime() - sliceStart > SLICE_NANOS) {
+                delay(1)
+                sliceStart = System.nanoTime()
+            }
+        }
+        val entries = parser.parse()
+        if (parser.gaveUp) givenUp[request.document] = GivenUp(request.language, entries) else givenUp.remove(request.document)
+        return entries
     }
 
     private fun markFunction() {
@@ -356,6 +371,9 @@ class PanelsFeature(
         const val WIDE_DP = 840
 
         private const val SLICE_NANOS = 8_000_000L
+
+        /** So much longer typing has to pause in a text that a search was given up on. */
+        private const val SLOW_FACTOR = 5
         private const val LEFT_WIDTH = "PanelsLeftWidth"
         private const val RIGHT_WIDTH = "PanelsRightWidth"
         private const val BOTTOM_HEIGHT = "PanelsBottomHeight"

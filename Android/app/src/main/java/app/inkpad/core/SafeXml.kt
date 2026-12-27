@@ -2,6 +2,7 @@ package app.inkpad.core
 
 import org.w3c.dom.Document
 import org.w3c.dom.Element
+import org.w3c.dom.Node
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
@@ -31,6 +32,9 @@ object SafeXml {
     /** upstream's largest data file (langs.model.xml) is well under 1 MB. */
     const val MAXIMUM_SIZE = 5 * 1024 * 1024
 
+    /** upstream's files have a handful of levels. Whoever walks through a document recursively needs a limit. */
+    const val MAXIMUM_DEPTH = 100
+
     /** Reads at most one byte more than allowed; the caller closes the stream. */
     fun parse(stream: InputStream): Document {
         val out = ByteArrayOutputStream()
@@ -57,7 +61,33 @@ object SafeXml {
         builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
         // The default handler prints parse errors; this one only throws the fatal ones.
         builder.setErrorHandler(DefaultHandler())
-        return builder.parse(ByteArrayInputStream(data))
+        val document = try {
+            builder.parse(ByteArrayInputStream(data))
+        } catch (_: StackOverflowError) {   // Android's parser calls itself for every level
+            throw SAXException()
+        }
+        if (isTooDeep(document)) throw SAXException()
+        return document
+    }
+
+    /** Goes through the elements one after the other, not recursively. */
+    private fun isTooDeep(document: Document): Boolean {
+        var depth = 0
+        var node: Node = document
+        while (depth <= MAXIMUM_DEPTH) {
+            val child = node.firstChild
+            if (child != null) {
+                node = child
+                depth++
+                continue
+            }
+            while (node.nextSibling == null) {
+                node = node.parentNode ?: return false
+                depth--
+            }
+            node = node.nextSibling
+        }
+        return true
     }
 
     /**

@@ -1,12 +1,22 @@
 package app.inkpad.settings
 
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.ContextWrapper
+import android.database.Cursor
+import android.database.sqlite.SQLiteException
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import app.inkpad.R
 import app.inkpad.TestWorkbench
+import app.inkpad.app.Workbench
 import app.inkpad.commands.ActionEntry
 import app.inkpad.commands.CommandEntry
 import app.inkpad.commands.Shortcut
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.commands.commandId
+import app.inkpad.feedback.imageAt
 import app.inkpad.generated.Sci
 import app.inkpad.onMain
 import app.inkpad.workbenchTest
@@ -121,6 +131,37 @@ class SettingsFeatureTest {
             onMain {
                 assertEquals(2, bench.messages.size)
                 assertFalse(feature.themes.available.any { it.name == "notes" })
+            }
+        } finally {
+            onMain { bench.close() }
+        }
+    }
+
+    /** Another app whose code fails while a theme or a picture is read from it. */
+    private class FailingProvider : ContentProvider() {
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = throw SQLiteException("no such table")
+        override fun onCreate() = true
+        override fun getType(uri: Uri): String = "image/png"
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    @Test
+    fun anotherAppsFaultIsAnUnreadableFile() {
+        val failing = ContentResolver.wrap(FailingProvider())
+        val uri = Uri.parse("content://app.inkpad.test/theme.xml")
+        assertNull("a pasted picture", imageAt(uri, failing))
+        val bench = onMain { TestWorkbench() }
+        try {
+            val context = object : ContextWrapper(bench.context) {
+                override fun getContentResolver() = failing
+            }
+            val feature = onMain { SettingsFeature(object : Workbench by bench { override val context = context }) }
+            runBlocking { feature.importTheme(uri) }
+            onMain {
+                assertEquals(listOf(bench.context.getString(R.string.settings_import_unreadable)), bench.messages.map { it.second })
             }
         } finally {
             onMain { bench.close() }
