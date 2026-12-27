@@ -4,9 +4,12 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.Os
+import app.inkpad.core.FileLook
+import app.inkpad.core.FileSnapshot
 import app.inkpad.core.TextFile
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -42,6 +45,29 @@ class DocumentFiles(
         return shown?.takeIf(String::isNotBlank) ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifEmpty { "?" }
     }
 
+    /** Size and time of a file, to notice a change made by another program. Asks its provider: call it off the main thread. */
+    fun look(uri: Uri): FileLook {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val file = File(uri.path.orEmpty())
+            return if (file.exists()) FileLook.Found(FileSnapshot(file.length(), file.lastModified())) else FileLook.Gone
+        }
+        try {
+            resolver.query(uri, null, null, null, null)?.use { row ->
+                if (!row.moveToFirst()) return FileLook.Gone
+                fun number(column: String): Long = row.getColumnIndex(column).let { if (it < 0 || row.isNull(it)) -1 else row.getLong(it) }
+                return FileLook.Found(FileSnapshot(number(OpenableColumns.SIZE), number(DocumentsContract.Document.COLUMN_LAST_MODIFIED)))
+            }
+        } catch (_: RuntimeException) {
+            // A deleted document also loses its permission; opening it tells more.
+        }
+        return try {
+            guarded { resolver.openFileDescriptor(uri, "r")?.close() }
+            FileLook.Unknown
+        } catch (e: IOException) {
+            if (e is FileNotFoundException || e.cause is SecurityException) FileLook.Gone else FileLook.Unknown
+        }
+    }
+
     /** The whole file. Throws [app.inkpad.core.TooLargeException] before reading more than the editor takes. */
     fun read(uri: Uri): ByteArray = guarded {
         val input = resolver.openInputStream(uri) ?: throw FileNotFoundException()
@@ -69,12 +95,32 @@ class DocumentFiles(
         copy?.delete()
     }
 
+    /**
+     * Old contents left by a save that the system ended half-way, newest first. The file they belong to
+     * may be damaged, so they are offered to the user instead of being deleted.
+     */
+    fun leftoverCopies(): List<File> = copies.listFiles().orEmpty().filter { it.isFile && it.length() > 0 }.sortedByDescending { it.lastModified() }
+
     /** Keeps access to a picked document after the app closes; not every provider offers it. */
     fun keepAccess(uri: Uri) {
         try {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         } catch (_: SecurityException) {
             // Read-only, or lent for now only: the document still works while the app is open.
+        }
+    }
+
+    /** Gives back access to picked documents that nothing lists any more: Android keeps a limited number. Folders stay. */
+    fun releaseAccess(keep: Set<String>) {
+        for (permission in resolver.persistedUriPermissions) {
+            if (permission.uri.toString() in keep || DocumentsContract.isTreeUri(permission.uri)) continue
+            val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+            try {
+                resolver.releasePersistableUriPermission(permission.uri, flags)
+            } catch (_: SecurityException) {
+                // Already gone.
+            }
         }
     }
 

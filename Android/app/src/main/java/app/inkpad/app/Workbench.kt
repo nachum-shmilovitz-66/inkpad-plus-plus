@@ -84,6 +84,9 @@ interface Feature {
     /** Another tab or view became the active one, or the active document's file, language or name changed. */
     fun onActiveDocument() {}
 
+    /** Whether [onBack] would close something now. Compose reads it as state. */
+    val takesBack: Boolean get() = false
+
     /** Back was pressed: true when the feature closed something of its own. */
     fun onBack(): Boolean = false
 

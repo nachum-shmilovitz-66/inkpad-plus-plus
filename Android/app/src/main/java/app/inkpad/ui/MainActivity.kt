@@ -1,6 +1,7 @@
 package app.inkpad.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -11,69 +12,81 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.inkpad.R
+import app.inkpad.app.EditorWindow
+import app.inkpad.app.StoredValues
+import app.inkpad.app.WindowHost
+import java.io.File
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity(), EditorActions {
-    lateinit var editor: EditorController
+class MainActivity : ComponentActivity(), WindowHost {
+    lateinit var editor: EditorWindow
+        private set
+    lateinit var app: InkpadApp
         private set
 
-    /** What waits for the answer to "Save changes?", and for the save itself. */
-    private var pending: (() -> Unit)? by mutableStateOf(null)
-    private var asksToSave by mutableStateOf(false)
+    /** Files are opened after the last ones came back, in their order. */
+    private lateinit var restoring: Job
 
     // Any type: the picker would grey out source files, whose types Android does not know.
-    private val opener = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) lifecycleScope.launch { editor.open(uri) }
-    }
+    private val opener = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::openAll)
 
     // No type of text: the picker would add ".txt" to "main.kt".
     private val creator = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri == null) pending = null else lifecycleScope.launch { finishSaving(editor.saveAs(uri)) }
+        lifecycleScope.launch {
+            restoring.join()
+            editor.onPlaceChosen(uri)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        editor = EditorController(this)
+        editor = EditorWindow(this, lifecycleScope, File(filesDir, "state"), StoredValues(this))
+        editor.host = this
+        editor.savingAs = savedInstanceState?.getString(SAVING_AS)
+        app = InkpadApp(editor)
+        editor.onShortcut = app::onKey
         setContent {
-            InkpadTheme {
-                BackHandler(enabled = editor.isModified) { if (!hideKeyboard()) ifSaved(::finish) }
-                EditorScreen(editor, this)
-                if (asksToSave) {
-                    UnsavedDialog(
-                        editor.name,
-                        onSave = {
-                            asksToSave = false
-                            save()
-                        },
-                        onDiscard = {
-                            asksToSave = false
-                            proceed()
-                        },
-                        onCancel = {
-                            asksToSave = false
-                            pending = null
-                        },
-                    )
+            app.Content()
+            BackHandler(enabled = app.takesBack) { app.onBack() }
+        }
+        restoring = lifecycleScope.launch { editor.restoreLastRun() }
+        // After a restart by the system the intent is an old one: its file is one of the last run's.
+        if (savedInstanceState == null) openFrom(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    editor.checkDisk()
+                    repeat(DISK_CHECK_EVERY) {
+                        delay(KEEP_EVERY)
+                        editor.keepUnsaved(ifDue = true)
+                    }
                 }
             }
         }
-        // After a restart by the system the intent is an old one: the document was already opened.
-        if (savedInstanceState == null) openFrom(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         openFrom(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(SAVING_AS, editor.savingAs)
+    }
+
+    override fun onStop() {
+        editor.onLeave()
+        super.onStop()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -91,65 +104,50 @@ class MainActivity : ComponentActivity(), EditorActions {
         val uri: Uri = intent.data ?: return
         // Only what another app lends through its provider; a file: address could name Inkpad's own files.
         if (intent.action !in listOf(Intent.ACTION_VIEW, Intent.ACTION_EDIT) || uri.scheme != "content") return
-        ifSaved { lifecycleScope.launch { editor.open(uri) } }
+        openAll(listOf(uri))
     }
 
-    // region Commands
-
-    override fun new() = ifSaved(editor::newDocument)
-
-    override fun open() = ifSaved { pick { opener.launch(arrayOf("*/*")) } }
-
-    override fun save() {
-        if (editor.uri == null) saveAs() else lifecycleScope.launch { finishSaving(editor.save()) }
-    }
-
-    override fun saveAs() = pick { creator.launch(editor.name) }
-
-    /** Ctrl+N, O, S and Shift+S on a hardware keyboard; the editor takes the other keys. */
-    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
-        if (!event.isCtrlPressed || event.isAltPressed || editor.isBusy) return super.onKeyShortcut(keyCode, event)
-        when (keyCode) {
-            KeyEvent.KEYCODE_N -> new()
-            KeyEvent.KEYCODE_O -> open()
-            KeyEvent.KEYCODE_S -> if (event.isShiftPressed) saveAs() else save()
-            else -> return super.onKeyShortcut(keyCode, event)
+    private fun openAll(uris: List<Uri>) {
+        lifecycleScope.launch {
+            restoring.join()
+            uris.forEach { editor.openFile(it) }
         }
-        return true
+    }
+
+    // region What the window asks for
+
+    override fun pickFiles() = launch { opener.launch(arrayOf("*/*")) }
+
+    override fun pickPlace(name: String) = launch { creator.launch(name) }
+
+    override fun share(file: File) = launch {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
+        send.clipData = ClipData.newRawUri(null, uri)
+        startActivity(Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+    }
+
+    private fun launch(start: () -> Unit) {
+        try {
+            start()
+        } catch (_: ActivityNotFoundException) {
+            editor.onPlaceChosen(null)
+            editor.showMessage(getString(R.string.app_name), getString(R.string.error_no_picker))
+        }
     }
 
     // endregion
 
-    /** Back closes the keyboard first. Android does that itself, but not when our handler came after the keyboard. */
-    private fun hideKeyboard(): Boolean {
-        val shown = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        if (shown) WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
-        return shown
-    }
+    /** The app's shortcuts when the editor hasn't the focus; the focused view gets its keys first. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = app.onKey(event) || super.onKeyDown(keyCode, event)
 
-    private fun ifSaved(next: () -> Unit) {
-        if (!editor.isModified) return next()
-        pending = next
-        asksToSave = true
-    }
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean = app.onKey(event) || super.onKeyShortcut(keyCode, event)
 
-    private fun proceed() {
-        val next = pending
-        pending = null
-        next?.invoke()
-    }
+    private companion object {
+        const val SAVING_AS = "savingAs"
+        const val KEEP_EVERY = 2_000L
 
-    /** Goes on with what the save was for; a failed one keeps the text, so nothing follows it. */
-    private fun finishSaving(saved: Boolean) {
-        if (saved) proceed() else pending = null
-    }
-
-    private fun pick(launch: () -> Unit) {
-        try {
-            launch()
-        } catch (_: ActivityNotFoundException) {
-            pending = null
-            editor.message = Message(getString(R.string.app_name), getString(R.string.error_no_picker))
-        }
+        /** In rounds of [KEEP_EVERY]. */
+        const val DISK_CHECK_EVERY = 3
     }
 }

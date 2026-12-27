@@ -18,6 +18,50 @@
     <string name="back">Back</string>
     <string name="close">Close</string>
 
+    <!-- Menus -->
+    <string name="menu_file">File</string>
+    <string name="menu_edit">Edit</string>
+    <string name="menu_search">Search</string>
+    <string name="menu_view">View</string>
+    <string name="menu_encoding">Encoding</string>
+    <string name="menu_language">Language</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_macro">Macro</string>
+    <string name="menu_help">Help</string>
+    <string name="menu_window">Window</string>
+    <string name="open_dots">Open…</string>
+    <string name="reload_from_disk">Reload from Disk</string>
+    <string name="recent_files">Recent Files</string>
+    <string name="no_recent_files">No Recent Files</string>
+    <string name="clear_recent_files">Empty Recent Files List</string>
+    <string name="recovered_text">Recovered Text</string>
+    <string name="save_all">Save All</string>
+    <string name="share_dots">Share…</string>
+    <string name="close_all">Close All</string>
+    <string name="next_tab">Show Next Tab</string>
+    <string name="previous_tab">Show Previous Tab</string>
+    <string name="convert_to">Convert to %1$s</string>
+    <string name="eol_conversion">EOL Conversion</string>
+    <string name="move_clone">Move/Clone Current Document</string>
+    <string name="move_to_other_view">Move to Other View</string>
+    <string name="clone_to_other_view">Clone to Other View</string>
+    <string name="switch_to_other_view">Switch to Other View</string>
+    <string name="sync_vertical">Synchronize Vertical Scrolling</string>
+    <string name="sync_horizontal">Synchronize Horizontal Scrolling</string>
+
+    <!-- A tab’s menu -->
+    <string name="close_others">Close All but This</string>
+    <string name="close_left">Close All to the Left</string>
+    <string name="close_right">Close All to the Right</string>
+    <string name="move_left">Move Left</string>
+    <string name="move_right">Move Right</string>
+    <string name="copy_name">Copy File Name</string>
+    <string name="close_named">Close %1$s</string>
+    <string name="tab_menu">Tab menu</string>
+    <string name="read_only_spoken">%1$s, read-only</string>
+    <!-- For screen readers: a menu item that opens further items. -->
+    <string name="opens_submenu">Submenu</string>
+
     <!-- A document that has no file yet; the number tells several apart. -->
     <string name="untitled">new %1$d</string>
     <string name="title_modified" translatable="false">*%1$s</string>
@@ -35,6 +79,29 @@
     <string name="unsaved_text">“%1$s” has changes that aren’t saved.</string>
     <string name="dont_save">Don’t Save</string>
 
+    <!-- A file changed or deleted by another program -->
+    <string name="reload">Reload</string>
+    <string name="reload_title">Reload “%1$s”?</string>
+    <string name="reload_text">Your changes will be lost.</string>
+    <string name="changed_title">“%1$s” was changed by another program</string>
+    <string name="changed_text">Reload it?</string>
+    <string name="changed_text_edits">Reload it and lose the changes you made here?</string>
+    <string name="dont_reload">Don’t Reload</string>
+    <string name="keep_my_changes">Keep My Changes</string>
+    <string name="gone_title">“%1$s” isn’t there any more</string>
+    <string name="gone_text">It was deleted or moved, or Inkpad++ may no longer read it. Keep its text here as unsaved?</string>
+    <string name="keep">Keep</string>
+
+    <!-- After a start that ended while files were being opened -->
+    <string name="restore_title">Open your last files again?</string>
+    <string name="restore_text">Inkpad++ closed while it was opening them.</string>
+    <string name="restore_text_unsaved">Inkpad++ closed while it was opening them. If you don’t open them, the text you had not saved stays under File, Recovered Text.</string>
+    <string name="dont_open">Don’t Open</string>
+    <plurals name="not_reopened">
+        <item quantity="one">“%2$s” could not be opened again.</item>
+        <item quantity="other">%1$d files could not be opened again.</item>
+    </plurals>
+
     <!-- Errors: what happened, and what to do next. -->
     <string name="error_open_title">Can’t open the file</string>
     <string name="error_open_missing">“%1$s” is no longer there, or Inkpad++ may no longer read it. Choose it again with Open.</string>
@@ -45,6 +112,12 @@
     <string name="error_save_failed">“%1$s” could not be written. Your text is still here: try again, or use Save As to keep it in another place.</string>
     <string name="error_save_damaged">“%1$s” was only partly written, and its earlier contents could not be put back. Your text is still here: use Save As now to keep it in another place.</string>
     <string name="error_unrepresentable">Some characters can’t be saved as %1$s. Save the file as UTF-8 instead?</string>
+    <string name="error_convert_title">Can’t convert to %1$s</string>
+    <string name="error_convert_text">The document has characters that %1$s doesn’t have.</string>
+    <string name="error_share_title">Can’t share “%1$s”</string>
+    <string name="error_share_text">There may be too little free space on this device. Free some and try again.</string>
+    <string name="error_unrepresentable_share">Some characters can’t be written as %1$s. Convert the document to UTF-8 first, in the Encoding menu.</string>
+    <string name="error_recover">The text you had not saved could not be copied, so it is kept where it is. Free some space on this device, then start Inkpad++ again.</string>
     <string name="save_as_utf8">Save as UTF-8</string>
     <string name="error_no_picker">This device has no app for choosing files.</string>
     <string name="error_clipboard">The selected text is too large for the clipboard. Copy a smaller part.</string>

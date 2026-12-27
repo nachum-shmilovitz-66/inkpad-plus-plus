@@ -1,5 +1,7 @@
 package app.inkpad.core
 
+import app.inkpad.generated.codePageTable
+
 /**
  * The encoding a document will be saved in, and the one it was last loaded or saved in.
  * A conversion only changes the target; the buffer (UTF-8 in Scintilla) is untouched, so the
@@ -31,6 +33,10 @@ class FileFormat(encoding: TextEncoding) {
         /** upstream's Encoding menu order. */
         val menuOrder: List<TextEncoding> =
             listOf(TextEncoding.Ansi, TextEncoding.Utf8, TextEncoding.Utf8Bom, TextEncoding.Utf16BE, TextEncoding.Utf16LE)
+
+        /** The encoding with this status-bar name: the form in which it is kept between launches. */
+        fun named(name: String): TextEncoding? =
+            menuOrder.firstOrNull { it.statusName == name } ?: codePageTable.firstOrNull { it.name == name }?.let { TextEncoding.CodePage(it.codePage) }
 
         /**
          * The encodings the status bar offers: upstream's five, plus the document's detected legacy

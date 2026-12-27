@@ -1,12 +1,19 @@
 package app.inkpad.ui
 
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,8 +23,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -39,24 +45,68 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.inkpad.R
+import app.inkpad.app.Document
+import app.inkpad.app.EditorWindow
+import app.inkpad.app.Question
+import app.inkpad.app.StatusTexts
+import app.inkpad.commands.SubmenuEntry
+import kotlinx.coroutines.launch
 
-/** What the bar and the menu can ask for. */
-interface EditorActions {
-    fun new()
-    fun open()
-    fun save()
-    fun saveAs()
+/** A button of the bar. */
+class Tool(val icon: Int, val label: Int, val isEnabled: Boolean = true, val run: () -> Unit)
+
+/** What surrounds the documents: filled in by the app from its parts. */
+interface Chrome {
+    /** The menu bar's menus; on a phone they are in the bar's More button. */
+    fun menus(): List<SubmenuEntry>
+
+    /** The bar's buttons, the most used first. */
+    @Composable
+    fun tools(isWide: Boolean): List<Tool>
+
+    /** The gear, with its dot while an update is known. */
+    @Composable
+    fun Gear()
+
+    /** A shortcut as the menus show it. */
+    fun describe(id: String): String?
+
+    /** The menu behind a text of the status bar, or null. */
+    fun statusMenu(field: StatusField): Menu?
+    fun tabMenu(document: Document): Menu
+
+    @Composable
+    fun Cards()
+
+    @Composable
+    fun LeftDock()
+
+    @Composable
+    fun RightDock()
+
+    @Composable
+    fun NarrowMap()
+
+    @Composable
+    fun BottomDock(isWide: Boolean)
+
+    @Composable
+    fun Overlays()
 }
 
+enum class StatusField { LANGUAGE, POSITION, LENGTH, LINE_ENDING, ENCODING, TYPING }
+
 @Composable
-fun InkpadTheme(content: @Composable () -> Unit) {
-    val colours = if (isSystemInDarkTheme()) {
+fun InkpadTheme(isDark: Boolean, content: @Composable () -> Unit) {
+    val colours = if (isDark) {
         darkColorScheme(primary = Color(0xFF8AB4F8), surface = Color(0xFF1C1B1F))
     } else {
         lightColorScheme(primary = Color(0xFF1F5FBF), surface = Color(0xFFFFFFFF))
@@ -64,117 +114,185 @@ fun InkpadTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colours, content = content)
 }
 
+/** From this width on the window has a menu bar, docks at its sides and two views next to each other. */
+val WIDE: Dp = 840.dp
+private val TWO_COLUMNS: Dp = 600.dp
+
+/** With the keyboard open on a phone held sideways, little is left: the text gets all of it. */
+private val VERY_LOW: Dp = 260.dp
+
 @Composable
-fun EditorScreen(editor: EditorController, actions: EditorActions) {
+fun EditorScreen(window: EditorWindow, chrome: Chrome) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            EditorBar(editor, actions)
-            Box(Modifier.fillMaxWidth().height(2.dp)) {
-                if (editor.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) else HorizontalDivider()
-            }
-            AndroidView(factory = { editor.view }, modifier = Modifier.fillMaxWidth().weight(1f))
-            StatusBar(editor.status)
-        }
-    }
-    editor.message?.let { MessageDialog(it, editor, actions) }
-}
-
-@Composable
-private fun EditorBar(editor: EditorController, actions: EditorActions) {
-    var menuShown by remember { mutableStateOf(false) }
-    val ready = !editor.isBusy
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        val name = editor.name
-        val spoken = stringResource(R.string.title_modified_spoken, name)
-        Text(
-            if (editor.isModified) stringResource(R.string.title_modified, name) else name,
-            Modifier.weight(1f).padding(start = 16.dp, end = 8.dp).testTag("title")
-                .semantics { if (editor.isModified) contentDescription = spoken },
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-        )
-        BarButton(R.drawable.ic_undo, R.string.undo, ready && editor.canUndo, editor::undo)
-        BarButton(R.drawable.ic_redo, R.string.redo, ready && editor.canRedo, editor::redo)
-        BarButton(R.drawable.ic_open, R.string.open, ready, actions::open)
-        BarButton(R.drawable.ic_save, R.string.save, ready && (editor.isModified || editor.uri == null), actions::save)
-        Box {
-            BarButton(R.drawable.ic_more, R.string.more, ready) { menuShown = true }
-            DropdownMenu(menuShown, onDismissRequest = { menuShown = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.new_document)) }, onClick = { menuShown = false; actions.new() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.save_as)) }, onClick = { menuShown = false; actions.saveAs() })
+        BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+            val isWide = maxWidth >= WIDE
+            val isLow = maxHeight < VERY_LOW
+            val besideEachOther = maxWidth >= TWO_COLUMNS
+            Column {
+                if (!isLow) EditorBar(window, chrome, isWide)
+                Box(Modifier.fillMaxWidth().height(2.dp)) { if (window.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) else HorizontalDivider() }
+                if (!isLow) chrome.Cards()
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    if (isWide) chrome.LeftDock()
+                    Views(window, chrome, besideEachOther, isLow, Modifier.weight(1f).fillMaxHeight())
+                    if (isWide) chrome.RightDock() else if (!isLow) chrome.NarrowMap()
+                }
+                chrome.BottomDock(isWide)
+                if (!isLow) StatusBar(window, chrome, isWide)
             }
         }
     }
+    chrome.Overlays()
+    window.questions.firstOrNull()?.let { QuestionDialog(it) { choice -> window.answer(it, choice) } }
 }
 
 @Composable
-private fun BarButton(icon: Int, label: Int, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick, enabled = enabled) { Icon(painterResource(icon), stringResource(label)) }
+private fun EditorBar(window: EditorWindow, chrome: Chrome, isWide: Boolean) {
+    var menu: Menu? by remember { mutableStateOf(null) }
+    val close = { menu = null }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (isWide) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 4.dp).testTag("menuBar")) {
+                for (entry in remember { chrome.menus() }) {
+                    MenuAnchor(menu.takeIf { it?.title == entry.title }?.let { Menu(null, it.entries) }, true, window.commands, chrome::describe, close) {
+                        TextButton(onClick = { menu = Menu(entry.title, entry.entries) }) { Text(entry.title, color = MaterialTheme.colorScheme.onSurface) }
+                    }
+                }
+            }
+            BarButtons(chrome.tools(true))
+            chrome.Gear()
+        } else {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.SpaceBetween) { BarButtons(chrome.tools(false)) }
+            chrome.Gear()
+            MenuAnchor(menu, false, window.commands, chrome::describe, close) {
+                IconButton(onClick = { menu = Menu(null) { chrome.menus() } }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.BarButtons(tools: List<Tool>) {
+    for (tool in tools) IconButton(tool.run, enabled = tool.isEnabled) { Icon(painterResource(tool.icon), stringResource(tool.label)) }
+}
+
+/** The one or two views: next to each other when there is room, else one above the other. */
+@Composable
+private fun Views(window: EditorWindow, chrome: Chrome, besideEachOther: Boolean, isLow: Boolean, modifier: Modifier) {
+    // In a very low window only the view with the focus is of use.
+    val shown = window.panes.indices.filter { !window.panes[it].tabs.isEmpty && (!isLow || it == window.activeView) }
+    if (besideEachOther) {
+        Row(modifier) {
+            for (view in shown) {
+                if (view != shown.first()) VerticalDivider()
+                DocumentView(window, chrome, view, isLow, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    } else {
+        Column(modifier) {
+            for (view in shown) {
+                if (view != shown.first()) HorizontalDivider()
+                DocumentView(window, chrome, view, isLow, Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentView(window: EditorWindow, chrome: Chrome, view: Int, isLow: Boolean, modifier: Modifier) {
+    val tabs = window.panes[view].tabs
+    var menu: Menu? by remember { mutableStateOf(null) }
+    Column(modifier) {
+        if (!isLow) {
+            Box {
+                TabStrip(
+                    tabs.items, tabs.activeIndex, hasFocus = view == window.activeView || !window.isSplit,
+                    TabActions(
+                        select = { window.select(view, it) }, close = { document -> window.scope.launch { window.close(document) } },
+                        move = { from, to -> window.moveTab(view, from, to) }, menu = { menu = chrome.tabMenu(it) },
+                    ),
+                )
+                menu?.let { MenuSheet(it, window.commands, chrome::describe) { menu = null } }
+            }
+        }
+        val editor = tabs.active?.view ?: return@Column
+        AndroidView(factory = ::EditorHolder, update = { it.show(editor) }, onRelease = EditorHolder::removeAllViews, modifier = Modifier.fillMaxWidth().weight(1f))
+    }
+}
+
+/** Holds the editor of a view's active tab. */
+private class EditorHolder(context: Context) : FrameLayout(context) {
+    fun show(editor: View) {
+        if (editor.parent === this) return
+        // The new editor takes the focus before the old one goes, so that the keyboard stays open.
+        val old = getChildAt(0)
+        val hadFocus = old?.isFocused == true
+        (editor.parent as? ViewGroup)?.removeView(editor)
+        addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (hadFocus) editor.requestFocus()
+        if (old != null) removeView(old)
+    }
 }
 
 /** The desktop's status bar; on a narrow phone it scrolls sideways instead of cutting its texts. */
 @Composable
-private fun StatusBar(status: StatusTexts) {
+private fun StatusBar(window: EditorWindow, chrome: Chrome, isWide: Boolean) {
     HorizontalDivider()
+    val message = window.statusLine
+    if (message != null) {
+        Text(
+            message, Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 6.dp).testTag("status.message")
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall, maxLines = 2,
+        )
+        return
+    }
+    val status = window.active.status
+    val texts = listOf(
+        StatusField.LANGUAGE to status.language,
+        StatusField.POSITION to stringResource(R.string.status_position, status.line, status.column, status.position),
+        StatusField.LENGTH to stringResource(R.string.status_length, status.length, status.lines),
+        StatusField.LINE_ENDING to status.lineEnding,
+        StatusField.ENCODING to status.encoding,
+        StatusField.TYPING to typing(status),
+    )
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 28.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusText(status.language, "language")
-        StatusText(stringResource(R.string.status_position, status.line, status.column, status.position), "position")
-        StatusText(stringResource(R.string.status_length, status.length, status.lines), "length")
-        StatusText(status.lineEnding, "lineEnding")
-        StatusText(status.encoding, "encoding")
-        StatusText(stringResource(if (status.overtype) R.string.status_overtype else R.string.status_insert), "typing")
+        for ((field, text) in texts) StatusText(text, field, window, chrome, isWide)
     }
 }
 
 @Composable
-private fun StatusText(text: String, field: String) {
-    Text(
-        text, Modifier.testTag("status.$field"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-        maxLines = 1, softWrap = false,
-    )
+private fun typing(status: StatusTexts) = stringResource(if (status.overtype) R.string.status_overtype else R.string.status_insert)
+
+@Composable
+private fun StatusText(text: String, field: StatusField, window: EditorWindow, chrome: Chrome, isWide: Boolean) {
+    var menu: Menu? by remember { mutableStateOf(null) }
+    val opens = field != StatusField.LENGTH
+    MenuAnchor(menu, isWide, window.commands, chrome::describe, { menu = null }) {
+        Text(
+            text,
+            Modifier.then(if (opens) Modifier.clickable(role = Role.Button) { menu = chrome.statusMenu(field) } else Modifier)
+                .heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 7.dp).testTag("status.${field.name}"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false,
+        )
+    }
 }
 
 @Composable
-private fun MessageDialog(message: Message, editor: EditorController, actions: EditorActions) {
-    val close = { editor.message = null }
+private fun QuestionDialog(question: Question, onAnswer: (Int) -> Unit) {
+    val last = question.buttons.lastIndex
     AlertDialog(
-        onDismissRequest = close,
-        title = { Text(message.title) },
-        text = { Text(message.text) },
-        confirmButton = {
-            if (message.offersUtf8) {
-                TextButton(onClick = {
-                    close()
-                    editor.convertToUtf8()
-                    actions.save()
-                }) { Text(stringResource(R.string.save_as_utf8)) }
-            } else {
-                TextButton(onClick = close) { Text(stringResource(R.string.ok)) }
-            }
-        },
-        dismissButton = if (message.offersUtf8) ({ TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } }) else null,
-    )
-}
-
-/** Asked before the text is replaced or the app is left with changes that are not saved. */
-@Composable
-fun UnsavedDialog(name: String, onSave: () -> Unit, onDiscard: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.unsaved_title)) },
-        text = { Text(stringResource(R.string.unsaved_text, name)) },
-        confirmButton = { TextButton(onClick = onSave) { Text(stringResource(R.string.save)) } },
-        dismissButton = {
+        onDismissRequest = { onAnswer(last) },
+        title = { Text(question.title) },
+        text = { Text(question.text) },
+        confirmButton = { TextButton(onClick = { onAnswer(0) }) { Text(question.buttons.first()) } },
+        dismissButton = if (last == 0) null else ({
             Row {
-                TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
-                TextButton(onClick = onDiscard) { Text(stringResource(R.string.dont_save)) }
+                for (index in last downTo 1) TextButton(onClick = { onAnswer(index) }) { Text(question.buttons[index]) }
             }
-        },
+        }),
     )
 }
