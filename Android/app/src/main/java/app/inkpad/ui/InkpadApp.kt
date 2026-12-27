@@ -47,7 +47,7 @@ class InkpadApp(context: Context, scope: CoroutineScope, folder: File, values: K
     })
     private val files = WindowMenus(window)
     private val search = SearchFeature(window, pickFolder = host::pickFolder, save = { window.save(it as Document) })
-    private val edit = EditFeature(window) ::playSearch
+    private val edit = EditFeature(window, ::playSearch)
     private val panels = PanelsFeature(window, pickFolder = host::pickFolder, findInFiles = search::findInFolder)
 
     val help: HelpFeature = HelpFeature(window, openSettings = { settings.open() })
