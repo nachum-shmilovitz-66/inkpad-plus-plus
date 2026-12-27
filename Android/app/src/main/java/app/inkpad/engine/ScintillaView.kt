@@ -48,7 +48,11 @@ data class EditorNotification(
     val line: Long,
     val margin: Int,
     val updated: Int,
+    /** SCN_MACRORECORD: the recorded message, and its text when it carries one ([wParam] is then its number, [lParam] nothing). */
     val message: Int,
+    val wParam: Long = 0,
+    val lParam: Long = 0,
+    val text: ByteArray? = null,
 )
 
 /**
@@ -62,6 +66,9 @@ data class EditorNotification(
 class ScintillaView(context: Context) : View(context) {
     /** Receives every notification. It may send messages, but not change the text during SCN_MODIFIED. */
     var onNotification: ((EditorNotification) -> Unit)? = null
+
+    /** The app's own shortcuts, asked before the editor's keys and the input method; true when it was one. */
+    var onShortcut: ((KeyEvent) -> Boolean)? = null
 
     private var editor = Engine.create(this)
     val isReleased: Boolean get() = editor == 0L
@@ -105,6 +112,19 @@ class ScintillaView(context: Context) : View(context) {
     /** A message whose lParam is a string. */
     fun send(message: Int, wParam: Long, text: String): Long = if (isReleased) 0 else Engine.sendBytes(editor, message, wParam, text.toByteArray())
 
+    /** A message whose lParam is bytes; the engine sees them followed by a NUL. */
+    fun send(message: Int, wParam: Long, bytes: ByteArray): Long = if (isReleased) 0 else Engine.sendBytes(editor, message, wParam, bytes)
+
+    /** SCI_SEARCHINTARGET between the target's ends; -1 when not found. */
+    fun searchInTarget(pattern: ByteArray): Long = if (isReleased) -1 else send(Sci.SCI_SEARCHINTARGET, pattern.size.toLong(), pattern)
+
+    /** SCI_REPLACETARGET, or SCI_REPLACETARGETRE with Boost's format string; the length that was inserted. */
+    fun replaceTarget(text: ByteArray, regex: Boolean = false): Long =
+        send(if (regex) Sci.SCI_REPLACETARGETRE else Sci.SCI_REPLACETARGET, text.size.toLong(), text)
+
+    /** The bytes of a message that fills a buffer and answers its length (SCI_GETSELTEXT, SCI_GETTAG, SCI_STYLEGETFONT ...). */
+    fun bytes(message: Int, wParam: Long = 0): ByteArray = if (isReleased) ByteArray(0) else Engine.readBytes(editor, message, wParam)
+
     /** A message whose wParam and lParam are strings (SCI_SETPROPERTY). */
     fun send(message: Int, key: String, value: String): Long =
         if (isReleased) 0 else Engine.sendKeyed(editor, message, key.toByteArray(), value.toByteArray(), 0)
@@ -132,7 +152,8 @@ class ScintillaView(context: Context) : View(context) {
     /** The whole document as Scintilla holds it. */
     fun utf8(): ByteArray = utf8(0, length)
 
-    private fun utf8(start: Long, end: Long): ByteArray = if (isReleased) ByteArray(0) else Engine.textRange(editor, start, end) ?: ByteArray(0)
+    /** The bytes between two positions. */
+    fun utf8(start: Long, end: Long): ByteArray = if (isReleased) ByteArray(0) else Engine.textRange(editor, start, end) ?: ByteArray(0)
 
     /** The text between two positions, as a string. */
     fun text(start: Long, end: Long): String = String(utf8(start, end), Charsets.UTF_8)
@@ -567,6 +588,7 @@ class ScintillaView(context: Context) : View(context) {
      * for an undo of their own, which knows nothing of the document's history.
      */
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isReleased && takesInput && event.action == KeyEvent.ACTION_DOWN && onShortcut?.invoke(event) == true) return true
         val (shift, ctrl, alt) = Triple(event.isShiftPressed, event.isCtrlPressed, event.isAltPressed)
         if (!isReleased && takesInput && event.action == KeyEvent.ACTION_DOWN && ctrl && !alt) {
             val key = KeyMap.command(keyCode, ctrl, alt)
@@ -788,10 +810,10 @@ class ScintillaView(context: Context) : View(context) {
     @Suppress("unused")
     private fun fromEngineNotify(
         code: Int, position: Long, character: Int, modifiers: Int, modificationType: Int, length: Long, linesAdded: Long, line: Long,
-        margin: Int, updated: Int, message: Int,
+        margin: Int, updated: Int, message: Int, wParam: Long, lParam: Long, text: ByteArray?,
     ) {
         onNotification?.invoke(
-            EditorNotification(code, position, character, modifiers, modificationType, length, linesAdded, line, margin, updated, message),
+            EditorNotification(code, position, character, modifiers, modificationType, length, linesAdded, line, margin, updated, message, wParam, lParam, text),
         )
     }
 

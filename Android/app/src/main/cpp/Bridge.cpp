@@ -66,7 +66,7 @@ bool InitBridge(JavaVM *vm) {
 		return false;
 	const auto view = [&](const char *name, const char *signature) { return env->ExceptionCheck() ? nullptr : env->GetMethodID(v.cls, name, signature); };
 	v.invalidate = view("fromEngineInvalidate", "()V");
-	v.notify = view("fromEngineNotify", "(IJIIIJJJIII)V");
+	v.notify = view("fromEngineNotify", "(IJIIIJJJIIIJJ[B)V");
 	v.startTimer = view("fromEngineStartTimer", "(II)V");
 	v.cancelTimer = view("fromEngineCancelTimer", "(I)V");
 	v.setIdle = view("fromEngineSetIdle", "(Z)V");

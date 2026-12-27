@@ -251,10 +251,37 @@ void ScintillaAndroid::NotifyParent(NotificationData scn) {
 	default:
 		break;
 	}
+	// The macro recorder needs the text of the messages that carry one: the pointer is gone when it looks.
+	JNIEnv *env = Env();
+	jbyteArray recordedText = nullptr;
+	if (scn.nmhdr.code == Notification::MacroRecord && scn.lParam) {
+		const char *recorded = reinterpret_cast<const char *>(scn.lParam);
+		switch (scn.message) {
+		case Message::AddText:
+		case Message::AppendText:
+			recordedText = inkpad::NewBytes(env, std::string_view(recorded, scn.wParam));
+			break;
+		case Message::SetText:
+		case Message::ReplaceSel:
+		case Message::ReplaceTarget:
+		case Message::ReplaceTargetRE:
+		case Message::SearchInTarget:
+		case Message::InsertText:
+		case Message::SearchNext:
+		case Message::SearchPrev:
+			recordedText = inkpad::NewBytes(env, std::string_view(recorded));
+			break;
+		default:
+			break;
+		}
+	}
+	const Local<jbyteArray> text(env, recordedText);
 	CallView(ViewMethods().notify, static_cast<jint>(scn.nmhdr.code), static_cast<jlong>(scn.position), static_cast<jint>(scn.ch),
 		 static_cast<jint>(scn.modifiers), static_cast<jint>(scn.modificationType), static_cast<jlong>(scn.length),
 		 static_cast<jlong>(scn.linesAdded), static_cast<jlong>(scn.line), static_cast<jint>(scn.margin),
-		 static_cast<jint>(scn.updated), static_cast<jint>(scn.message));
+		 static_cast<jint>(scn.updated), static_cast<jint>(scn.message), static_cast<jlong>(scn.wParam), static_cast<jlong>(scn.lParam),
+		 text.get());
+	ClearException(env);
 }
 
 //----------------- Clipboard ----------------------------------------------------------------------
