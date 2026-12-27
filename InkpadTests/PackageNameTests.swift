@@ -77,7 +77,7 @@ final class PackageNameTests: XCTestCase {
     /// MAC-75: a personal build also gets the public Inkpad++ package — the only one released.
     func testMakePkgBuildsThePublicPackageForAPersonalBuild() throws {
         let script = try String(contentsOf: repo.appendingPathComponent("scripts/make-pkg.sh"), encoding: .utf8)
-        XCTAssertTrue(script.contains("-derivedDataPath \"$DD\" build ${override:+APP_DISPLAY_NAME=$override}"))
+        XCTAssertTrue(script.contains("-derivedDataPath \"$DD\" ${BUILD_JOBS:+-jobs} ${BUILD_JOBS:-} build ${override:+APP_DISPLAY_NAME=$override}"))
         XCTAssertTrue(script.contains("if [[ $NAME != Inkpad++ && ${PUBLIC_PKG:-1} != 0 ]]; then"))
         XCTAssertTrue(script.contains("build_package Inkpad++ \"$ROOT/build/dd-release-public\""))
         XCTAssertTrue(script.contains("[[ $NAME == Inkpad++ ]] || { echo \"the public package is named $NAME, not Inkpad++\""))

@@ -89,7 +89,9 @@ final class WindowPlacementTests: XCTestCase {
     func testTheMainWindowOpensAtTheDefaultAndTheTestHostSavesNothing() throws {
         let window = try XCTUnwrap(AppDelegate.shared.mainWindow.window)
         XCTAssertEqual(window.frameAutosaveName, "", "the test host must not overwrite the user's window position")
-        XCTAssertGreaterThan(window.frame.minX, 50, "not in the bottom-left corner")
+        // On whichever display was active: one to the left of the main display has negative coordinates.
+        let screen = try XCTUnwrap(window.screen).visibleFrame
+        XCTAssertGreaterThan(window.frame.minX - screen.minX, 50, "not in the bottom-left corner")
         XCTAssertEqual(window.contentMinSize, WindowPlacement.minimumSize)
     }
 }
