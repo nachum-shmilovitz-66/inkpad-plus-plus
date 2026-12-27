@@ -2,6 +2,11 @@ package app.inkpad.edit
 
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import app.inkpad.search.RegexTime
+import app.inkpad.search.SearchGivenUpException
+import app.inkpad.search.Span
+import app.inkpad.search.attempt
+import app.inkpad.search.undoStep
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.min
@@ -12,9 +17,9 @@ enum class TabConversion { TAB_TO_SPACE, SPACE_TO_TAB_ALL, SPACE_TO_TAB_LEADING 
 
 /**
  * upstream's Edit › Line Operations and Edit › Blank Operations on one editor. Each command is one undo step; "blank"
- * means space and tab only, as in upstream.
+ * means space and tab only, as in upstream. Those that search throw [SearchGivenUpException], changing nothing.
  */
-class LineOperations(private val editor: ScintillaView) {
+class LineOperations(private val editor: ScintillaView, private val clock: () -> Long = System::nanoTime) {
     private fun send(message: Int, wParam: Long = 0, lParam: Long = 0) = editor.send(message, wParam, lParam)
 
     /**
@@ -53,13 +58,26 @@ class LineOperations(private val editor: ScintillaView) {
         editor.replaceTarget(text)
     }
 
-    private inline fun <T> undoGroup(body: () -> T): T {
-        send(Sci.SCI_BEGINUNDOACTION)
-        try {
-            return body()
-        } finally {
-            send(Sci.SCI_ENDUNDOACTION)
+    private inline fun <T> undoGroup(body: () -> T): T = editor.undoStep(body)
+
+    /** One undo step of searches, all taken back when one of them is given up. */
+    private fun searching(start: Long, end: Long, work: () -> Unit) {
+        val isDone = editor.attempt(Span(start, end)) {
+            try {
+                work()
+                true
+            } catch (_: SearchGivenUpException) {
+                false
+            }
         }
+        if (!isDone) throw SearchGivenUpException()
+    }
+
+    /** Where the target's search found [pattern], or null. */
+    private fun search(pattern: ByteArray): Long? {
+        val found = editor.searchInTarget(pattern)
+        if (found < -1) throw SearchGivenUpException()   // the patterns here are valid
+        return found.takeIf { it >= 0 }
     }
 
     /** Replace-all of a Boost regex with nothing in the range; the range's new end, or null when nothing matched. */
@@ -68,11 +86,14 @@ class LineOperations(private val editor: ScintillaView) {
         var start = from
         var end = to
         var changed = false
+        var matches = 0
+        val time = RegexTime(clock)
         send(Sci.SCI_SETSEARCHFLAGS, (Sci.SCFIND_REGEXP or Sci.SCFIND_POSIX).toLong())
         while (start <= end) {
+            if (matches > 0 && time.isOver(start - end + to - from, matches)) throw SearchGivenUpException()
             send(Sci.SCI_SETTARGETRANGE, start, end)
-            val found = editor.searchInTarget(bytes)
-            if (found < 0) break
+            val found = search(bytes) ?: break
+            matches++
             val matchEnd = send(Sci.SCI_GETTARGETEND)
             if (matchEnd == found) {   // never loop on an empty match
                 start = found + 1
@@ -234,15 +255,14 @@ class LineOperations(private val editor: ScintillaView) {
         var start = if (selected) editor.selectionStart else 0
         var end = if (selected) editor.selectionEnd else length
         val reachesEnd = end == length
-        undoGroup {
+        searching(start, end) {
             deleteAll(if (includingBlank) "^(?>[\\t ]*[\\r\\n]+)+" else "^[\\r\\n]+", start, end)?.let { end = it }
             if (reachesEnd) {
                 val from = max(start, lineStart(max(lineCount - 2, 0)))
                 val pattern = if (includingBlank) "[\\r\\n]+^[\\t ]*$|^[\\t ]+$" else "[\\r\\n]+^$"
                 send(Sci.SCI_SETSEARCHFLAGS, (Sci.SCFIND_REGEXP or Sci.SCFIND_POSIX).toLong())
                 send(Sci.SCI_SETTARGETRANGE, from, length)
-                val found = editor.searchInTarget(pattern.toByteArray())
-                if (found >= 0) send(Sci.SCI_DELETERANGE, found, length - found)
+                search(pattern.toByteArray())?.let { send(Sci.SCI_DELETERANGE, it, length - it) }
                 end = length
             }
         }
@@ -322,8 +342,9 @@ class LineOperations(private val editor: ScintillaView) {
             Trim.BOTH -> "^[\\t ]+|[\\t ]+$"
         }
         val wasWhole = start == 0L && end == length
-        val newEnd = undoGroup { deleteAll(pattern, start, end) } ?: return
-        if (hasSelection || !wasWhole) send(Sci.SCI_SETSEL, start, newEnd)
+        var newEnd: Long? = null
+        searching(start, end) { newEnd = deleteAll(pattern, start, end) }
+        if (hasSelection || !wasWhole) newEnd?.let { send(Sci.SCI_SETSEL, start, it) }
     }
 
     fun eolToSpace() {
@@ -338,7 +359,7 @@ class LineOperations(private val editor: ScintillaView) {
 
     fun trimAndEolToSpace() {
         if (isRectangular) return
-        undoGroup {
+        searching(0, length) {
             trim(Trim.BOTH)
             if (hasSelection) send(Sci.SCI_SETTARGETRANGE, editor.selectionStart, editor.selectionEnd)
             else send(Sci.SCI_SETTARGETRANGE, 0, length)

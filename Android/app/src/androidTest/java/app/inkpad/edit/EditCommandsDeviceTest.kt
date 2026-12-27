@@ -5,10 +5,12 @@ import app.inkpad.EditorHost
 import app.inkpad.editorTest
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import app.inkpad.search.SearchGivenUpException
 import kotlin.random.Random
 import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,6 +53,21 @@ class LineOperationsDeviceTest {
         run("a\nb", "a\nb\n", caretAt = 2) { insertBlankLine(above = false) }
         run("a\n\n \nb\n\n", "a\n \nb") { removeEmptyLines(includingBlank = false) }
         run("a\n\n \t\nb\n  \n", "a\nb") { removeEmptyLines(includingBlank = true) }
+    }
+
+    @Test fun linesThatTakeTooLongAreLeftAlone() = editorTest {
+        val original = "a\n\n".repeat(50)
+        text = original
+        caret(1)
+        view.send(Sci.SCI_REPLACESEL, 0L, "b")
+        var now = 0L
+        val operations = LineOperations(view) { now.also { now += 2_000_000_000 } }
+        assertThrows(SearchGivenUpException::class.java) { operations.removeEmptyLines(includingBlank = true) }
+        assertEquals("ab" + original.drop(1), text)
+        text = "a \n".repeat(50)
+        assertThrows(SearchGivenUpException::class.java) { operations.trimAndEolToSpace() }
+        assertEquals("a \n".repeat(50), text)
+        assertEquals("nothing to save", 0L, view.send(Sci.SCI_GETMODIFY) + view.send(Sci.SCI_GETUNDOSEQUENCE))
     }
 
     @Test fun duplicates() {

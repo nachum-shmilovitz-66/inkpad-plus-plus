@@ -57,6 +57,9 @@ class AppCommand(
         run()
         true
     }
+
+    /** It goes on after [run] has returned: files are written or a question is asked, and other things may happen meanwhile. */
+    val waits = play != null
     val action: String get() = id.substringBeforeLast('#')
     val tag: Int get() = id.substringAfterLast('#').toIntOrNull() ?: 0
 }
@@ -100,17 +103,33 @@ class CommandRegistry(private val context: Context) {
 
     fun shortcut(id: String): Shortcut? = (overrides(id) ?: commands[id]?.defaultShortcut)?.takeUnless { it.isNone }
 
+    /** Tells the user that an edit or a search found too little memory. */
+    var onOutOfMemory: () -> Unit = {}
+
+    /** Runs [work], an edit or a search; false when it failed, or ran out of memory, of which the user is told. */
+    inline fun inMemory(work: () -> Boolean): Boolean = try {
+        work()
+    } catch (_: OutOfMemoryError) {
+        onOutOfMemory()
+        false
+    }
+
     /** Runs a command for the user; the recorder records it as itself, not as the messages it sends. */
     fun perform(id: String) {
         val command = commands[id] ?: return
         if (isHeld()) return
         recorder?.commandWillRun(command.action)
         try {
-            command.run()
+            inMemory {
+                command.run()
+                true
+            }
         } finally {
             recorder?.commandDidRun(command.action, command.tag)
         }
     }
+
+    fun waits(action: String, tag: Int): Boolean = commands[commandId(action, tag)]?.waits == true
 
     /** Runs a recorded command to its end, without recording it again; false when it failed or was cancelled. */
     suspend fun play(action: String, tag: Int): Boolean = commands[commandId(action, tag)]?.play?.invoke() ?: true

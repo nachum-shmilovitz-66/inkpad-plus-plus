@@ -79,8 +79,9 @@
     <string name="edit_read_only_clear">Clear Read-Only for All Documents</string>
     <string name="edit_sort_error_title">Sort Error</string>
     <string name="edit_sort_error">Unable to perform numeric sorting due to line %1$d.</string>
+    <string name="edit_given_up_title">Nothing Was Changed</string>
+    <string name="edit_given_up">The search takes too long for this text. Try it on a selection.</string>
     <string name="edit_memory_title">Not enough memory</string>
-    <string name="edit_memory">The lines were not changed. Select fewer lines and try again.</string>
     <string name="edit_column_title">Column Editor</string>
     <string name="edit_column_text">Text to Insert</string>
     <string name="edit_column_number">Number to Insert</string>

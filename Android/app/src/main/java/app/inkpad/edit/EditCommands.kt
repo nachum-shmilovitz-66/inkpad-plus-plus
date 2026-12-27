@@ -3,6 +3,7 @@ package app.inkpad.edit
 import app.inkpad.core.LanguageDefinition
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import app.inkpad.search.undoStep
 import java.util.stream.IntStream
 import kotlin.math.max
 import kotlin.math.min
@@ -75,14 +76,7 @@ class EditCommands(private val editor: ScintillaView) {
         editor.replaceTarget(text)
     }
 
-    private inline fun <T> undoGroup(body: () -> T): T {
-        send(Sci.SCI_BEGINUNDOACTION)
-        try {
-            return body()
-        } finally {
-            send(Sci.SCI_ENDUNDOACTION)
-        }
-    }
+    private inline fun <T> undoGroup(body: () -> T): T = editor.undoStep(body)
 
     // region Convert Case
 

@@ -39,6 +39,18 @@ class SearchPerformanceTest {
         timed("replace all", 30_000) { engine.replaceAll("needle", "thread", SearchOptions()) }
     }
 
+    /** What the time limit of regex operations must leave room for. */
+    @Test fun regexWithMillionsOfMatchesGoesOnToItsEnd() = editorTest {
+        val regex = SearchOptions(mode = SearchMode.REGEX)
+        text = document
+        val engine = SearchEngine(view)
+        val letters = document.count { it == 'e' }
+        val all = SearchEngine.AllOutcome.Done(letters, SearchScope.ENTIRE_FILE)
+        Log.i("SearchPerf", "$letters times the letter e")
+        timed("count regex e", 120_000) { assertEquals(all, engine.count("[e]", regex)) }
+        timed("replace all regex e", 240_000) { assertEquals(all, engine.replaceAll("[e]", "ee", regex)) }
+    }
+
     /** The operations that have no limit, on a letter that is everywhere; each is asked for by a button, not by typing. */
     @Test fun aLetterWithMillionsOfMatches() = workbenchTest {
         val search = searchFeature()

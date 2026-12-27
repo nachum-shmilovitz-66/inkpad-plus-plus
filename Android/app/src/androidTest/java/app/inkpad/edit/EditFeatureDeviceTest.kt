@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
+import app.inkpad.R
 import app.inkpad.TestDocument
 import app.inkpad.TestWorkbench
 import app.inkpad.commands.ActionEntry
@@ -14,6 +15,7 @@ import app.inkpad.commands.Shortcut
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.engine.plainText
 import app.inkpad.generated.Sci
+import app.inkpad.search.undoStep
 import app.inkpad.instrumentation
 import app.inkpad.macro.Macro
 import app.inkpad.macro.MacroStep
@@ -88,6 +90,40 @@ class EditFeatureDeviceTest {
         document.text = "1\n-\n2"
         commands.perform("lineOperation:#35")
         assertEquals("Sort Error" to "Unable to perform numeric sorting due to line 2.", messages.single())
+    }
+
+    @Test fun aTrimThatIsGivenUpSaysSoAndEndsTheMacro() = workbenchTest {
+        val edit = feature()
+        // For each blank of the second line the search tries the rest of the line.
+        val original = "a  \ny" + " ".repeat(300_000) + "x"
+        document.text = original
+        edit.macros.play(listOf(MacroStep.command("blankOperation:", 3), MacroStep.text(Sci.SCI_REPLACESEL, "z")), 1)
+        assertEquals("Nothing Was Changed" to context.getString(R.string.edit_given_up), messages.single())
+        assertEquals(original, document.text)
+        commands.perform("blankOperation:#3")
+        assertEquals(2, messages.size)
+        assertEquals(original, document.text)
+    }
+
+    @Test fun tooLittleMemoryIsSaidAndTakesTheChangeBack() = workbenchTest {
+        val edit = feature()
+        document.text = "a"
+        document.view.send(Sci.SCI_REPLACESEL, 0L, "user")
+        fun failing() = document.view.undoStep<Unit> {
+            document.view.send(Sci.SCI_REPLACESEL, 0L, "half")
+            throw OutOfMemoryError()
+        }
+        // In place of a command that a macro may play.
+        commands.register("selectAll:", R.string.edit_select_all, R.string.edit_menu) { failing() }
+        commands.perform("selectAll:#0")
+        assertEquals("usera", document.text)
+        edit.macros.play(listOf(MacroStep.command("selectAll:"), MacroStep.text(Sci.SCI_REPLACESEL, "z")), 3)
+        assertFalse(edit.macros.isPlaying)
+        assertEquals(List(2) { context.getString(R.string.edit_memory_title) to context.getString(R.string.error_memory_edit) }, messages)
+        assertEquals("the macro ends, and takes back what it did", "usera", document.text)
+        assertEquals(0L, document.view.send(Sci.SCI_GETUNDOSEQUENCE))
+        document.view.send(Sci.SCI_UNDO)
+        assertEquals("a", document.text)
     }
 
     @Test fun commentsUseTheLanguage() = workbenchTest {

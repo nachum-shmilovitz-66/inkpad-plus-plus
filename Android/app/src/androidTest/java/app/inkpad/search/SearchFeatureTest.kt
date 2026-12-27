@@ -326,6 +326,19 @@ class SearchFeatureTest {
         search.release()
     }
 
+    @Test fun aSearchWithTooLittleMemoryEndsWithAMessage() = workbenchTest {
+        var told = 0
+        commands.onOutOfMemory = { told++ }
+        text("x")
+        val failing: (SearchResultsBlock) -> Unit = { throw OutOfMemoryError() }
+        val find = FindReplaceModel(this, ResourceTexts(context), failing, { null }, { it }, { true }, TestClipboard())
+        find.findText = "x"
+        var done: Boolean? = null
+        find.perform(find.step(SearchMacroStep.Operation.FIND_ALL_IN_CURRENT)) { done = it }
+        assertEquals("a macro ends here", false, done)
+        assertEquals(1, told)
+    }
+
     @Test fun goToMovesTheCaret() = workbenchTest {
         val search = searchFeature()
         text("a\nb\nc")

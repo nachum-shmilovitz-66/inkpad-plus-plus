@@ -3,6 +3,7 @@ package app.inkpad.edit
 import app.inkpad.app.KeyValueStore
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import app.inkpad.search.undoStep
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.serialization.SerialName
@@ -109,12 +110,7 @@ object ColumnEditor {
     fun apply(settings: ColumnEditorSettings, editor: ScintillaView) {
         val rectangular = editor.send(Sci.SCI_SELECTIONISRECTANGLE) != 0L
         val selections = editor.send(Sci.SCI_GETSELECTIONS)
-        editor.send(Sci.SCI_BEGINUNDOACTION)
-        try {
-            if (rectangular || selections > 1) replaceSelections(settings, editor) else insertDownwards(settings, editor)
-        } finally {
-            editor.send(Sci.SCI_ENDUNDOACTION)
-        }
+        editor.undoStep { if (rectangular || selections > 1) replaceSelections(settings, editor) else insertDownwards(settings, editor) }
     }
 
     private class Piece(val index: Int, val left: Long, val right: Long, val anchorVirtual: Long, val caretVirtual: Long, val caretFirst: Boolean)

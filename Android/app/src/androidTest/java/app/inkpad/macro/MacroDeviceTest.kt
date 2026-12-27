@@ -2,6 +2,15 @@ package app.inkpad.macro
 
 import android.net.Uri
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import app.inkpad.R
 import app.inkpad.TestDocument
 import app.inkpad.TestWorkbench
@@ -30,6 +39,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private fun TestWorkbench.feature(): EditFeature = EditFeature(this).also {
@@ -168,6 +178,7 @@ class MacroPlaybackDeviceTest {
 
 /** Macros in the whole app: files are written and questions asked while one plays. */
 class MacroInTheAppDeviceTest {
+    @get:Rule val compose = createComposeRule()
     private val folder = File(instrumentation.targetContext.cacheDir, "macro-test")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var picking = 0
@@ -296,6 +307,67 @@ class MacroInTheAppDeviceTest {
         finished()
         onMain { window.onPlaceChosen(Uri.fromFile(file("late.txt"))) }
         assertFalse(file("late.txt").exists())
+    }
+
+    @Test fun nothingGetsBetweenTheStepsOfAWaitingMacro() {
+        open("a.txt" to "a")
+        play(MacroStep.command("newDocument:"), type, save, type)
+        until("the place is asked for") { picking == 1 }
+        onMain {
+            val view = window.active.view
+            assertFalse(checkNotNull(view.onCreateInputConnection(EditorInfo())).commitText("z", 1))
+            view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z))
+            find.findText = "x"
+            find.replaceText = "z"
+            find.run(SearchMacroStep.Operation.REPLACE_ALL)
+            assertEquals("x", String(view.utf8()))
+            // A tab that comes to the front all the same, for example a file from another app.
+            window.select(0, 0)
+        }
+        finished()
+        assertEquals("a", text)
+        assertEquals("a", file("a.txt").readText())
+        assertEquals(setOf(0L), undoDepth())
+        onMain {
+            assertEquals(instrumentation.targetContext.getString(R.string.edit_macro_cut_short), window.statusLine)
+            assertEquals(listOf("a", "x"), window.allDocuments.map { String(it.view.utf8()) })
+            assertTrue(window.allDocuments.all { it.view.takesInput })
+        }
+    }
+
+    @Test fun anotherDocumentInFrontWhileOneIsWrittenEndsTheMacro() {
+        open("a.txt" to "a", "b.txt" to "b")
+        onMain {
+            macros.play(listOf(type, save, type, save), 1)
+            window.select(0, 0)   // the file is being written now
+        }
+        finished()
+        assertEquals("a", text)
+        assertEquals("a", file("a.txt").readText())
+        until("a save that has begun is finished") { !window.isBusy }
+        assertEquals("xb", file("b.txt").readText())
+    }
+
+    /** On its name: the middle of so short a tab is next to its close button. */
+    private fun tapTab() {
+        compose.onNodeWithText("a.txt").performTouchInput { click(Offset(20f, centerY)) }
+    }
+
+    @Test fun theShieldKeepsTapsAwayAndItsButtonStopsTheMacro() {
+        open("a.txt" to "a")
+        compose.setContent { app.Content() }
+        onMain { window.newDocument() }
+        play(type, save, close)
+        compose.waitForIdle()
+        tapTab()
+        assertEquals("x", text)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("stopMacro").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("stopMacro").performClick()
+        finished()
+        compose.onNodeWithTag("playback").assertDoesNotExist()
+        tapTab()
+        compose.waitForIdle()
+        assertEquals("a", text)
     }
 
     @Test fun aReplaceIsConfirmedAndDoneBeforeTheSave() {

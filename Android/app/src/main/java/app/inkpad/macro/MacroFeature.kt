@@ -1,7 +1,9 @@
 package app.inkpad.macro
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,9 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -39,7 +43,9 @@ import app.inkpad.generated.Sci
 import java.io.File
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
@@ -60,6 +66,12 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
         private set
     private var playback: Job? = null
     private val undoGroups = UndoGroups(bench)
+
+    /** False once a step of the playback ran out of memory. */
+    var hasMemory = true
+
+    /** The document the macro works on, while it waits: only then can something else get between its steps. */
+    private var waitsOn: OpenDocument? = null
 
     val hasRecording: Boolean get() = !recorder.isRecording && recorder.steps.isNotEmpty()
 
@@ -116,6 +128,9 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
         // A tab opened while recording records too.
         if (recorder.isRecording) editors.forEach { it.send(Sci.SCI_STARTRECORD) }
         warnIfSetAside()
+        // Not the macro's doing, unless it closes its document: the steps left are not meant for the other one.
+        val own = waitsOn
+        if (own != null && bench.active !== own && own in bench.allDocuments) stopPlaying()
     }
 
     fun onNotification(document: OpenDocument, n: EditorNotification) {
@@ -138,21 +153,31 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
      * may be closed on the way.
      */
     private class UndoGroups(private val bench: Workbench) {
-        private val texts = HashSet<Long>()
+        /** The texts with an open group, and how much each had to undo before. */
+        private val texts = HashMap<Long, Long>()
 
         private fun textOf(view: ScintillaView) = view.send(Sci.SCI_GETDOCPOINTER)
 
         fun begin(view: ScintillaView) {
-            if (texts.add(textOf(view))) view.send(Sci.SCI_BEGINUNDOACTION)
+            val text = textOf(view)
+            if (text in texts) return
+            texts[text] = view.send(Sci.SCI_GETUNDOCURRENT)
+            view.send(Sci.SCI_BEGINUNDOACTION)
         }
 
         /** Closed texts are gone; the engine may give the address of one to a new text. */
         fun forgetClosed() {
-            texts.retainAll(bench.allDocuments.mapTo(HashSet()) { textOf(it.view) })
+            texts.keys.retainAll(bench.allDocuments.mapTo(HashSet()) { textOf(it.view) })
         }
 
-        fun end() {
-            for (document in bench.allDocuments) if (texts.remove(textOf(document.view))) document.view.send(Sci.SCI_ENDUNDOACTION)
+        /** With [undo] the active document gets the text it had before. */
+        fun end(undo: Boolean = false) {
+            for (document in bench.allDocuments) {
+                val view = document.view
+                val before = texts.remove(textOf(view)) ?: continue
+                view.send(Sci.SCI_ENDUNDOACTION)
+                if (undo && textOf(view) == textOf(bench.active.view) && view.send(Sci.SCI_GETUNDOCURRENT) != before) view.send(Sci.SCI_UNDO)
+            }
             texts.clear()
         }
     }
@@ -160,7 +185,7 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
     /**
      * Plays [steps] [times] times (null: until the end of the file); each document touched is one undo step for the
      * whole run, as in upstream. Commands that ask, or read and write files, are waited for; when one of them is
-     * cancelled or fails, the macro ends there.
+     * cancelled or fails, or another document comes to the front meanwhile, the macro ends there.
      */
     fun play(steps: List<MacroStep>, times: Int?) {
         if (recorder.isRecording || isPlaying || steps.isEmpty()) {
@@ -168,17 +193,32 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
             return
         }
         isPlaying = true
+        hasMemory = true
         // Undispatched: a macro that has nothing to wait for is over when this returns.
         playback = bench.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var isDone = false
             try {
-                isDone = playAll(steps, times)
+                isDone = bench.commands.inMemory { playAll(steps, times) }
             } finally {
-                undoGroups.end()
+                undoGroups.end(undo = !hasMemory)   // no step is left half done
                 isPlaying = false
                 bench.active.view.reportSelection()
                 if (!isDone) bench.showStatus(bench.context.getString(R.string.edit_macro_cut_short))
             }
+        }
+    }
+
+    /** Waits for [work] with the editors taking no keys and touches, and goes on only when nobody stopped the macro. */
+    private suspend fun <T> waiting(work: suspend () -> T): T {
+        fun takeInput(takes: Boolean) = bench.allDocuments.forEach { it.view.takesInput = takes }
+        waitsOn = bench.active
+        takeInput(false)
+        try {
+            return work().also { currentCoroutineContext().ensureActive() }
+        } finally {
+            waitsOn = null
+            takeInput(true)
+            undoGroups.forgetClosed()
         }
     }
 
@@ -188,12 +228,11 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
         suspend fun target(): MacroTarget? {
             // The screen, Escape and the Stop button stay live during a long run.
             if (System.nanoTime() - rested > REST_EVERY) {
-                yield()
+                waiting { yield() }
                 rested = System.nanoTime()
-                undoGroups.forgetClosed()
             }
             val view = active()
-            if (view.isReleased || !view.takesInput) return null
+            if (view.isReleased) return null
             view.finishComposing()
             undoGroups.begin(view)
             return Editor(view)
@@ -201,8 +240,10 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
         val once: suspend () -> Boolean = {
             recorder.play(
                 steps, ::target,
-                command = { action, tag -> bench.commands.play(action, tag).also { undoGroups.forgetClosed() } },
-                search = { step -> playSearch(step).also { undoGroups.forgetClosed() } },
+                command = { action, tag ->
+                    if (bench.commands.waits(action, tag)) waiting { bench.commands.play(action, tag) } else bench.commands.play(action, tag)
+                },
+                search = { step -> waiting { playSearch(step) } },
             )
         }
         if (times != null) return (1..maxOf(times, 1)).all { once() }
@@ -247,10 +288,22 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
         }
     }
 
-    /** Says that a macro is playing and offers to stop it; only a playback that takes a while shows it. */
+    /**
+     * Lies over the window while a macro plays, so that nothing is tapped between its steps. After a while it says so,
+     * with a button that stops the macro.
+     */
     @Composable
-    fun PlaybackBar() {
+    fun PlaybackShield() {
         if (!isPlaying) return
+        val playing = stringResource(R.string.edit_macro_playing)
+        val shield = Modifier.fillMaxSize().testTag("playback").semantics { contentDescription = playing }.pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+        }
+        Box(shield, Alignment.BottomCenter) { PlaybackBar(playing) }
+    }
+
+    @Composable
+    private fun PlaybackBar(playing: String) {
         var isLong by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             delay(BAR_AFTER)
@@ -261,7 +314,7 @@ class MacroFeature(private val bench: Workbench, private val shortcuts: Shortcut
             Column {
                 HorizontalDivider()
                 Row(Modifier.padding(start = 16.dp, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.edit_macro_playing), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(playing, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
                     TextButton({ stopPlaying() }, Modifier.testTag("stopMacro")) { Text(stringResource(R.string.edit_macro_stop_playing)) }
                 }
             }

@@ -8,17 +8,19 @@ import app.inkpad.core.TooLargeException
 import app.inkpad.core.UnrepresentableException
 import app.inkpad.engine.ScintillaView
 import app.inkpad.engine.Uchardet
+import app.inkpad.files.Patience
 import app.inkpad.files.SaveException
+import app.inkpad.files.StalledException
+import app.inkpad.files.documentKey
 import app.inkpad.generated.Sci
 import java.io.IOException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.yield
 
 /**
  * One Find in Files / Replace in Files run. An open document is searched in its editor (unsaved edits
  * included) and saved after a replace; other files are read, searched in an editor of the job's own and
- * written back in their own encoding. Start it on the main thread.
+ * written back in their own encoding. Start it on the main thread. A file whose provider doesn't answer is left behind.
  */
 class FindInFilesJob(
     private val bench: Workbench,
@@ -32,21 +34,32 @@ class FindInFilesJob(
     private val texts: ResultsTexts,
     /** Saves an open document; false when it could not. */
     private val save: suspend (OpenDocument) -> Boolean,
-    private val isCancelled: () -> Boolean = { false },
+    /** Its end is the user's Cancel. */
+    private val cancelled: Job = Job(),
+    /** How long the first silent file is waited for, and the ones after it, in milliseconds. */
+    private val patience: Pair<Long, Long> = Patience.LIMIT to Patience.SHORT,
 ) {
-    sealed interface Outcome {
-        /** The expression takes too long for these files: they were not searched to their end, and nothing in them is replaced. */
-        val givenUp: List<String> get() = emptyList()
+    /** The files the run could not do. */
+    data class LeftOut(
+        /** The expression takes too long for these: they were not searched to their end, and nothing in them is replaced. */
+        val givenUp: List<String>,
+        /** The provider didn't answer. One that was being written may be only partly written. */
+        val silent: List<String>,
+        /** Too many silent ones in a row: the files after them were not tried. */
+        val isStopped: Boolean,
+    ) {
+        val isEmpty: Boolean get() = givenUp.isEmpty() && silent.isEmpty()
+    }
 
-        data class Found(val block: SearchResultsBlock, override val givenUp: List<String> = emptyList()) : Outcome
+    sealed interface Outcome {
+        data class Found(val block: SearchResultsBlock, val left: LeftOut) : Outcome
 
         /**
          * [failed] could not be written and are as before; [damaged] were partly written; [unsaved] are
          * open and hold the replacements but are not saved.
          */
         data class Replaced(
-            val count: Int, val failed: List<String>, val damaged: List<String>, val unsaved: List<String>,
-            override val givenUp: List<String> = emptyList(),
+            val count: Int, val failed: List<String>, val damaged: List<String>, val unsaved: List<String>, val left: LeftOut,
         ) : Outcome
         data object InvalidRegex : Outcome
     }
@@ -60,6 +73,9 @@ class FindInFilesJob(
     private val damaged = ArrayList<String>()
     private val unsaved = ArrayList<String>()
     private val givenUp = ArrayList<String>()
+    private val silent = ArrayList<String>()
+    private var silentInARow = 0
+    private var isStopped = false
 
     private class Loaded(val utf8: ByteArray, val encoding: TextEncoding)
 
@@ -69,9 +85,16 @@ class FindInFilesJob(
             scratch.ask(Sci.SCI_SETCODEPAGE, Sci.SC_CP_UTF8.toLong())
             scratch.ask(Sci.SCI_SETUNDOCOLLECTION, 0)
             for ((index, file) in files.withIndex()) {
-                if (isCancelled()) break
+                isStopped = silentInARow == MOST_SILENT
+                if (!cancelled.isActive || isStopped) break
                 progress(index, files.size, hits)
-                if (!process(file, scratch)) return Outcome.InvalidRegex
+                val before = silent.size
+                try {
+                    if (!process(file, scratch)) return Outcome.InvalidRegex
+                } catch (_: OutOfMemoryError) {
+                    if (replacement != null) failed += "$folderName/${file.path}"   // to be searched it is too large, as other files are
+                }
+                silentInARow = if (silent.size == before) 0 else silentInARow + 1
                 yield()   // the screen and Cancel stay live
             }
         } finally {
@@ -81,9 +104,10 @@ class FindInFilesJob(
     }
 
     private fun outcome(): Outcome {
-        if (replacement != null) return Outcome.Replaced(replaced, failed, damaged, unsaved, givenUp)   // a cancelled run reports what it did
+        val left = LeftOut(givenUp, silent, isStopped)
+        if (replacement != null) return Outcome.Replaced(replaced, failed, damaged, unsaved, left)   // a cancelled run reports what it did
         val header = SearchResultsFormat.searchHeader(texts, text, hits, results.size, files.size, false, options)
-        return Outcome.Found(SearchResultsBlock(header, results, hits), givenUp)
+        return Outcome.Found(SearchResultsBlock(header, results, hits), left)
     }
 
     private fun openDocument(id: String): OpenDocument? =
@@ -101,14 +125,10 @@ class FindInFilesJob(
         val path = "$folderName/${file.path}"
         var open = openDocument(id)
         var loaded: Loaded? = null
-        if (open == null || !open.view.takesInput) {
-            loaded = load(file) ?: return true   // unreadable or too large: skipped, as in upstream
-            open = openDocument(id)              // it may have been opened meanwhile
-        }
-        if (open != null && !open.view.takesInput) {
-            if (replacement != null) failed += path   // still being read or written
-            open = null
-            if (replacement != null) return true
+        if (open == null) {
+            loaded = load(file, path) ?: return true   // unreadable or too large: skipped, as in upstream
+            open = openDocument(id)                    // it may have been opened meanwhile
+            if (!cancelled.isActive) return true
         }
         val editor = open?.view ?: scratch.also { it.setUtf8(loaded?.utf8 ?: return true) }
         val engine = SearchEngine(editor)
@@ -143,7 +163,7 @@ class FindInFilesJob(
         }
         if (count == 0) return true
         if (open != null) {
-            if (!save(open)) unsaved += path
+            if (waitUnless(cancelled, bench.scope, GRACE) { save(open) }?.getOrThrow() != true) unsaved += path
         } else {
             val encoding = loaded?.encoding ?: return true
             if (!write(id, path, editor.utf8(), encoding)) return true
@@ -153,39 +173,53 @@ class FindInFilesJob(
         return true
     }
 
-    private suspend fun load(file: FoundFile): Loaded? {
+    /** Runs [work] on another app's file; null when it was cancelled or gave no answer, which [silent] then lists. */
+    private suspend fun <T> ask(path: String, grace: Long, name: String? = null, work: (Patience) -> T): Result<T>? {
+        val limit = if (silentInARow == 0) patience.first else patience.second
+        val result = waitUnless(cancelled, bench.scope, grace) { Patience(limit).run(bench.io, name, work) }
+        if (result?.exceptionOrNull() is StalledException) {
+            silent += path
+            return null
+        }
+        return result
+    }
+
+    private suspend fun load(file: FoundFile, path: String): Loaded? {
         if ((file.entry.size ?: 0) > TextFile.MAXIMUM_OPEN_SIZE) return null
-        return withContext(bench.io) {
-            try {
-                val decoded = TextFile.decode(tree.read(file.entry.id), Uchardet)
-                Loaded(decoded.utf8, decoded.encoding)
-            } catch (_: IOException) {
-                null
-            } catch (_: TooLargeException) {
-                null
-            } catch (_: OutOfMemoryError) {
-                null
-            }
+        val result = ask(path, grace = 1) { patience ->
+            val bytes = tree.read(file.entry.id, patience)
+            patience.step()
+            TextFile.decode(bytes, Uchardet).let { Loaded(it.utf8, it.encoding) }
+        } ?: return null
+        return when (val problem = result.exceptionOrNull()) {
+            null -> result.getOrNull()
+            is IOException, is TooLargeException, is OutOfMemoryError -> null
+            else -> throw problem
         }
     }
 
-    /** Writes in the file's own encoding (BOM included). Once started it is not cancelled. */
+    /** Writes in the file's own encoding (BOM included). Once started it goes on to its end, also when nobody waits for it any more. */
     private suspend fun write(id: String, path: String, utf8: ByteArray, encoding: TextEncoding): Boolean {
-        val result = withContext(bench.io + NonCancellable) {
-            try {
-                tree.write(id, TextFile.encode(utf8, encoding))
-                null
-            } catch (e: SaveException) {
-                if (e.restored) failed else damaged
-            } catch (_: IOException) {
-                failed
-            } catch (_: UnrepresentableException) {
-                failed
-            } catch (_: OutOfMemoryError) {
-                failed
-            }
+        val before = silent.size
+        // The name a save by the window has: never two writes of one file at a time.
+        val result = ask(path, GRACE, "write ${tree.uri(id).documentKey}") { tree.write(id, TextFile.encode(utf8, encoding), it) }
+        if (result == null) {
+            if (silent.size == before) silent += path   // cancelled: nobody knows how it ends
+            return false
         }
-        result?.add(path)
-        return result == null
+        when (val problem = result.exceptionOrNull()) {
+            null -> return true
+            is SaveException -> if (problem.restored) failed += path else damaged += path
+            is IOException, is UnrepresentableException, is OutOfMemoryError -> failed += path
+            else -> throw problem
+        }
+        return false
+    }
+
+    private companion object {
+        const val MOST_SILENT = 3
+
+        /** What a write that has begun gets after Cancel, in milliseconds. */
+        const val GRACE = 1_000L
     }
 }

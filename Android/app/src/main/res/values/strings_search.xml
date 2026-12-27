@@ -111,10 +111,14 @@
     <string name="search_searching">Searching: %1$d of %2$d files, %3$d hits</string>
     <string name="search_replacing">Replacing: %1$d of %2$d files, %3$d hits</string>
     <string name="search_folder_unreadable">Find in Files: the folder can\'t be read. Choose it again.</string>
+    <string name="search_folder_silent">Find in Files: the app that keeps this folder does not answer.</string>
     <string name="search_replace_problems">Some files need your attention</string>
     <string name="search_not_written">Not changed, because they could not be written or are open with changes:\n%1$s</string>
     <string name="search_not_replaced">Not changed, because the expression takes too long for them:\n%1$s</string>
     <string name="search_not_searched">Not searched to the end, because the expression takes too long for them:\n%1$s</string>
+    <string name="search_silent">Not searched, because the app that keeps them did not answer:\n%1$s</string>
+    <string name="search_write_silent">The app that keeps them did not answer. Check whether these are complete:\n%1$s</string>
+    <string name="search_stopped_silent">The files after them were not tried.</string>
     <string name="search_partly_written">Only partly written; restore these from another copy:\n%1$s</string>
     <string name="search_not_saved">Changed in the editor but not saved; save them yourself:\n%1$s</string>
 

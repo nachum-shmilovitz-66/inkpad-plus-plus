@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import app.inkpad.files.DocumentFiles
+import app.inkpad.files.Patience
 import java.io.IOException
 
 /**
@@ -43,9 +44,9 @@ class DocumentsTree(private val resolver: ContentResolver, private val tree: Uri
         }
     }
 
-    override fun read(id: String): ByteArray = files.read(uri(id))
+    override fun read(id: String, patience: Patience): ByteArray = files.read(uri(id), patience)
 
-    override fun write(id: String, bytes: ByteArray) = files.write(uri(id), bytes)
+    override fun write(id: String, bytes: ByteArray, patience: Patience) = files.write(uri(id), bytes, patience)
 
     override fun uri(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
 

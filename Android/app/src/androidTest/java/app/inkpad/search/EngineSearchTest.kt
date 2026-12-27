@@ -47,6 +47,32 @@ class EngineSearchTest {
         assertEquals(SearchEngine.AllOutcome.Done(1, SearchScope.ENTIRE_FILE), engine.count("\\t", SearchOptions(mode = SearchMode.EXTENDED)))
     }
 
+    /** A clock that goes on by two seconds each time it is looked at: every match is a slow one. */
+    private fun slowClock(): () -> Long = 0L.let { var now = it; { now.also { now += 2_000_000_000 } } }
+
+    @Test fun manySlowMatchesEndTheWholeOperation() = editorTest {
+        val original = "ab\n".repeat(100)
+        text = original
+        select(4, 5)
+        fun engine() = SearchEngine(view, slowClock())
+        assertEquals(SearchEngine.AllOutcome.TooComplex, engine().count("a", regex))
+        assertEquals(SearchEngine.AllOutcome.TooComplex, engine().replaceAll("a", "long", regex))
+        assertEquals(original, text)
+        assertEquals(4L to 5L, selected())
+        assertEquals("plain text has no limit", SearchEngine.AllOutcome.Done(100, SearchScope.ENTIRE_FILE), engine().count("a", SearchOptions()))
+        assertEquals("the last match is found", SearchEngine.AllOutcome.Done(1, SearchScope.ENTIRE_FILE), engine().count("(?s)a.*", regex))
+    }
+
+    @Test fun givingUpEmptyReplacementsKeepsTheUsersLastEdit() = editorTest {
+        text = "a\n".repeat(100)
+        view.ask(Sci.SCI_SETEMPTYSELECTION, 0)
+        view.send(Sci.SCI_REPLACESEL, 0L, "typed")
+        assertEquals(SearchEngine.AllOutcome.TooComplex, SearchEngine(view, slowClock()).replaceAll("^", "", regex))
+        assertTrue(text.startsWith("typed"))
+        view.ask(Sci.SCI_UNDO)
+        assertEquals("a\n".repeat(100), text)
+    }
+
     @Test fun regexIsUpstreamsBoost() = editorTest {
         text = "key=1\r\nשלום=2\r\n"
         val engine = SearchEngine(view)

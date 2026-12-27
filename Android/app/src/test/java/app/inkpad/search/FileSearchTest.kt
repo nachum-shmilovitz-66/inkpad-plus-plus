@@ -1,6 +1,7 @@
 package app.inkpad.search
 
 import android.net.Uri
+import app.inkpad.files.Patience
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,8 +21,8 @@ private class PathTree(vararg paths: String, val unreadable: Set<String> = empty
             .map { if ('/' in it) it.substringBefore('/') + "/" else it }.distinct()
             .map { FileTree.Entry(id + it, it.removeSuffix("/"), isDirectory = it.endsWith("/")) }
     }
-    override fun read(id: String) = ByteArray(0)
-    override fun write(id: String, bytes: ByteArray) = Unit
+    override fun read(id: String, patience: Patience) = ByteArray(0)
+    override fun write(id: String, bytes: ByteArray, patience: Patience) = Unit
     override fun uri(id: String): Uri = throw UnsupportedOperationException()
     override fun isSame(uri: Uri, id: String) = false
     override fun canIdentify(uri: Uri) = false

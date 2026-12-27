@@ -28,6 +28,7 @@ import app.inkpad.commands.commandId
 import app.inkpad.engine.EditorNotification
 import app.inkpad.engine.ScintillaView
 import app.inkpad.generated.Sci
+import app.inkpad.search.SearchGivenUpException
 import app.inkpad.macro.Macro
 import app.inkpad.macro.MacroFeature
 import java.util.WeakHashMap
@@ -53,12 +54,17 @@ class EditFeature(private val bench: Workbench, playSearch: suspend (JsonObject)
 
     val isRecording: Boolean get() = macros.recorder.isRecording
 
-    /** Records a search and runs it. */
-    fun recordSearch(step: JsonObject, run: () -> Unit) = macros.recorder.record(step, run)
+    /** Records a search and runs it; not while a macro plays, whose steps it would get between. */
+    fun recordSearch(step: JsonObject, run: () -> Unit) = if (macros.isPlaying) bench.beep() else macros.recorder.record(step, run)
 
     override fun register(commands: CommandRegistry) {
         commands.overrides = { shortcuts[it] }
         commands.isHeld = { macros.isPlaying.also { if (it) bench.beep() } }
+        commands.onOutOfMemory = {
+            macros.hasMemory = false
+            val context = bench.context
+            bench.showMessage(context.getString(R.string.edit_memory_title), context.getString(R.string.error_memory_edit))
+        }
         commands.recorder = object : CommandRecorder {
             override fun commandWillRun(action: String) = macros.commandWillRun(action)
             override fun commandDidRun(action: String, tag: Int) = macros.recorder.commandDidRun(action, tag)
@@ -91,11 +97,9 @@ class EditFeature(private val bench: Workbench, playSearch: suspend (JsonObject)
         tables(c, "convertCase:", R.string.edit_case_menu, EditTables.cases) { tag ->
             change { EditCommands(it).convertCase(CaseConversion.entries[tag]) }
         }
-        tables(c, "lineOperation:", R.string.edit_line_menu, EditTables.lineOperations.filterNotNull(), ::lineOperation)
+        operations(c, "lineOperation:", R.string.edit_line_menu, EditTables.lineOperations.filterNotNull(), EditTables::lineOperation)
         tables(c, "commentCommand:", R.string.edit_comment_menu, EditTables.comments, ::comment)
-        tables(c, "blankOperation:", R.string.edit_blank_menu, EditTables.blankOperations) { tag ->
-            change { EditTables.blankOperation(tag, it) }
-        }
+        operations(c, "blankOperation:", R.string.edit_blank_menu, EditTables.blankOperations, EditTables::blankOperation)
         val readOnly = bench.context.getString(R.string.edit_read_only_menu, bench.context.getString(R.string.app_name))
         for (entry in EditTables.readOnly) {
             c.register("readOnlyCommand:", entry.tag, bench.context.getString(entry.title), readOnly) { readOnly(entry.tag) }
@@ -106,6 +110,16 @@ class EditFeature(private val bench: Workbench, playSearch: suspend (JsonObject)
 
     private fun tables(c: CommandRegistry, action: String, category: Int, entries: List<EditTables.Entry>, run: (Int) -> Unit) {
         for (entry in entries) c.register(action, entry.title, category, entry.shortcut, entry.tag) { run(entry.tag) }
+    }
+
+    /** The same for operations that may change nothing after all; they tell the user why, and a macro ends there. */
+    private fun operations(c: CommandRegistry, action: String, category: Int, entries: List<EditTables.Entry>, run: (Int, ScintillaView) -> Unit) {
+        fun work(tag: Int): Boolean {
+            var isDone = true
+            change { isDone = succeeds { run(tag, it) } }
+            return isDone
+        }
+        for (entry in entries) c.register(action, entry.title, category, entry.shortcut, entry.tag, play = { work(entry.tag) }) { work(entry.tag) }
     }
 
     /** Runs on the active editor, after the keyboard's composed text is typed for good. */
@@ -121,16 +135,17 @@ class EditFeature(private val bench: Workbench, playSearch: suspend (JsonObject)
         if (bench.active.view.send(Sci.SCI_GETREADONLY) != 0L) bench.beep() else editor(body)
     }
 
-    private fun lineOperation(tag: Int) = change { view ->
+    private inline fun succeeds(operation: () -> Unit): Boolean {
+        val context = bench.context
         try {
-            EditTables.lineOperation(tag, view)
+            operation()
+            return true
         } catch (e: SortException) {
-            val context = bench.context
             bench.showMessage(context.getString(R.string.edit_sort_error_title), context.getString(R.string.edit_sort_error, e.line))
-        } catch (_: OutOfMemoryError) {
-            val context = bench.context
-            bench.showMessage(context.getString(R.string.edit_memory_title), context.getString(R.string.edit_memory))
+        } catch (_: SearchGivenUpException) {
+            bench.showMessage(context.getString(R.string.edit_given_up_title), context.getString(R.string.edit_given_up))
         }
+        return false
     }
 
     private fun comment(tag: Int) = change { view ->
@@ -288,15 +303,15 @@ class EditFeature(private val bench: Workbench, playSearch: suspend (JsonObject)
     }
 
     @Composable
-    override fun BottomDock() = macros.PlaybackBar()
-
-    @Composable
     override fun Overlays() {
         mapper.Content()
         if (isColumnEditorShown) {
             ColumnEditorDialog(bench.values, onClose = { isColumnEditorShown = false }) { settings ->
                 isColumnEditorShown = false
-                change { ColumnEditor.apply(settings, it) }
+                bench.commands.inMemory {
+                    change { ColumnEditor.apply(settings, it) }
+                    true
+                }
             }
         }
         macros.Dialogs()
