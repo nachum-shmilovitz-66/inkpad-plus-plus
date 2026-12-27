@@ -319,7 +319,8 @@ struct EditCommands {
             guard let (s, e) = pair else { break }
             let spaceBefore = e > 0 && bytes[e - 1] == UInt8(ascii: " ") && e - 1 >= s + open.count
             delete(spaceBefore ? e - 1 : e, close.count + (spaceBefore ? 1 : 0))
-            let spaceAfter = s + open.count < bytes.count && bytes[s + open.count] == UInt8(ascii: " ")
+            // Only a space that is still there: the one of "/* */" went with the closing token.
+            let spaceAfter = s + open.count < (spaceBefore ? e - 1 : e) && bytes[s + open.count] == UInt8(ascii: " ")
             delete(s, open.count + (spaceAfter ? 1 : 0))
             removedAny = true
         }

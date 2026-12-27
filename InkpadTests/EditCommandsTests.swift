@@ -120,6 +120,15 @@ final class EditCommandsTests: XCTestCase {
         XCTAssertEqual(text(v), "x = 1 + 2;")
     }
 
+    func testUncommentingAnEmptyCommentKeepsTheTextAfterIt() {
+        for (commented, plain) in [("/* */x", "x"), ("/**/x", "x"), ("/*  */x", "x"), ("a/* b*/ c", "ab c")] {
+            let v = editor(commented)
+            v.send(SCI_GOTOPOS, commented.hasPrefix("a") ? 3 : 2)
+            EditCommands(editor: v).blockUncomment(tokens: cTokens)
+            XCTAssertEqual(text(v), plain, commented)
+        }
+    }
+
     func testBlockCommentWithoutASelectionTakesTheLineText() {
         let v = editor("    call();")
         v.send(SCI_GOTOPOS, 6)
