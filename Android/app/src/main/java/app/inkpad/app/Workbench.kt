@@ -90,6 +90,12 @@ interface Feature {
     /** Back was pressed: true when the feature closed something of its own. */
     fun onBack(): Boolean = false
 
+    /** The theme or the editors' look changed. */
+    fun onLook() {}
+
+    /** The window closes: engines and other things of the feature's own go. */
+    fun release() {}
+
     /** Dialogs and full-screen pages. */
     @Composable
     fun Overlays() {}

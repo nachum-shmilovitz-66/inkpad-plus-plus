@@ -151,8 +151,7 @@ class PanelsFeature(
         }
     }
 
-    /** The theme or the editor's look changed. */
-    fun refreshStyles() = followMap(restyle = true)
+    override fun onLook() = followMap(restyle = true)
 
     override fun onNotification(document: OpenDocument, notification: EditorNotification) {
         when (notification.code) {
@@ -167,6 +166,8 @@ class PanelsFeature(
             }
         }
     }
+
+    override val takesBack: Boolean get() = isNarrow() && bottomPanel != null
 
     override fun onBack(): Boolean {
         if (!isNarrow()) return false
@@ -329,7 +330,7 @@ class PanelsFeature(
     // endregion
 
     /** The window is closing: the map's engine goes. */
-    fun release() {
+    override fun release() {
         stopParsing()
         releaseMap()
     }

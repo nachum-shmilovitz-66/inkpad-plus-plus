@@ -1,4 +1,4 @@
-package app.inkpad.panels
+package app.inkpad.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,6 +59,7 @@ import app.inkpad.app.EditorWindow
 import app.inkpad.app.Question
 import app.inkpad.app.StatusTexts
 import app.inkpad.commands.SubmenuEntry
+import app.inkpad.panels.PanelsFeature
 import kotlinx.coroutines.launch
 
 /** A button of the bar. */
@@ -115,7 +117,7 @@ fun InkpadTheme(isDark: Boolean, content: @Composable () -> Unit) {
 }
 
 /** From this width on the window has a menu bar, docks at its sides and two views next to each other. */
-val WIDE: Dp = 840.dp
+const val WIDE = PanelsFeature.WIDE_DP
 private val TWO_COLUMNS: Dp = 600.dp
 
 /** With the keyboard open on a phone held sideways, little is left: the text gets all of it. */
@@ -125,7 +127,7 @@ private val VERY_LOW: Dp = 260.dp
 fun EditorScreen(window: EditorWindow, chrome: Chrome) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
         BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            val isWide = maxWidth >= WIDE
+            val isWide = LocalConfiguration.current.screenWidthDp >= WIDE
             val isLow = maxHeight < VERY_LOW
             val besideEachOther = maxWidth >= TWO_COLUMNS
             Column {

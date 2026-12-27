@@ -12,6 +12,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -45,6 +47,14 @@ class MainActivity : ComponentActivity(), WindowHost {
         }
     }
 
+    private var onFolder: ((Uri) -> Unit)? = null
+
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val picked = onFolder
+        onFolder = null
+        if (uri != null) picked?.invoke(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -54,8 +64,9 @@ class MainActivity : ComponentActivity(), WindowHost {
         app = InkpadApp(editor)
         editor.onShortcut = app::onKey
         setContent {
+            // First, so that a page or menu on top gets Back before the docked panels.
+            key(LocalConfiguration.current) { BackHandler(enabled = app.takesBack) { app.onBack() } }
             app.Content()
-            BackHandler(enabled = app.takesBack) { app.onBack() }
         }
         restoring = lifecycleScope.launch { editor.restoreLastRun() }
         // After a restart by the system the intent is an old one: its file is one of the last run's.
@@ -119,6 +130,11 @@ class MainActivity : ComponentActivity(), WindowHost {
     override fun pickFiles() = launch { opener.launch(arrayOf("*/*")) }
 
     override fun pickPlace(name: String) = launch { creator.launch(name) }
+
+    override fun pickFolder(onPicked: (Uri) -> Unit) = launch {
+        onFolder = onPicked
+        folderPicker.launch(null)
+    }
 
     override fun share(file: File) = launch {
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)

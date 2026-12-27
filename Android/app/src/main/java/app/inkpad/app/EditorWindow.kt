@@ -60,6 +60,9 @@ interface WindowHost {
     /** Asks for the place of a new file; [EditorWindow.onPlaceChosen] gets the answer. */
     fun pickPlace(name: String)
     fun share(file: File)
+
+    /** Asks for a folder; nothing happens when none is picked. */
+    fun pickFolder(onPicked: (Uri) -> Unit)
 }
 
 /** One of upstream's two views: tabs over their documents. */
@@ -833,6 +836,7 @@ class EditorWindow(
     }
 
     fun release() {
+        features.forEach(Feature::release)
         allDocuments.forEach(Document::close)
         questions.clear()
     }

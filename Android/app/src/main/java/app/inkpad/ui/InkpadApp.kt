@@ -8,17 +8,20 @@ import app.inkpad.app.Document
 import app.inkpad.app.EditorWindow
 import app.inkpad.app.Feature
 import app.inkpad.app.WindowMenus
+import app.inkpad.commands.MenuDivider
 import app.inkpad.commands.ShortcutKeys
 import app.inkpad.commands.SubmenuEntry
 import app.inkpad.edit.EditFeature
+import app.inkpad.panels.PanelsFeature
 
 /** The parts of the app put together: one window, its menus, bars and docks. */
 class InkpadApp(private val window: EditorWindow) : Chrome {
     private val files = WindowMenus(window)
     private val edit = EditFeature(window)
+    private val panels = PanelsFeature(window, pickFolder = { window.host?.pickFolder(it) })
 
     init {
-        val features = listOf<Feature>(files, edit)
+        val features = listOf<Feature>(files, edit, panels)
         features.forEach { it.register(window.commands) }
         window.features = features
     }
@@ -39,10 +42,10 @@ class InkpadApp(private val window: EditorWindow) : Chrome {
     fun onKey(event: KeyEvent): Boolean = edit.handleKey(event)
 
     override fun menus(): List<SubmenuEntry> = listOf(
-        SubmenuEntry(text(R.string.menu_file)) { files.fileMenu() },
+        SubmenuEntry(text(R.string.menu_file)) { files.fileMenu(panels.fileEntries()) },
         SubmenuEntry(text(R.string.menu_edit)) { edit.editMenu() },
         SubmenuEntry(text(R.string.menu_macro)) { edit.macroMenu() },
-        SubmenuEntry(text(R.string.menu_view)) { files.viewEntries() },
+        SubmenuEntry(text(R.string.menu_view)) { panels.viewEntries() + MenuDivider + files.viewEntries() },
         SubmenuEntry(text(R.string.menu_encoding)) { files.encodingMenu() },
     )
 
@@ -69,16 +72,16 @@ class InkpadApp(private val window: EditorWindow) : Chrome {
     override fun Cards() = Unit
 
     @Composable
-    override fun LeftDock() = Unit
+    override fun LeftDock() = panels.LeftDock()
 
     @Composable
-    override fun RightDock() = Unit
+    override fun RightDock() = panels.RightDock()
 
     @Composable
-    override fun NarrowMap() = Unit
+    override fun NarrowMap() = panels.NarrowMap()
 
     @Composable
-    override fun BottomDock(isWide: Boolean) = Unit
+    override fun BottomDock(isWide: Boolean) = window.features.forEach { it.BottomDock() }
 
     @Composable
     override fun Overlays() = window.features.forEach { it.Overlays() }

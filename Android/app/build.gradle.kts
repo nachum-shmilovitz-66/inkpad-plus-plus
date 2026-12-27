@@ -7,8 +7,8 @@ plugins {
 }
 
 val repository: File = rootDir.parentFile
-/** One version for every platform: MARKETING_VERSION in the Mac app's project.yml. */
-val marketingVersion: String = Regex("MARKETING_VERSION: \"([0-9.]+)\"")
+/** One version for every platform: MARKETING_VERSION in the Mac app's project.yml. scripts/release-android.sh can build another one. */
+val marketingVersion: String = System.getenv("INKPAD_VERSION") ?: Regex("MARKETING_VERSION: \"([0-9.]+)\"")
     .find(repository.resolve("project.yml").readText())!!.groupValues[1]
 
 android {
@@ -32,10 +32,19 @@ android {
         }
     }
 
+    // The release key, only while scripts/release-android.sh builds. Without it a release build is unsigned; it never falls back to the debug key.
+    val keystore: String? = System.getenv("INKPAD_KEYSTORE")
+    if (keystore != null) signingConfigs.create("release") {
+        storeFile = file(keystore)
+        storePassword = System.getenv("INKPAD_KEY_PASSWORD")
+        keyAlias = "inkpad"
+        keyPassword = storePassword
+    }
+
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {
-            // Unsigned until A7 (MAC-113) adds the release key; it never falls back to the debug key.
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Tests, builds, signs and checks the Android release on this Mac: scripts/release-android.sh -> dist/Inkpad++-<version>.apk
+# Nothing is published. The key is ~/.config/inkpad/inkpad-release.jks, its password is in the Keychain (service
+# inkpad-release-key, account inkpad). Lose either and no update installs over an earlier release: keep a backup of both.
+#   INKPAD_VERSION=1.1.10 scripts/release-android.sh <folder>   another version and place, for trying an update
+set -euo pipefail
+cd "$(dirname "$0")/.."
+stop() { echo "error: $1" >&2; exit 1; }
+# Public: the installed apps accept an update only with the certificate they were signed with.
+SIGNER=0ac2aac245e59459f85cf926aff875f2e903647e53a2c35326cd70a964fc4009
+
+export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+version=${INKPAD_VERSION:-$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1)}
+out=${1:-dist}
+apk="$out/Inkpad++-$version.apk"
+for abi in arm64-v8a x86_64; do [ -d "build/android-deps/$abi" ] || stop "Run scripts/build-deps-android.sh first"; done
+scripts/gen-android-sources.py --check
+
+cd Android
+rm -rf app/build/test-results/testDebugUnitTest
+./gradlew --no-daemon --max-workers=4 -q testDebugUnitTest lintRelease
+# Only the build that signs sees the password; no Gradle process stays behind with it.
+INKPAD_VERSION=$version INKPAD_KEYSTORE="$HOME/.config/inkpad/inkpad-release.jks" \
+INKPAD_KEY_PASSWORD=$(security find-generic-password -s inkpad-release-key -a inkpad -w) \
+  ./gradlew --no-daemon --max-workers=4 -q assembleRelease
+cd ..
+mkdir -p "$out"
+cp Android/app/build/outputs/apk/release/app-release.apk "$apk"
+
+# Each output is captured first, so that a tool that fails stops the script instead of passing the check.
+certs=$("$tools/apksigner" verify --print-certs "$apk" 2>/dev/null) || stop "The signature is not valid"
+badging=$("$tools/aapt2" dump badging "$apk")
+[ "$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$certs" | sort -u)" = "$SIGNER" ] || stop "Wrong signer"
+grep -q "package: name='app.inkpad.inkpad' .*versionName='$version'" <<<"$badging" || stop "Wrong package or version"
+if grep -q application-debuggable <<<"$badging"; then stop "The release is debuggable"; fi
+grep -q "native-code: 'arm64-v8a' 'x86_64'" <<<"$badging" || stop "The engine is missing for a processor"
+[ "$(sed -n "s/^uses-permission: name='\(.*\)'/\1/p" <<<"$badging" | grep -v DYNAMIC_RECEIVER | sort | tr '\n' ' ')" = \
+  "android.permission.ACCESS_NETWORK_STATE android.permission.INTERNET android.permission.REQUEST_INSTALL_PACKAGES " ] || stop "Unexpected permissions"
+"$tools/zipalign" -c -P 16 4 "$apk" >/dev/null || stop "Not aligned for 16 KB pages"
+
+python3 -I - <<'P'
+import glob, xml.etree.ElementTree as ET
+r = [ET.parse(p).getroot() for p in glob.glob("Android/app/build/test-results/testDebugUnitTest/*.xml")]
+print(", ".join(f"{sum(int(x.get(k, 0)) for x in r)} {k}" for k in ("tests", "failures", "errors", "skipped")))
+P
+echo "$apk  $(stat -f %z "$apk") bytes  sha256 $(shasum -a 256 "$apk" | cut -d' ' -f1)"
