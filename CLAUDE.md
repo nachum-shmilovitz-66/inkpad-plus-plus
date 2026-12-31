@@ -447,7 +447,8 @@ mirror the Mac's 1–7. Issue #19 lists the standard app features; the first pub
   mouse, hardware keys and scrolling. Ctrl keys are taken in `onKeyPreIme`: Google's keyboard otherwise swallows a
   hardware Ctrl+Z. `EditorInputConnection` is the soft keyboard: composed text is Scintilla's
   tentative text in the document, and positions are converted between UTF-16 units and bytes.
-- `files/DocumentFiles.kt` reads and writes through the Storage Access Framework. A save encodes first, keeps a private
+- `files/DocumentFiles.kt` reads and writes through the Storage Access Framework. `contents` opens a file once, whatever it is:
+  a provider may have to fetch it each time, or give it only once. A save encodes first, keeps a private
   copy of the old contents, and puts it back when writing fails.
 - `files/Patience.kt`: another app's file provider may never answer. Every read, write and folder listing goes through
   `Patience.run(io, name)`, which gives up after a limit, never lets two works of one name overlap ("write <documentKey>"

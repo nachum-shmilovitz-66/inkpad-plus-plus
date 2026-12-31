@@ -3,6 +3,7 @@ package app.inkpad.files
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -25,6 +26,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.FileChannel
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -88,27 +90,31 @@ class DocumentFiles(
     /**
      * The whole file, or the table in it. Throws [app.inkpad.core.TooLargeException] for a text that is too large,
      * and [app.inkpad.parquet.ParquetException] for a Parquet file that can't be shown.
+     * The file is opened once: its provider may have to fetch it each time, or give it only once.
      */
     fun contents(uri: Uri, name: String, patience: Patience = Patience()): Contents {
-        table(uri, name, patience)?.let { return Contents(it.toByteArray(), isTable = true) }
-        val bytes = read(uri, patience)
-        // From a provider that only streams, the file is in memory now.
-        val table = ParquetTable.text(BytesSource(bytes), name, step = patience::step)
-        return if (table != null) Contents(table.toByteArray(), isTable = true) else Contents(bytes, isTable = false)
+        val opened = guarded { resolver.openAssetFileDescriptor(uri, "r") } ?: throw FileNotFoundException()
+        return opened.use {
+            patience.step()
+            // Only the parts it needs are read: a table may be larger than any text the editor takes.
+            val file = wholeFile(opened)
+            file?.let { ParquetTable.text(ChannelSource(it), name, step = patience::step) }?.let { return Contents(it.toByteArray(), isTable = true) }
+            val bytes = guarded { opened.createInputStream().use { readAll(it, patience) } }
+            // From a provider that only streams, the file is in memory now.
+            val table = if (file == null) ParquetTable.text(BytesSource(bytes), name, step = patience::step) else null
+            if (table != null) Contents(table.toByteArray(), isTable = true) else Contents(bytes, isTable = false)
+        }
     }
 
-    /** Reads only the parts it needs: a table may be larger than any text the editor takes. Null when it is none, or can't be read that way. */
-    private fun table(uri: Uri, name: String, patience: Patience): String? {
-        val descriptor = guarded { resolver.openFileDescriptor(uri, "r") } ?: throw FileNotFoundException()
-        return descriptor.use {
-            patience.step()
-            val isFile = try {
-                OsConstants.S_ISREG(Os.fstat(it.fileDescriptor).st_mode)
-            } catch (_: ErrnoException) {
-                false
-            }
-            if (isFile) ParquetTable.text(ChannelSource(FileInputStream(it.fileDescriptor).channel), name, step = patience::step) else null
+    /** What was opened, to read at any place without moving on in it; null for a pipe, and for a part of a file. */
+    private fun wholeFile(opened: AssetFileDescriptor): FileChannel? {
+        if (opened.startOffset != 0L || opened.declaredLength != AssetFileDescriptor.UNKNOWN_LENGTH) return null
+        val isFile = try {
+            OsConstants.S_ISREG(Os.fstat(opened.fileDescriptor).st_mode)
+        } catch (_: ErrnoException) {
+            false
         }
+        return if (isFile) FileInputStream(opened.fileDescriptor).channel else null
     }
 
     /** Whether a file begins like a Parquet file; false for one that can't be read, such as a new one. */

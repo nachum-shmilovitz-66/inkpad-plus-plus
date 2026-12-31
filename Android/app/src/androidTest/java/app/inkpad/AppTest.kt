@@ -151,9 +151,13 @@ class AppTest {
         launch()
         perform("showFindPanel:#0")
         compose.onNodeWithTag("findPanel").assertIsDisplayed()
-        // The first Back may only put the keyboard away.
+        // The first Back may only put the keyboard away. On a slow device it is still on its way in, or out again.
+        waitForKeyboard(true)
         back()
-        if (activity { it.app.takesBack }) back()
+        if (activity { it.app.takesBack }) {
+            waitForKeyboard(false)
+            back()
+        }
         compose.onNodeWithTag("findPanel").assertDoesNotExist()
         assertEquals(Lifecycle.State.RESUMED, scenario.state)
         assertFalse(activity { it.app.takesBack })

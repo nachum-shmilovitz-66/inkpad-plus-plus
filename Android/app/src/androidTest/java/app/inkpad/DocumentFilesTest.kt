@@ -3,6 +3,7 @@ package app.inkpad
 import android.content.ContentProvider
 import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.database.sqlite.SQLiteException
@@ -14,10 +15,13 @@ import app.inkpad.files.DocumentFiles
 import app.inkpad.files.Patience
 import app.inkpad.files.SaveException
 import app.inkpad.files.StalledException
+import app.inkpad.parquet.BytesSource
+import app.inkpad.parquet.ParquetTable
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -38,6 +42,23 @@ class DocumentFilesTest {
         var brokenPipes = 0
         var onWrite = {}
         var shownName = file.name
+        var opened = 0
+        var streams = false
+
+        /** Bytes of another file before and after this one, as in an archive. */
+        var padding = 0
+
+        override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor {
+            opened++
+            if (streams) {
+                val (reading, writing) = ParcelFileDescriptor.createReliablePipe()
+                thread { ParcelFileDescriptor.AutoCloseOutputStream(writing).use { it.write(file.readBytes()) } }
+                return AssetFileDescriptor(reading, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+            }
+            if (padding == 0) return AssetFileDescriptor(openFile(uri, mode), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+            val archive = File(file.path + ".archive").apply { writeBytes(ByteArray(padding) + file.readBytes() + ByteArray(padding)) }
+            return AssetFileDescriptor(ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_ONLY), padding.toLong(), file.length())
+        }
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             fault?.let { throw it }
@@ -181,10 +202,45 @@ class DocumentFilesTest {
         assertEquals(emptyList<File>(), offered)
     }
 
+    /** What the document needs, from each kind of provider: a file, a stream, a part of a file. */
+    private fun fromEachKind(check: (String) -> Unit) {
+        for ((kind, streams, padding) in listOf(Triple("a file", false, 0), Triple("a stream", true, 0), Triple("a part of a file", false, 7))) {
+            provider.streams = streams
+            provider.padding = padding
+            provider.opened = 0
+            check(kind)
+            assertEquals("$kind is opened once: its provider may have to fetch it each time, or give it only once", 1, provider.opened)
+        }
+    }
+
+    @Test fun aTextIsReadWithOneOpening() = fromEachKind { kind ->
+        val contents = files.contents(uri, "main.kt")
+        assertFalse(kind, contents.isTable)
+        assertArrayEquals(kind, "the old and longer text".toByteArray(), contents.bytes)
+    }
+
+    @Test fun aTextThatOnlyLooksLikeParquetIsReadWhole() {
+        val text = "PAR1 is how such a file begins, and it ends with PAR1"
+        provider.file.writeText(text)
+        fromEachKind { kind -> assertArrayEquals(kind, text.toByteArray(), files.contents(uri, "main.kt").bytes) }
+    }
+
+    @Test fun aTableIsReadWithOneOpening() {
+        provider.file.writeBytes(ParquetSamples.people)
+        val expected = ParquetTable.text(BytesSource(ParquetSamples.people), "people.parquet")!!
+        assertTrue(expected.contains("Dana"))
+        fromEachKind { kind ->
+            val contents = files.contents(uri, "people.parquet")
+            assertTrue(kind, contents.isTable)
+            assertEquals(kind, expected, String(contents.bytes))
+        }
+    }
+
     @Test fun aProvidersFaultIsAnInputError() {
         for (fault in listOf(SecurityException(), IllegalStateException(), NullPointerException(), SQLiteException(), OperationCanceledException())) {
             provider.fault = fault
             assertThrows(IOException::class.java) { files.read(uri) }
+            assertThrows(IOException::class.java) { files.contents(uri, "main.kt") }
         }
     }
 }
