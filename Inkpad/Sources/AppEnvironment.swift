@@ -9,10 +9,12 @@ import os
 enum AppEnvironment {
     /// The unit tests' host — or a manual check launched with INKPAD_ISOLATED_STORAGE=1
     /// (`open --env INKPAD_ISOLATED_STORAGE=1 -a …`), which must not touch the user's data either.
-    static let isRunningTests: Bool = {
+    static let isRunningTests = isUnitTestHost || ProcessInfo.processInfo.environment["INKPAD_ISOLATED_STORAGE"] == "1"
+
+    /// Only the unit tests' host: its windows are invisible (TestHostWindows, #22).
+    static let isUnitTestHost: Bool = {
         let env = ProcessInfo.processInfo.environment
         return env["XCTestConfigurationFilePath"] != nil || env["XCTestSessionIdentifier"] != nil
-            || env["INKPAD_ISOLATED_STORAGE"] == "1"
     }()
 
     /// Recent Files storage: the real defaults, or a private suite (emptied at launch) under test.

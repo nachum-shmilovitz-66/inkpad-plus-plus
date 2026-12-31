@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         mainWindow.showWindow(nil)
         mainWindow.restoreWorkspace()
-        NSApp.activate(ignoringOtherApps: true)
+        if !AppEnvironment.isUnitTestHost { NSApp.activate(ignoringOtherApps: true) }
         UpdateController.shared.startAutomaticChecks()  // MAC-75
         if !AppEnvironment.isRunningTests {  // MAC-117: tests never reach the live service
             FeedbackRetrier.shared.onChange = { [weak self] in

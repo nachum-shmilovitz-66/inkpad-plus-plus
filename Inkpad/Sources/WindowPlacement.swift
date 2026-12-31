@@ -43,7 +43,8 @@ enum WindowPlacement {
     /// unit tests' host, which must not move the user's window (MAC-23).
     static func place(_ window: NSWindow) {
         window.contentMinSize = minimumSize
-        let main = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+        let testScreen = AppEnvironment.isUnitTestHost ? TestHostWindows.leftmost(NSScreen.screens.map(\.visibleFrame)) : nil
+        let main = testScreen ?? (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let saved = AppEnvironment.isRunningTests
             ? nil : savedFrame(from: UserDefaults.standard.string(forKey: "NSWindow Frame \(autosaveName)"))
