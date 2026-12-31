@@ -114,7 +114,7 @@ compile() {
   done
   (( ${#pairs} )) || return 0
   export IOS_FLAGS="${flags[*]}"
-  print -rN -- $pairs | xargs -0 -n2 -P"$(sysctl -n hw.ncpu)" sh -c 'xcrun clang++ $IOS_FLAGS -c "$1" -o "$2"' _
+  print -rN -- $pairs | xargs -0 -n2 -P"${BUILD_JOBS:-$(sysctl -n hw.ncpu)}" sh -c 'xcrun clang++ $IOS_FLAGS -c "$1" -o "$2"' _
 }
 objects() {  # objects <obj-dir> <sources...>
   local dir=$1; shift
