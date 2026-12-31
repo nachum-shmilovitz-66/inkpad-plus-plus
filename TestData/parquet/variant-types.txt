@@ -1,0 +1,28 @@
+variant-types.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         14
+Columns:      1
+Row groups:   1
+Compression:  Snappy
+Written by:   DuckDB version v2.0.1 (build 8d78114e90)
+
+Column  Type
+------  ----
+v       variant
+
+v
+----------------------------------------------------------------------------------
+1
+40000
+5000000000
+1.25
+0.5
+1e+300
+true
+2026-12-01
+2026-12-01 13:51:02.345678
+2026-12-01 13:51:02 UTC
+13:51:02
+00112233-4455-6677-8899-aabbccddeeff
+"a long text of more than sixty-three bytes, which needs another way to be stored"
+0x00ff

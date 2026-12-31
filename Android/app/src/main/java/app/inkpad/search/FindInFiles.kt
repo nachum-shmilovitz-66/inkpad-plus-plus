@@ -12,6 +12,9 @@ import app.inkpad.files.Patience
 import app.inkpad.files.SaveException
 import app.inkpad.files.StalledException
 import app.inkpad.files.documentKey
+import app.inkpad.parquet.BytesSource
+import app.inkpad.parquet.ParquetException
+import app.inkpad.parquet.ParquetTable
 import app.inkpad.generated.Sci
 import java.io.IOException
 import kotlinx.coroutines.Job
@@ -77,7 +80,7 @@ class FindInFilesJob(
     private var silentInARow = 0
     private var isStopped = false
 
-    private class Loaded(val utf8: ByteArray, val encoding: TextEncoding)
+    private class Loaded(val utf8: ByteArray, val encoding: TextEncoding, val isTable: Boolean)
 
     suspend fun run(progress: (done: Int, total: Int, hits: Int) -> Unit = { _, _, _ -> }): Outcome {
         val scratch = ScintillaView(bench.context)
@@ -147,7 +150,8 @@ class FindInFilesJob(
             return true
         }
 
-        if (engine.isReadOnly || (open == null && !file.entry.isWritable)) return true
+        // Found in the table's text, but never written into a Parquet file.
+        if (engine.isReadOnly || loaded?.isTable == true || (open == null && !file.entry.isWritable)) return true
         if (open == null && mayBeOpenElsewhere(file.entry.name)) {
             failed += path
             return true
@@ -189,11 +193,12 @@ class FindInFilesJob(
         val result = ask(path, grace = 1) { patience ->
             val bytes = tree.read(file.entry.id, patience)
             patience.step()
-            TextFile.decode(bytes, Uchardet).let { Loaded(it.utf8, it.encoding) }
+            val table = ParquetTable.text(BytesSource(bytes), file.entry.name, step = patience::step)?.toByteArray()
+            (table?.let(TextFile::table) ?: TextFile.decode(bytes, Uchardet)).let { Loaded(it.utf8, it.encoding, it.isTable) }
         } ?: return null
         return when (val problem = result.exceptionOrNull()) {
             null -> result.getOrNull()
-            is IOException, is TooLargeException, is OutOfMemoryError -> null
+            is IOException, is TooLargeException, is ParquetException, is OutOfMemoryError -> null
             else -> throw problem
         }
     }

@@ -1,0 +1,20 @@
+variant-one-shape.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         6
+Columns:      1
+Row groups:   1
+Compression:  Snappy
+Written by:   DuckDB version v2.0.1 (build 8d78114e90)
+
+Column  Type
+------  ----
+v       variant
+
+v
+--------------------------------------------
+{"tags": ["a", "b0"], "name": "n0", "id": 0}
+{"tags": ["a", "b1"], "name": "n1", "id": 1}
+{"tags": ["a", "b2"], "name": "n2", "id": 2}
+{"tags": ["a", "b3"], "name": "n3", "id": 3}
+{"tags": ["a", "b4"], "name": "n4", "id": 4}
+{"tags": ["a", "b5"], "name": "n5", "id": 5}

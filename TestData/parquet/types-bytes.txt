@@ -1,0 +1,22 @@
+types-bytes.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         4
+Columns:      5
+Row groups:   1
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column  Type
+------  ----
+text    text
+bytes   binary
+fixed3  binary(3)
+uuid    uuid
+json    json
+
+text                  bytes   fixed3    uuid                                  json
+--------------------  ------  --------  ------------------------------------  ----------------
+שלום                  0x00ff  0x616263  00112233-4455-6677-8899-aabbccddeeff  {"a": [1, null]}
+null                  null    null      null                                  null
+                              0x000000  00000000-0000-0000-0000-000000000000  []
+line\nbreak "quoted"  text    0xfffefd  ffffffff-ffff-ffff-ffff-ffffffffffff  "x"

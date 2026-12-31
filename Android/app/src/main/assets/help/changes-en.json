@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.1.13",
+  "lines": [
+   "Parquet files, compressed or not, open as a readable table: the columns with their types, and the first rows.",
+   "In other apps, Open with and Share offer Inkpad++ for .parquet files. The file itself is never changed."
+  ]
+ },
+ {
   "version": "1.1.12",
   "lines": [
    "Nothing new on Android: Mac and Linux now also stop searches with regular expressions that take too long."

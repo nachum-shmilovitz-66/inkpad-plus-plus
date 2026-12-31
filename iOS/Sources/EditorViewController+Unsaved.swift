@@ -12,7 +12,7 @@ extension EditorViewController {
         var documents: [String: Document] = [:]
         for (view, pane) in panes.enumerated() {
             // A clone's original stands for both: they share the text.
-            for (position, document) in pane.tabs.items.enumerated() where !document.isClone && document.isModified {
+            for (position, document) in pane.tabs.items.enumerated() where !document.isClone && document.isModified && !document.isTable {
                 list.append(UnsavedDocument(id: document.unsavedID, path: document.fileURL?.standardizedFileURL.path,
                                             untitledNumber: document.untitledNumber, encoding: document.format.encoding.statusName,
                                             lineEnding: document.lineEnding.rawValue, language: document.language.name,

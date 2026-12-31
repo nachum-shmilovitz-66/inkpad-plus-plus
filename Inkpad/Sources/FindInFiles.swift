@@ -207,8 +207,10 @@ final class FindInFilesJob {
         if let open {
             editor = open.editor
         } else {
-            guard let data = try? TextFile.read(url) else { return }  // unreadable or over 2 GB: skipped, as in upstream
-            let loaded = TextFile.decode(data)
+            // Unreadable or over 2 GB: skipped, as in upstream. A Parquet file is searched as the editor
+            // shows it, and never replaced in.
+            guard let loaded = try? TextFile.load(url).loaded else { return }
+            if loaded.isTable, case .replace = kind { return }
             scratch.setUTF8Bytes(loaded.utf8)
             loadedEncoding = loaded.encoding
             editor = scratch

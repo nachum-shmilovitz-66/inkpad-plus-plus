@@ -1,0 +1,16 @@
+geography.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         2
+Columns:      1
+Row groups:   1
+Compression:  none
+Written by:   parquet-test-files handmade.py
+
+Column  Type
+------  ----
+g       geography
+
+g
+---------------------
+POINT (34.75 32.0625)
+null

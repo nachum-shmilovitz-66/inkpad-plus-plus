@@ -9,11 +9,17 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.Os
+import android.system.OsConstants
+import app.inkpad.core.CharsetDetector
 import app.inkpad.core.FileLook
 import app.inkpad.core.FileSnapshot
 import app.inkpad.core.TextFile
+import app.inkpad.parquet.BytesSource
+import app.inkpad.parquet.ChannelSource
+import app.inkpad.parquet.ParquetTable
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
@@ -72,6 +78,55 @@ class DocumentFiles(
         } catch (e: IOException) {
             if (e is FileNotFoundException || e.cause is SecurityException) FileLook.Gone else FileLook.Unknown
         }
+    }
+
+    /** What a file holds, or, for a Parquet file, its table as text. */
+    class Contents(val bytes: ByteArray, val isTable: Boolean) {
+        fun decode(detector: CharsetDetector?): TextFile.Loaded = if (isTable) TextFile.table(bytes) else TextFile.decode(bytes, detector)
+    }
+
+    /**
+     * The whole file, or the table in it. Throws [app.inkpad.core.TooLargeException] for a text that is too large,
+     * and [app.inkpad.parquet.ParquetException] for a Parquet file that can't be shown.
+     */
+    fun contents(uri: Uri, name: String, patience: Patience = Patience()): Contents {
+        table(uri, name, patience)?.let { return Contents(it.toByteArray(), isTable = true) }
+        val bytes = read(uri, patience)
+        // From a provider that only streams, the file is in memory now.
+        val table = ParquetTable.text(BytesSource(bytes), name, step = patience::step)
+        return if (table != null) Contents(table.toByteArray(), isTable = true) else Contents(bytes, isTable = false)
+    }
+
+    /** Reads only the parts it needs: a table may be larger than any text the editor takes. Null when it is none, or can't be read that way. */
+    private fun table(uri: Uri, name: String, patience: Patience): String? {
+        val descriptor = guarded { resolver.openFileDescriptor(uri, "r") } ?: throw FileNotFoundException()
+        return descriptor.use {
+            patience.step()
+            val isFile = try {
+                OsConstants.S_ISREG(Os.fstat(it.fileDescriptor).st_mode)
+            } catch (_: ErrnoException) {
+                false
+            }
+            if (isFile) ParquetTable.text(ChannelSource(FileInputStream(it.fileDescriptor).channel), name, step = patience::step) else null
+        }
+    }
+
+    /** Whether a file begins like a Parquet file; false for one that can't be read, such as a new one. */
+    fun looksLikeParquet(uri: Uri): Boolean = try {
+        guarded {
+            resolver.openInputStream(uri)?.use { input ->
+                val head = ByteArray(4)
+                var count = 0
+                while (count < head.size) {
+                    val more = input.read(head, count, head.size - count)
+                    if (more <= 0) break
+                    count += more
+                }
+                String(head, 0, count, Charsets.ISO_8859_1).let { it == "PAR1" || it == "PARE" }
+            }
+        } ?: false
+    } catch (_: IOException) {
+        false
     }
 
     /** The whole file. Throws [app.inkpad.core.TooLargeException] before reading more than the editor takes. */

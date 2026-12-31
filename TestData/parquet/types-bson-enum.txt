@@ -1,0 +1,18 @@
+types-bson-enum.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         3
+Columns:      2
+Row groups:   1
+Compression:  none
+Written by:   parquet-test-files handmade.py
+
+Column  Type
+------  ----
+bson    bson
+enum    text
+
+bson                                                                                             enum
+-----------------------------------------------------------------------------------------------  ----
+{"name": "Dana", "n": 5, "big": 9007199254740993, "ok": true, "none": null, "tags": ["a", 1.5]}  RED
+null                                                                                             BLUE
+{}                                                                                               null

@@ -1,0 +1,18 @@
+column-names.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         1
+Columns:      4
+Row groups:   1
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column  Type
+------  ----
+a.b     int64
+        int64
+x y     int64
+שם      int64
+
+a.b     x y  שם
+---  -  ---  --
+  1  2    3   4

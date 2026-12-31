@@ -87,6 +87,20 @@ targets:
         group: Shared
       - path: ../Inkpad/Sources/Marking.swift
         group: Shared
+      - path: ../Inkpad/Sources/BrotliDictionary.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ParquetCodecs.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ParquetColumn.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ParquetFile.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ParquetFormat.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ParquetTable.swift
+        group: Shared
+      - path: ../Inkpad/Sources/ParquetValues.swift
+        group: Shared
       - path: ../Inkpad/Sources/Preferences.swift
         group: Shared
       - path: ../Inkpad/Sources/RecentFiles.swift
@@ -214,6 +228,16 @@ targets:
       - path: ../InkpadTests/MacroTests.swift
         group: SharedTests
       - path: ../InkpadTests/MarkingTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ParquetCodecsTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ParquetFilesTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ParquetSamplesTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ParquetTests.swift
+        group: SharedTests
+      - path: ../InkpadTests/ParquetValuesTests.swift
         group: SharedTests
       - path: ../InkpadTests/PreferencesTests.swift
         group: SharedTests

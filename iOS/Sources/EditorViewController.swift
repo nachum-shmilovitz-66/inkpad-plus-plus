@@ -279,6 +279,10 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
     func save(_ target: Document? = nil) -> Bool {
         let shown = target ?? self.document
         let document = shown.isClone ? (shown.twin ?? shown) : shown  // the original owns saving
+        if document.isTable {  // never into the Parquet file itself (#23)
+            showSaveAsPicker(document)
+            return false
+        }
         defer { document.twin?.adoptDocumentState(from: document) }
         do {
             if document.fileURL == nil {
@@ -415,7 +419,8 @@ final class EditorViewController: UIViewController, ScintillaNotificationProtoco
         presentPicker(picker)
     }
 
-    func showSaveAsPicker() {
+    func showSaveAsPicker(_ target: Document? = nil) {
+        let document = target ?? self.document
         do {
             let copy = try document.exportCopy()
             pickerPurpose = .saveAs

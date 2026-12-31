@@ -1,0 +1,23 @@
+nested.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         4
+Columns:      6
+Row groups:   1
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column            Type
+----------------  ----
+list              list<text>
+struct            struct<city: text, zip: int32>
+map               map<text, int32>
+list_of_structs   list<struct<sku: text, qty: list<int32>>>
+list_of_lists     list<list<int32>>
+struct_in_struct  struct<a: struct<b: int32>>
+
+list         struct                      map               list_of_structs                                 list_of_lists       struct_in_struct
+-----------  --------------------------  ----------------  ----------------------------------------------  ------------------  ----------------
+["a", "b"]   {city: "Haifa", zip: 1}     {"x": 1, "y": 2}  [{sku: "A", qty: [1, 2]}, {sku: "B", qty: []}]  [[1, 2], [], null]  {a: {b: 1}}
+[]           null                        {}                null                                            []                  {a: null}
+null         {city: null, zip: 3}        null              []                                              null                null
+["c", null]  {city: "Eilat", zip: null}  {"z": null}       [{sku: null, qty: null}, null]                  [[null, 3]]         {a: {b: null}}

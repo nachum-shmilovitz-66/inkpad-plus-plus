@@ -61,6 +61,7 @@ final class Document {
         format = other.format
         diskSnapshot = other.diskSnapshot
         isMissingOnDisk = other.isMissingOnDisk
+        if isTable != other.isTable { isTable = other.isTable; applyReadOnly() }
         if language.name != other.language.name { applyLanguage(other.language) }
         changed()
     }
@@ -92,8 +93,8 @@ final class Document {
     // MARK: - Files
 
     func load(_ url: URL) throws {
-        let data = try TextFile.read(url)
-        let loaded = TextFile.decode(data)
+        let (data, loaded) = try TextFile.load(url)
+        view.send(SCI_SETREADONLY, 0)  // reloading a read-only document
         view.setUTF8Bytes(loaded.utf8)
         if let eol = loaded.lineEnding { view.send(SCI_SETEOLMODE, eol.rawValue) }
         view.send(SCI_EMPTYUNDOBUFFER)
@@ -104,8 +105,9 @@ final class Document {
         format = FileFormat(encoding: loaded.encoding)
         isMissingOnDisk = false
         diskSnapshot = FileSnapshot.of(path: url.path)
+        isTable = loaded.isTable
         refreshFileLock()
-        applyLanguage(LanguageCatalog.shared.language(for: url, content: data))
+        applyLanguage(TextFile.language(for: url, content: data, isTable: isTable))
         RecentFilesStore.shared.record(url)
         AppEnvironment.noteRecentDocument(url)
         changed()
@@ -113,11 +115,13 @@ final class Document {
 
     /// Writes the document in its encoding, through links and keeping the file's mode (FileWriter).
     func write(to url: URL) throws {
+        if isTable { try TextFile.checkTable(from: fileURL, to: url) }
         let data = try TextFile.encode(view.utf8Bytes(), as: format.encoding)
         try FileWriter.write(data, to: url)
         format.markSaved()
         isMissingOnDisk = false
         view.send(SCI_SETSAVEPOINT)
+        if isTable { isTable = false; applyReadOnly() }  // now an ordinary text file
         diskSnapshot = FileSnapshot.of(path: url.path)  // our own write is the new baseline
         if url != fileURL {
             fileURL = url
@@ -179,7 +183,7 @@ final class Document {
     /// upstream's Encoding › Convert to …; throws, changing nothing, when the text cannot be
     /// represented in `target`.
     func convertEncoding(to target: TextEncoding) throws {
-        guard target != format.encoding else { return }
+        guard target != format.encoding, !isTable else { return }
         try format.convert(view.utf8Bytes(), to: target)
         changed()
     }
@@ -187,6 +191,7 @@ final class Document {
     /// upstream's EOL Conversion: every line ending rewritten as one undoable edit, and `target`
     /// what Enter inserts from now on. The caret keeps its line and column.
     func convertLineEndings(to target: LineEnding) {
+        guard !isTable else { return }
         view.send(SCI_SETEOLMODE, target.rawValue)
         let old = view.utf8Bytes()
         let new = LineEnding.convert(old, to: target)
@@ -222,7 +227,7 @@ final class Document {
     }
 
     func startMonitoring(pollMilliseconds: UInt32 = 1000) throws {
-        guard !isMonitoring, let url = fileURL else { return }
+        guard !isMonitoring, !isTable, let url = fileURL else { return }
         guard !isModified else { throw MonitoringError.unsavedChanges }
         isMonitoring = true
         do {
@@ -303,7 +308,10 @@ final class Document {
         applyReadOnly()
     }
 
-    var isReadOnly: Bool { isMonitoring || isReadOnlyByUser || isFileLocked }
+    var isReadOnly: Bool { isMonitoring || isReadOnlyByUser || isFileLocked || isTable }
+
+    /// The text shows the table of a Parquet file (#23): read-only, and never saved into that file.
+    private(set) var isTable = false
 
     /// Edit › Read-Only Attribute (MAC-95): on Linux the file's write permission bits.
     private(set) var isFileLocked = false

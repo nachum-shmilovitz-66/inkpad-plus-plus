@@ -29,7 +29,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     var displayName: String { TabTitle.displayName(url: fileURL, untitledNumber: untitledNumber) }
     var tabLabel: String {
         TabTitle.tabLabel(displayName: displayName, isModified: isModified, isMonitoring: isMonitoring,
-                          isReadOnly: isUserReadOnly || isFileLocked)
+                          isReadOnly: isUserReadOnly || isFileLocked || isTable)
     }
 
     /// Edit › Read-Only in Inkpad++ › Read-Only on Current Document (upstream's user read-only).
@@ -38,8 +38,10 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     }
     /// The file is locked on disk (Finder's "Locked", the Mac's counterpart of Windows' read-only attribute).
     private(set) var isFileLocked = false
-    /// upstream's isReadOnly(): the user's flag, the file's, or monitoring.
-    var isReadOnly: Bool { isMonitoring || isUserReadOnly || isFileLocked }
+    /// The text shows the table of a Parquet file (#23): read-only, and never saved into that file.
+    private(set) var isTable = false
+    /// upstream's isReadOnly(): the user's flag, the file's, or monitoring; and a table.
+    var isReadOnly: Bool { isMonitoring || isUserReadOnly || isFileLocked || isTable }
 
     private func applyReadOnly() { editor.send(SCI_SETREADONLY, isReadOnly ? 1 : 0) }
 
@@ -121,13 +123,14 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
         // Caret moves call this too: nothing to copy, nothing to redraw.
         guard fileURL != other.fileURL || format != other.format || isMissingOnDisk != other.isMissingOnDisk
                 || isFileLocked != other.isFileLocked || isLanguageChosenByUser != other.isLanguageChosenByUser
-                || isUserReadOnly != other.isUserReadOnly || language.name != other.language.name else { return }
+                || isUserReadOnly != other.isUserReadOnly || isTable != other.isTable || language.name != other.language.name else { return }
         isAdopting = true
         defer { isAdopting = false }
         fileURL = other.fileURL
         format = other.format
         isMissingOnDisk = other.isMissingOnDisk
         isFileLocked = other.isFileLocked
+        isTable = other.isTable
         isLanguageChosenByUser = other.isLanguageChosenByUser
         if isUserReadOnly != other.isUserReadOnly { isUserReadOnly = other.isUserReadOnly }
         if language.name != other.language.name { applyLanguage(other.language) }
@@ -170,8 +173,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     // MARK: - Loading and saving
 
     func load(_ url: URL) throws {
-        let data = try TextFile.read(url)
-        let loaded = TextFile.decode(data)
+        let (data, loaded) = try TextFile.load(url)
         editor.setUTF8Bytes(loaded.utf8)
         if let eol = loaded.lineEnding { editor.send(SCI_SETEOLMODE, eol.rawValue) }
         editor.send(SCI_EMPTYUNDOBUFFER)
@@ -186,8 +188,9 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
         pendingExternalChange = nil
         startDiskWatch()
         isLanguageChosenByUser = false
+        isTable = loaded.isTable
         refreshFileLock()
-        applyLanguage(Self.language(for: url, content: data))
+        applyLanguage(TextFile.language(for: url, content: data, isTable: isTable))
         AppEnvironment.noteRecentDocument(url)
         RecentFilesStore.shared.record(url)
         changed()
@@ -206,6 +209,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     private func write(to url: URL, completion: @escaping (Bool) -> Void) {
         let data: Data
         do {
+            if isTable { try TextFile.checkTable(from: fileURL, to: url) }
             data = try TextFile.encode(editor.utf8Bytes(), as: encoding)
             try FileWriter.write(data, to: url)  // through links, keeping the mode (MAC-62)
         } catch {
@@ -312,6 +316,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
         fileURL = url
         format.markSaved()
         isMissingOnDisk = false
+        if isTable { isTable = false; applyReadOnly() }  // now an ordinary text file
         pendingExternalChange = nil
         startDiskWatch()  // our own write is the new baseline, never a prompt
         editor.send(SCI_SETSAVEPOINT)
@@ -332,7 +337,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
         // freshly appended lines). The buffer is read-only and always matches the disk anyway.
         if isClone, let twin { twin.save(completion: completion); return }  // the owner writes
         if isMonitoring { completion?(true); return }
-        if let url = fileURL {
+        if let url = fileURL, !isTable {
             // Always write, whether or not anyone wants the result (MAC-18).
             write(to: url) { completion?($0) }
         } else {
@@ -351,7 +356,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
         if isClone, let twin { twin.saveAs(completion: completion); return }
         if isMonitoring { completion?(false); return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = fileURL?.lastPathComponent ?? displayName
+        panel.nameFieldStringValue = fileURL.map { isTable ? TextFile.tableName(for: $0) : $0.lastPathComponent } ?? displayName
         if let dir = fileURL?.deletingLastPathComponent() { panel.directoryURL = dir }
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { completion?(false); return }
@@ -393,7 +398,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     /// Throws `TextFile.SaveError.unrepresentable` — and changes nothing — if the text cannot be
     /// represented in `target`.
     func convertEncoding(to target: TextEncoding) throws {
-        guard target != encoding, !isMonitoring else { return }
+        guard target != encoding, !isMonitoring, !isTable else { return }
         try format.convert(editor.utf8Bytes(), to: target)
         changed()
     }
@@ -401,7 +406,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     /// upstream's EOL Conversion: rewrites every line ending as one undoable edit and makes
     /// `target` what Enter inserts from now on. The caret keeps its line and column.
     func convertLineEndings(to target: LineEnding) {
-        guard !isMonitoring else { return }
+        guard !isMonitoring, !isTable else { return }
         editor.send(SCI_SETEOLMODE, target.rawValue)
         let old = editor.utf8Bytes()
         let new = LineEnding.convert(old, to: target)
@@ -431,7 +436,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     /// caret is at the end. A replaced or truncated file (log rotation) is read again from the
     /// start. The caller saves unsaved edits first; this refuses to discard them.
     func startMonitoring(pollInterval: TimeInterval = 1.0) throws {
-        guard !isMonitoring, let url = fileURL else { return }
+        guard !isMonitoring, !isTable, let url = fileURL else { return }
         guard !isModified else { throw MonitoringError.unsavedChanges }
         stopDiskWatch()  // monitoring follows changes itself
         pendingExternalChange = nil
@@ -582,7 +587,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
     /// Reads the file again, keeping the caret's line and column and the scroll position.
     func reloadFromDisk() throws {
         guard let url = fileURL else { return }
-        let loaded = TextFile.decode(try TextFile.read(url))
+        let loaded = try TextFile.load(url).loaded
         let pos = editor.send(SCI_GETCURRENTPOS)
         let line = editor.send(SCI_LINEFROMPOSITION, pos)
         let column = editor.send(SCI_GETCOLUMN, pos)
@@ -590,6 +595,7 @@ final class EditorTab: NSObject, ScintillaNotificationProtocol {
 
         editor.send(SCI_SETREADONLY, 0)  // a read-only document still takes the disk's text
         editor.setUTF8Bytes(loaded.utf8)
+        isTable = loaded.isTable
         refreshFileLock()
         if let eol = loaded.lineEnding { editor.send(SCI_SETEOLMODE, eol.rawValue) }
         editor.send(SCI_EMPTYUNDOBUFFER)

@@ -1,0 +1,1016 @@
+row-groups.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         1,000
+Columns:      3
+Row groups:   4
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column  Type
+------  ----
+id      int64
+name    text
+amount  double
+
+  id  name                 amount
+----  ------------------  -------
+   1  null                   null
+   2  Yossi a,"b" 1          9.25
+   3  Maya עולם 4            18.5
+   4  שלום Yossi 9          27.75
+   5  עולם Haifa 16          37.0
+   6  café café 25          46.25
+   7   Maya 36               55.5
+   8  a,"b" Tel Aviv 49     64.75
+   9  Haifa  64              74.0
+  10  Tel Aviv שלום 81      83.25
+  11  Dana Dana 100          92.5
+  12  null                 101.75
+  13  Maya עולם 144         111.0
+  14  שלום Yossi 169         null
+  15  עולם Haifa 196        129.5
+  16  café café 225        138.75
+  17   Maya 256             148.0
+  18  a,"b" Tel Aviv 289   157.25
+  19  Haifa  324            166.5
+  20  Tel Aviv שלום 361    175.75
+  21  Dana Dana 400         185.0
+  22  Yossi a,"b" 441      194.25
+  23  null                  203.5
+  24  שלום Yossi 529       212.75
+  25  עולם Haifa 576        222.0
+  26  café café 625        231.25
+  27   Maya 676              null
+  28  a,"b" Tel Aviv 729   249.75
+  29  Haifa  784            259.0
+  30  Tel Aviv שלום 841    268.25
+  31  Dana Dana 900         277.5
+  32  Yossi a,"b" 961      286.75
+  33  Maya עולם 24          296.0
+  34  null                 305.25
+  35  עולם Haifa 156        314.5
+  36  café café 225        323.75
+  37   Maya 296             333.0
+  38  a,"b" Tel Aviv 369   342.25
+  39  Haifa  444            351.5
+  40  Tel Aviv שלום 521      null
+  41  Dana Dana 600         370.0
+  42  Yossi a,"b" 681      379.25
+  43  Maya עולם 764         388.5
+  44  שלום Yossi 849       397.75
+  45  null                  407.0
+  46  café café 25         416.25
+  47   Maya 116             425.5
+  48  a,"b" Tel Aviv 209   434.75
+  49  Haifa  304            444.0
+  50  Tel Aviv שלום 401    453.25
+  51  Dana Dana 500         462.5
+  52  Yossi a,"b" 601      471.75
+  53  Maya עולם 704          null
+  54  שלום Yossi 809       490.25
+  55  עולם Haifa 916        499.5
+  56  null                 508.75
+  57   Maya 136             518.0
+  58  a,"b" Tel Aviv 249   527.25
+  59  Haifa  364            536.5
+  60  Tel Aviv שלום 481    545.75
+  61  Dana Dana 600         555.0
+  62  Yossi a,"b" 721      564.25
+  63  Maya עולם 844         573.5
+  64  שלום Yossi 969       582.75
+  65  עולם Haifa 96         592.0
+  66  café café 225          null
+  67  null                  610.5
+  68  a,"b" Tel Aviv 489   619.75
+  69  Haifa  624            629.0
+  70  Tel Aviv שלום 761    638.25
+  71  Dana Dana 900         647.5
+  72  Yossi a,"b" 41       656.75
+  73  Maya עולם 184         666.0
+  74  שלום Yossi 329       675.25
+  75  עולם Haifa 476        684.5
+  76  café café 625        693.75
+  77   Maya 776             703.0
+  78  null                 712.25
+  79  Haifa  84              null
+  80  Tel Aviv שלום 241    730.75
+  81  Dana Dana 400         740.0
+  82  Yossi a,"b" 561      749.25
+  83  Maya עולם 724         758.5
+  84  שלום Yossi 889       767.75
+  85  עולם Haifa 56         777.0
+  86  café café 225        786.25
+  87   Maya 396             795.5
+  88  a,"b" Tel Aviv 569   804.75
+  89  null                  814.0
+  90  Tel Aviv שלום 921    823.25
+  91  Dana Dana 100         832.5
+  92  Yossi a,"b" 281        null
+  93  Maya עולם 464         851.0
+  94  שלום Yossi 649       860.25
+  95  עולם Haifa 836        869.5
+  96  café café 25         878.75
+  97   Maya 216             888.0
+  98  a,"b" Tel Aviv 409   897.25
+  99  Haifa  604            906.5
+ 100  null                 915.75
+ 101  Dana Dana 0           925.0
+ 102  Yossi a,"b" 201      934.25
+ 103  Maya עולם 404         943.5
+ 104  שלום Yossi 609       952.75
+ 105  עולם Haifa 816         null
+ 106  café café 25         971.25
+ 107   Maya 236             980.5
+ 108  a,"b" Tel Aviv 449   989.75
+ 109  Haifa  664            999.0
+ 110  Tel Aviv שלום 881   1008.25
+ 111  null                 1017.5
+ 112  Yossi a,"b" 321     1026.75
+ 113  Maya עולם 544        1036.0
+ 114  שלום Yossi 769      1045.25
+ 115  עולם Haifa 996       1054.5
+ 116  café café 225       1063.75
+ 117   Maya 456            1073.0
+ 118  a,"b" Tel Aviv 689     null
+ 119  Haifa  924           1091.5
+ 120  Tel Aviv שלום 161   1100.75
+ 121  Dana Dana 400        1110.0
+ 122  null                1119.25
+ 123  Maya עולם 884        1128.5
+ 124  שלום Yossi 129      1137.75
+ 125  עולם Haifa 376       1147.0
+ 126  café café 625       1156.25
+ 127   Maya 876            1165.5
+ 128  a,"b" Tel Aviv 129  1174.75
+ 129  Haifa  384           1184.0
+ 130  Tel Aviv שלום 641   1193.25
+ 131  Dana Dana 900          null
+ 132  Yossi a,"b" 161     1211.75
+ 133  null                 1221.0
+ 134  שלום Yossi 689      1230.25
+ 135  עולם Haifa 956       1239.5
+ 136  café café 225       1248.75
+ 137   Maya 496               8.0
+ 138  a,"b" Tel Aviv 769    17.25
+ 139  Haifa  44              26.5
+ 140  Tel Aviv שלום 321     35.75
+ 141  Dana Dana 600          45.0
+ 142  Yossi a,"b" 881       54.25
+ 143  Maya עולם 164          63.5
+ 144  null                   null
+ 145  עולם Haifa 736         82.0
+ 146  café café 25          91.25
+ 147   Maya 316             100.5
+ 148  a,"b" Tel Aviv 609   109.75
+ 149  Haifa  904            119.0
+ 150  Tel Aviv שלום 201    128.25
+ 151  Dana Dana 500         137.5
+ 152  Yossi a,"b" 801      146.75
+ 153  Maya עולם 104         156.0
+ 154  שלום Yossi 409       165.25
+ 155  null                  174.5
+ 156  café café 25         183.75
+ 157   Maya 336              null
+ 158  a,"b" Tel Aviv 649   202.25
+ 159  Haifa  964            211.5
+ 160  Tel Aviv שלום 281    220.75
+ 161  Dana Dana 600         230.0
+ 162  Yossi a,"b" 921      239.25
+ 163  Maya עולם 244         248.5
+ 164  שלום Yossi 569       257.75
+ 165  עולם Haifa 896        267.0
+ 166  null                 276.25
+ 167   Maya 556             285.5
+ 168  a,"b" Tel Aviv 889   294.75
+ 169  Haifa  224            304.0
+ 170  Tel Aviv שלום 561      null
+ 171  Dana Dana 900         322.5
+ 172  Yossi a,"b" 241      331.75
+ 173  Maya עולם 584         341.0
+ 174  שלום Yossi 929       350.25
+ 175  עולם Haifa 276        359.5
+ 176  café café 625        368.75
+ 177  null                  378.0
+ 178  a,"b" Tel Aviv 329   387.25
+ 179  Haifa  684            396.5
+ 180  Tel Aviv שלום 41     405.75
+ 181  Dana Dana 400         415.0
+ 182  Yossi a,"b" 761      424.25
+ 183  Maya עולם 124          null
+ 184  שלום Yossi 489       442.75
+ 185  עולם Haifa 856        452.0
+ 186  café café 225        461.25
+ 187   Maya 596             470.5
+ 188  null                 479.75
+ 189  Haifa  344            489.0
+ 190  Tel Aviv שלום 721    498.25
+ 191  Dana Dana 100         507.5
+ 192  Yossi a,"b" 481      516.75
+ 193  Maya עולם 864         526.0
+ 194  שלום Yossi 249       535.25
+ 195  עולם Haifa 636        544.5
+ 196  café café 25           null
+ 197   Maya 416             563.0
+ 198  a,"b" Tel Aviv 809   572.25
+ 199  null                  581.5
+ 200  Tel Aviv שלום 601    590.75
+ 201  Dana Dana 0           600.0
+ 202  Yossi a,"b" 401      609.25
+ 203  Maya עולם 804         618.5
+ 204  שלום Yossi 209       627.75
+ 205  עולם Haifa 616        637.0
+ 206  café café 25         646.25
+ 207   Maya 436             655.5
+ 208  a,"b" Tel Aviv 849   664.75
+ 209  Haifa  264             null
+ 210  null                 683.25
+ 211  Dana Dana 100         692.5
+ 212  Yossi a,"b" 521      701.75
+ 213  Maya עולם 944         711.0
+ 214  שלום Yossi 369       720.25
+ 215  עולם Haifa 796        729.5
+ 216  café café 225        738.75
+ 217   Maya 656             748.0
+ 218  a,"b" Tel Aviv 89    757.25
+ 219  Haifa  524            766.5
+ 220  Tel Aviv שלום 961    775.75
+ 221  null                  785.0
+ 222  Yossi a,"b" 841        null
+ 223  Maya עולם 284         803.5
+ 224  שלום Yossi 729       812.75
+ 225  עולם Haifa 176        822.0
+ 226  café café 625        831.25
+ 227   Maya 76              840.5
+ 228  a,"b" Tel Aviv 529   849.75
+ 229  Haifa  984            859.0
+ 230  Tel Aviv שלום 441    868.25
+ 231  Dana Dana 900         877.5
+ 232  null                 886.75
+ 233  Maya עולם 824         896.0
+ 234  שלום Yossi 289       905.25
+ 235  עולם Haifa 756         null
+ 236  café café 225        923.75
+ 237   Maya 696             933.0
+ 238  a,"b" Tel Aviv 169   942.25
+ 239  Haifa  644            951.5
+ 240  Tel Aviv שלום 121    960.75
+ 241  Dana Dana 600         970.0
+ 242  Yossi a,"b" 81       979.25
+ 243  null                  988.5
+ 244  שלום Yossi 49        997.75
+ 245  עולם Haifa 536       1007.0
+ 246  café café 25        1016.25
+ 247   Maya 516            1025.5
+ 248  a,"b" Tel Aviv 9       null
+ 249  Haifa  504           1044.0
+ 250  Tel Aviv שלום 1     1053.25
+ 251  Dana Dana 500        1062.5
+ 252  Yossi a,"b" 1       1071.75
+ 253  Maya עולם 504        1081.0
+ 254  null                1090.25
+ 255  עולם Haifa 516       1099.5
+ 256  café café 25        1108.75
+ 257   Maya 536            1118.0
+ 258  a,"b" Tel Aviv 49   1127.25
+ 259  Haifa  564           1136.5
+ 260  Tel Aviv שלום 81    1145.75
+ 261  Dana Dana 600          null
+ 262  Yossi a,"b" 121     1164.25
+ 263  Maya עולם 644        1173.5
+ 264  שלום Yossi 169      1182.75
+ 265  null                 1192.0
+ 266  café café 225       1201.25
+ 267   Maya 756            1210.5
+ 268  a,"b" Tel Aviv 289  1219.75
+ 269  Haifa  824           1229.0
+ 270  Tel Aviv שלום 361   1238.25
+ 271  Dana Dana 900        1247.5
+ 272  Yossi a,"b" 441        6.75
+ 273  Maya עולם 984          16.0
+ 274  שלום Yossi 529         null
+ 275  עולם Haifa 76          34.5
+ 276  null                  43.75
+ 277   Maya 176              53.0
+ 278  a,"b" Tel Aviv 729    62.25
+ 279  Haifa  284             71.5
+ 280  Tel Aviv שלום 841     80.75
+ 281  Dana Dana 400          90.0
+ 282  Yossi a,"b" 961       99.25
+ 283  Maya עולם 524         108.5
+ 284  שלום Yossi 89        117.75
+ 285  עולם Haifa 656        127.0
+ 286  café café 225        136.25
+ 287  null                   null
+ 288  a,"b" Tel Aviv 369   154.75
+ 289  Haifa  944            164.0
+ 290  Tel Aviv שלום 521    173.25
+ 291  Dana Dana 100         182.5
+ 292  Yossi a,"b" 681      191.75
+ 293  Maya עולם 264         201.0
+ 294  שלום Yossi 849       210.25
+ 295  עולם Haifa 436        219.5
+ 296  café café 25         228.75
+ 297   Maya 616             238.0
+ 298  null                 247.25
+ 299  Haifa  804            256.5
+ 300  Tel Aviv שלום 401      null
+ 301  Dana Dana 0           275.0
+ 302  Yossi a,"b" 601      284.25
+ 303  Maya עולם 204         293.5
+ 304  שלום Yossi 809       302.75
+ 305  עולם Haifa 416        312.0
+ 306  café café 25         321.25
+ 307   Maya 636             330.5
+ 308  a,"b" Tel Aviv 249   339.75
+ 309  null                  349.0
+ 310  Tel Aviv שלום 481    358.25
+ 311  Dana Dana 100         367.5
+ 312  Yossi a,"b" 721      376.75
+ 313  Maya עולם 344          null
+ 314  שלום Yossi 969       395.25
+ 315  עולם Haifa 596        404.5
+ 316  café café 225        413.75
+ 317   Maya 856             423.0
+ 318  a,"b" Tel Aviv 489   432.25
+ 319  Haifa  124            441.5
+ 320  null                 450.75
+ 321  Dana Dana 400         460.0
+ 322  Yossi a,"b" 41       469.25
+ 323  Maya עולם 684         478.5
+ 324  שלום Yossi 329       487.75
+ 325  עולם Haifa 976        497.0
+ 326  café café 625          null
+ 327   Maya 276             515.5
+ 328  a,"b" Tel Aviv 929   524.75
+ 329  Haifa  584            534.0
+ 330  Tel Aviv שלום 241    543.25
+ 331  null                  552.5
+ 332  Yossi a,"b" 561      561.75
+ 333  Maya עולם 224         571.0
+ 334  שלום Yossi 889       580.25
+ 335  עולם Haifa 556        589.5
+ 336  café café 225        598.75
+ 337   Maya 896             608.0
+ 338  a,"b" Tel Aviv 569   617.25
+ 339  Haifa  244             null
+ 340  Tel Aviv שלום 921    635.75
+ 341  Dana Dana 600         645.0
+ 342  null                 654.25
+ 343  Maya עולם 964         663.5
+ 344  שלום Yossi 649       672.75
+ 345  עולם Haifa 336        682.0
+ 346  café café 25         691.25
+ 347   Maya 716             700.5
+ 348  a,"b" Tel Aviv 409   709.75
+ 349  Haifa  104            719.0
+ 350  Tel Aviv שלום 801    728.25
+ 351  Dana Dana 500         737.5
+ 352  Yossi a,"b" 201        null
+ 353  null                  756.0
+ 354  שלום Yossi 609       765.25
+ 355  עולם Haifa 316        774.5
+ 356  café café 25         783.75
+ 357   Maya 736             793.0
+ 358  a,"b" Tel Aviv 449   802.25
+ 359  Haifa  164            811.5
+ 360  Tel Aviv שלום 881    820.75
+ 361  Dana Dana 600         830.0
+ 362  Yossi a,"b" 321      839.25
+ 363  Maya עולם 44          848.5
+ 364  null                 857.75
+ 365  עולם Haifa 496         null
+ 366  café café 225        876.25
+ 367   Maya 956             885.5
+ 368  a,"b" Tel Aviv 689   894.75
+ 369  Haifa  424            904.0
+ 370  Tel Aviv שלום 161    913.25
+ 371  Dana Dana 900         922.5
+ 372  Yossi a,"b" 641      931.75
+ 373  Maya עולם 384         941.0
+ 374  שלום Yossi 129       950.25
+ 375  null                  959.5
+ 376  café café 625        968.75
+ 377   Maya 376             978.0
+ 378  a,"b" Tel Aviv 129     null
+ 379  Haifa  884            996.5
+ 380  Tel Aviv שלום 641   1005.75
+ 381  Dana Dana 400        1015.0
+ 382  Yossi a,"b" 161     1024.25
+ 383  Maya עולם 924        1033.5
+ 384  שלום Yossi 689      1042.75
+ 385  עולם Haifa 456       1052.0
+ 386  null                1061.25
+ 387   Maya 996            1070.5
+ 388  a,"b" Tel Aviv 769  1079.75
+ 389  Haifa  544           1089.0
+ 390  Tel Aviv שלום 321   1098.25
+ 391  Dana Dana 100          null
+ 392  Yossi a,"b" 881     1116.75
+ 393  Maya עולם 664        1126.0
+ 394  שלום Yossi 449      1135.25
+ 395  עולם Haifa 236       1144.5
+ 396  café café 25        1153.75
+ 397  null                 1163.0
+ 398  a,"b" Tel Aviv 609  1172.25
+ 399  Haifa  404           1181.5
+ 400  Tel Aviv שלום 201   1190.75
+ 401  Dana Dana 0          1200.0
+ 402  Yossi a,"b" 801     1209.25
+ 403  Maya עולם 604        1218.5
+ 404  שלום Yossi 409         null
+ 405  עולם Haifa 216       1237.0
+ 406  café café 25        1246.25
+ 407   Maya 836               5.5
+ 408  null                  14.75
+ 409  Haifa  464             24.0
+ 410  Tel Aviv שלום 281     33.25
+ 411  Dana Dana 100          42.5
+ 412  Yossi a,"b" 921       51.75
+ 413  Maya עולם 744          61.0
+ 414  שלום Yossi 569        70.25
+ 415  עולם Haifa 396         79.5
+ 416  café café 225         88.75
+ 417   Maya 56               null
+ 418  a,"b" Tel Aviv 889   107.25
+ 419  null                  116.5
+ 420  Tel Aviv שלום 561    125.75
+ 421  Dana Dana 400         135.0
+ 422  Yossi a,"b" 241      144.25
+ 423  Maya עולם 84          153.5
+ 424  שלום Yossi 929       162.75
+ 425  עולם Haifa 776        172.0
+ 426  café café 625        181.25
+ 427   Maya 476             190.5
+ 428  a,"b" Tel Aviv 329   199.75
+ 429  Haifa  184            209.0
+ 430  null                   null
+ 431  Dana Dana 900         227.5
+ 432  Yossi a,"b" 761      236.75
+ 433  Maya עולם 624         246.0
+ 434  שלום Yossi 489       255.25
+ 435  עולם Haifa 356        264.5
+ 436  café café 225        273.75
+ 437   Maya 96              283.0
+ 438  a,"b" Tel Aviv 969   292.25
+ 439  Haifa  844            301.5
+ 440  Tel Aviv שלום 721    310.75
+ 441  null                  320.0
+ 442  Yossi a,"b" 481      329.25
+ 443  Maya עולם 364          null
+ 444  שלום Yossi 249       347.75
+ 445  עולם Haifa 136        357.0
+ 446  café café 25         366.25
+ 447   Maya 916             375.5
+ 448  a,"b" Tel Aviv 809   384.75
+ 449  Haifa  704            394.0
+ 450  Tel Aviv שלום 601    403.25
+ 451  Dana Dana 500         412.5
+ 452  null                 421.75
+ 453  Maya עולם 304         431.0
+ 454  שלום Yossi 209       440.25
+ 455  עולם Haifa 116        449.5
+ 456  café café 25           null
+ 457   Maya 936             468.0
+ 458  a,"b" Tel Aviv 849   477.25
+ 459  Haifa  764            486.5
+ 460  Tel Aviv שלום 681    495.75
+ 461  Dana Dana 600         505.0
+ 462  Yossi a,"b" 521      514.25
+ 463  null                  523.5
+ 464  שלום Yossi 369       532.75
+ 465  עולם Haifa 296        542.0
+ 466  café café 225        551.25
+ 467   Maya 156             560.5
+ 468  a,"b" Tel Aviv 89    569.75
+ 469  Haifa  24              null
+ 470  Tel Aviv שלום 961    588.25
+ 471  Dana Dana 900         597.5
+ 472  Yossi a,"b" 841      606.75
+ 473  Maya עולם 784         616.0
+ 474  null                 625.25
+ 475  עולם Haifa 676        634.5
+ 476  café café 625        643.75
+ 477   Maya 576             653.0
+ 478  a,"b" Tel Aviv 529   662.25
+ 479  Haifa  484            671.5
+ 480  Tel Aviv שלום 441    680.75
+ 481  Dana Dana 400         690.0
+ 482  Yossi a,"b" 361        null
+ 483  Maya עולם 324         708.5
+ 484  שלום Yossi 289       717.75
+ 485  null                  727.0
+ 486  café café 225        736.25
+ 487   Maya 196             745.5
+ 488  a,"b" Tel Aviv 169   754.75
+ 489  Haifa  144            764.0
+ 490  Tel Aviv שלום 121    773.25
+ 491  Dana Dana 100         782.5
+ 492  Yossi a,"b" 81       791.75
+ 493  Maya עולם 64          801.0
+ 494  שלום Yossi 49        810.25
+ 495  עולם Haifa 36          null
+ 496  null                 828.75
+ 497   Maya 16              838.0
+ 498  a,"b" Tel Aviv 9     847.25
+ 499  Haifa  4              856.5
+ 500  Tel Aviv שלום 1      865.75
+ 501  Dana Dana 0           875.0
+ 502  Yossi a,"b" 1        884.25
+ 503  Maya עולם 4           893.5
+ 504  שלום Yossi 9         902.75
+ 505  עולם Haifa 16         912.0
+ 506  café café 25         921.25
+ 507  null                  930.5
+ 508  a,"b" Tel Aviv 49      null
+ 509  Haifa  64             949.0
+ 510  Tel Aviv שלום 81     958.25
+ 511  Dana Dana 100         967.5
+ 512  Yossi a,"b" 121      976.75
+ 513  Maya עולם 144         986.0
+ 514  שלום Yossi 169       995.25
+ 515  עולם Haifa 196       1004.5
+ 516  café café 225       1013.75
+ 517   Maya 256            1023.0
+ 518  null                1032.25
+ 519  Haifa  324           1041.5
+ 520  Tel Aviv שלום 361   1050.75
+ 521  Dana Dana 400          null
+ 522  Yossi a,"b" 441     1069.25
+ 523  Maya עולם 484        1078.5
+ 524  שלום Yossi 529      1087.75
+ 525  עולם Haifa 576       1097.0
+ 526  café café 625       1106.25
+ 527   Maya 676            1115.5
+ 528  a,"b" Tel Aviv 729  1124.75
+ 529  null                 1134.0
+ 530  Tel Aviv שלום 841   1143.25
+ 531  Dana Dana 900        1152.5
+ 532  Yossi a,"b" 961     1161.75
+ 533  Maya עולם 24         1171.0
+ 534  שלום Yossi 89          null
+ 535  עולם Haifa 156       1189.5
+ 536  café café 225       1198.75
+ 537   Maya 296            1208.0
+ 538  a,"b" Tel Aviv 369  1217.25
+ 539  Haifa  444           1226.5
+ 540  null                1235.75
+ 541  Dana Dana 600        1245.0
+ 542  Yossi a,"b" 681        4.25
+ 543  Maya עולם 764          13.5
+ 544  שלום Yossi 849        22.75
+ 545  עולם Haifa 936         32.0
+ 546  café café 25          41.25
+ 547   Maya 116              null
+ 548  a,"b" Tel Aviv 209    59.75
+ 549  Haifa  304             69.0
+ 550  Tel Aviv שלום 401     78.25
+ 551  null                   87.5
+ 552  Yossi a,"b" 601       96.75
+ 553  Maya עולם 704         106.0
+ 554  שלום Yossi 809       115.25
+ 555  עולם Haifa 916        124.5
+ 556  café café 25         133.75
+ 557   Maya 136             143.0
+ 558  a,"b" Tel Aviv 249   152.25
+ 559  Haifa  364            161.5
+ 560  Tel Aviv שלום 481      null
+ 561  Dana Dana 600         180.0
+ 562  null                 189.25
+ 563  Maya עולם 844         198.5
+ 564  שלום Yossi 969       207.75
+ 565  עולם Haifa 96         217.0
+ 566  café café 225        226.25
+ 567   Maya 356             235.5
+ 568  a,"b" Tel Aviv 489   244.75
+ 569  Haifa  624            254.0
+ 570  Tel Aviv שלום 761    263.25
+ 571  Dana Dana 900         272.5
+ 572  Yossi a,"b" 41       281.75
+ 573  null                   null
+ 574  שלום Yossi 329       300.25
+ 575  עולם Haifa 476        309.5
+ 576  café café 625        318.75
+ 577   Maya 776             328.0
+ 578  a,"b" Tel Aviv 929   337.25
+ 579  Haifa  84             346.5
+ 580  Tel Aviv שלום 241    355.75
+ 581  Dana Dana 400         365.0
+ 582  Yossi a,"b" 561      374.25
+ 583  Maya עולם 724         383.5
+ 584  null                 392.75
+ 585  עולם Haifa 56         402.0
+ 586  café café 225          null
+ 587   Maya 396             420.5
+ 588  a,"b" Tel Aviv 569   429.75
+ 589  Haifa  744            439.0
+ 590  Tel Aviv שלום 921    448.25
+ 591  Dana Dana 100         457.5
+ 592  Yossi a,"b" 281      466.75
+ 593  Maya עולם 464         476.0
+ 594  שלום Yossi 649       485.25
+ 595  null                  494.5
+ 596  café café 25         503.75
+ 597   Maya 216             513.0
+ 598  a,"b" Tel Aviv 409   522.25
+ 599  Haifa  604             null
+ 600  Tel Aviv שלום 801    540.75
+ 601  Dana Dana 0           550.0
+ 602  Yossi a,"b" 201      559.25
+ 603  Maya עולם 404         568.5
+ 604  שלום Yossi 609       577.75
+ 605  עולם Haifa 816        587.0
+ 606  null                 596.25
+ 607   Maya 236             605.5
+ 608  a,"b" Tel Aviv 449   614.75
+ 609  Haifa  664            624.0
+ 610  Tel Aviv שלום 881    633.25
+ 611  Dana Dana 100         642.5
+ 612  Yossi a,"b" 321        null
+ 613  Maya עולם 544         661.0
+ 614  שלום Yossi 769       670.25
+ 615  עולם Haifa 996        679.5
+ 616  café café 225        688.75
+ 617  null                  698.0
+ 618  a,"b" Tel Aviv 689   707.25
+ 619  Haifa  924            716.5
+ 620  Tel Aviv שלום 161    725.75
+ 621  Dana Dana 400         735.0
+ 622  Yossi a,"b" 641      744.25
+ 623  Maya עולם 884         753.5
+ 624  שלום Yossi 129       762.75
+ 625  עולם Haifa 376         null
+ 626  café café 625        781.25
+ 627   Maya 876             790.5
+ 628  null                 799.75
+ 629  Haifa  384            809.0
+ 630  Tel Aviv שלום 641    818.25
+ 631  Dana Dana 900         827.5
+ 632  Yossi a,"b" 161      836.75
+ 633  Maya עולם 424         846.0
+ 634  שלום Yossi 689       855.25
+ 635  עולם Haifa 956        864.5
+ 636  café café 225        873.75
+ 637   Maya 496             883.0
+ 638  a,"b" Tel Aviv 769     null
+ 639  null                  901.5
+ 640  Tel Aviv שלום 321    910.75
+ 641  Dana Dana 600         920.0
+ 642  Yossi a,"b" 881      929.25
+ 643  Maya עולם 164         938.5
+ 644  שלום Yossi 449       947.75
+ 645  עולם Haifa 736        957.0
+ 646  café café 25         966.25
+ 647   Maya 316             975.5
+ 648  a,"b" Tel Aviv 609   984.75
+ 649  Haifa  904            994.0
+ 650  null                1003.25
+ 651  Dana Dana 500          null
+ 652  Yossi a,"b" 801     1021.75
+ 653  Maya עולם 104        1031.0
+ 654  שלום Yossi 409      1040.25
+ 655  עולם Haifa 716       1049.5
+ 656  café café 25        1058.75
+ 657   Maya 336            1068.0
+ 658  a,"b" Tel Aviv 649  1077.25
+ 659  Haifa  964           1086.5
+ 660  Tel Aviv שלום 281   1095.75
+ 661  null                 1105.0
+ 662  Yossi a,"b" 921     1114.25
+ 663  Maya עולם 244        1123.5
+ 664  שלום Yossi 569         null
+ 665  עולם Haifa 896       1142.0
+ 666  café café 225       1151.25
+ 667   Maya 556            1160.5
+ 668  a,"b" Tel Aviv 889  1169.75
+ 669  Haifa  224           1179.0
+ 670  Tel Aviv שלום 561   1188.25
+ 671  Dana Dana 900        1197.5
+ 672  null                1206.75
+ 673  Maya עולם 584        1216.0
+ 674  שלום Yossi 929      1225.25
+ 675  עולם Haifa 276       1234.5
+ 676  café café 625       1243.75
+ 677   Maya 976              null
+ 678  a,"b" Tel Aviv 329    12.25
+ 679  Haifa  684             21.5
+ 680  Tel Aviv שלום 41      30.75
+ 681  Dana Dana 400          40.0
+ 682  Yossi a,"b" 761       49.25
+ 683  null                   58.5
+ 684  שלום Yossi 489        67.75
+ 685  עולם Haifa 856         77.0
+ 686  café café 225         86.25
+ 687   Maya 596              95.5
+ 688  a,"b" Tel Aviv 969   104.75
+ 689  Haifa  344            114.0
+ 690  Tel Aviv שלום 721      null
+ 691  Dana Dana 100         132.5
+ 692  Yossi a,"b" 481      141.75
+ 693  Maya עולם 864         151.0
+ 694  null                 160.25
+ 695  עולם Haifa 636        169.5
+ 696  café café 25         178.75
+ 697   Maya 416             188.0
+ 698  a,"b" Tel Aviv 809   197.25
+ 699  Haifa  204            206.5
+ 700  Tel Aviv שלום 601    215.75
+ 701  Dana Dana 0           225.0
+ 702  Yossi a,"b" 401      234.25
+ 703  Maya עולם 804          null
+ 704  שלום Yossi 209       252.75
+ 705  null                  262.0
+ 706  café café 25         271.25
+ 707   Maya 436             280.5
+ 708  a,"b" Tel Aviv 849   289.75
+ 709  Haifa  264            299.0
+ 710  Tel Aviv שלום 681    308.25
+ 711  Dana Dana 100         317.5
+ 712  Yossi a,"b" 521      326.75
+ 713  Maya עולם 944         336.0
+ 714  שלום Yossi 369       345.25
+ 715  עולם Haifa 796        354.5
+ 716  null                   null
+ 717   Maya 656             373.0
+ 718  a,"b" Tel Aviv 89    382.25
+ 719  Haifa  524            391.5
+ 720  Tel Aviv שלום 961    400.75
+ 721  Dana Dana 400         410.0
+ 722  Yossi a,"b" 841      419.25
+ 723  Maya עולם 284         428.5
+ 724  שלום Yossi 729       437.75
+ 725  עולם Haifa 176        447.0
+ 726  café café 625        456.25
+ 727  null                  465.5
+ 728  a,"b" Tel Aviv 529   474.75
+ 729  Haifa  984             null
+ 730  Tel Aviv שלום 441    493.25
+ 731  Dana Dana 900         502.5
+ 732  Yossi a,"b" 361      511.75
+ 733  Maya עולם 824         521.0
+ 734  שלום Yossi 289       530.25
+ 735  עולם Haifa 756        539.5
+ 736  café café 225        548.75
+ 737   Maya 696             558.0
+ 738  null                 567.25
+ 739  Haifa  644            576.5
+ 740  Tel Aviv שלום 121    585.75
+ 741  Dana Dana 600         595.0
+ 742  Yossi a,"b" 81         null
+ 743  Maya עולם 564         613.5
+ 744  שלום Yossi 49        622.75
+ 745  עולם Haifa 536        632.0
+ 746  café café 25         641.25
+ 747   Maya 516             650.5
+ 748  a,"b" Tel Aviv 9     659.75
+ 749  null                  669.0
+ 750  Tel Aviv שלום 1      678.25
+ 751  Dana Dana 500         687.5
+ 752  Yossi a,"b" 1        696.75
+ 753  Maya עולם 504         706.0
+ 754  שלום Yossi 9         715.25
+ 755  עולם Haifa 516         null
+ 756  café café 25         733.75
+ 757   Maya 536             743.0
+ 758  a,"b" Tel Aviv 49    752.25
+ 759  Haifa  564            761.5
+ 760  null                 770.75
+ 761  Dana Dana 600         780.0
+ 762  Yossi a,"b" 121      789.25
+ 763  Maya עולם 644         798.5
+ 764  שלום Yossi 169       807.75
+ 765  עולם Haifa 696        817.0
+ 766  café café 225        826.25
+ 767   Maya 756             835.5
+ 768  a,"b" Tel Aviv 289     null
+ 769  Haifa  824            854.0
+ 770  Tel Aviv שלום 361    863.25
+ 771  null                  872.5
+ 772  Yossi a,"b" 441      881.75
+ 773  Maya עולם 984         891.0
+ 774  שלום Yossi 529       900.25
+ 775  עולם Haifa 76         909.5
+ 776  café café 625        918.75
+ 777   Maya 176             928.0
+ 778  a,"b" Tel Aviv 729   937.25
+ 779  Haifa  284            946.5
+ 780  Tel Aviv שלום 841    955.75
+ 781  Dana Dana 400          null
+ 782  null                 974.25
+ 783  Maya עולם 524         983.5
+ 784  שלום Yossi 89        992.75
+ 785  עולם Haifa 656       1002.0
+ 786  café café 225       1011.25
+ 787   Maya 796            1020.5
+ 788  a,"b" Tel Aviv 369  1029.75
+ 789  Haifa  944           1039.0
+ 790  Tel Aviv שלום 521   1048.25
+ 791  Dana Dana 100        1057.5
+ 792  Yossi a,"b" 681     1066.75
+ 793  null                 1076.0
+ 794  שלום Yossi 849         null
+ 795  עולם Haifa 436       1094.5
+ 796  café café 25        1103.75
+ 797   Maya 616            1113.0
+ 798  a,"b" Tel Aviv 209  1122.25
+ 799  Haifa  804           1131.5
+ 800  Tel Aviv שלום 401   1140.75
+ 801  Dana Dana 0          1150.0
+ 802  Yossi a,"b" 601     1159.25
+ 803  Maya עולם 204        1168.5
+ 804  null                1177.75
+ 805  עולם Haifa 416       1187.0
+ 806  café café 25        1196.25
+ 807   Maya 636              null
+ 808  a,"b" Tel Aviv 249  1214.75
+ 809  Haifa  864           1224.0
+ 810  Tel Aviv שלום 481   1233.25
+ 811  Dana Dana 100        1242.5
+ 812  Yossi a,"b" 721        1.75
+ 813  Maya עולם 344          11.0
+ 814  שלום Yossi 969        20.25
+ 815  null                   29.5
+ 816  café café 225         38.75
+ 817   Maya 856              48.0
+ 818  a,"b" Tel Aviv 489    57.25
+ 819  Haifa  124             66.5
+ 820  Tel Aviv שלום 761      null
+ 821  Dana Dana 400          85.0
+ 822  Yossi a,"b" 41        94.25
+ 823  Maya עולם 684         103.5
+ 824  שלום Yossi 329       112.75
+ 825  עולם Haifa 976        122.0
+ 826  null                 131.25
+ 827   Maya 276             140.5
+ 828  a,"b" Tel Aviv 929   149.75
+ 829  Haifa  584            159.0
+ 830  Tel Aviv שלום 241    168.25
+ 831  Dana Dana 900         177.5
+ 832  Yossi a,"b" 561      186.75
+ 833  Maya עולם 224          null
+ 834  שלום Yossi 889       205.25
+ 835  עולם Haifa 556        214.5
+ 836  café café 225        223.75
+ 837  null                  233.0
+ 838  a,"b" Tel Aviv 569   242.25
+ 839  Haifa  244            251.5
+ 840  Tel Aviv שלום 921    260.75
+ 841  Dana Dana 600         270.0
+ 842  Yossi a,"b" 281      279.25
+ 843  Maya עולם 964         288.5
+ 844  שלום Yossi 649       297.75
+ 845  עולם Haifa 336        307.0
+ 846  café café 25           null
+ 847   Maya 716             325.5
+ 848  null                 334.75
+ 849  Haifa  104            344.0
+ 850  Tel Aviv שלום 801    353.25
+ 851  Dana Dana 500         362.5
+ 852  Yossi a,"b" 201      371.75
+ 853  Maya עולם 904         381.0
+ 854  שלום Yossi 609       390.25
+ 855  עולם Haifa 316        399.5
+ 856  café café 25         408.75
+ 857   Maya 736             418.0
+ 858  a,"b" Tel Aviv 449   427.25
+ 859  null                   null
+ 860  Tel Aviv שלום 881    445.75
+ 861  Dana Dana 600         455.0
+ 862  Yossi a,"b" 321      464.25
+ 863  Maya עולם 44          473.5
+ 864  שלום Yossi 769       482.75
+ 865  עולם Haifa 496        492.0
+ 866  café café 225        501.25
+ 867   Maya 956             510.5
+ 868  a,"b" Tel Aviv 689   519.75
+ 869  Haifa  424            529.0
+ 870  null                 538.25
+ 871  Dana Dana 900         547.5
+ 872  Yossi a,"b" 641        null
+ 873  Maya עולם 384         566.0
+ 874  שלום Yossi 129       575.25
+ 875  עולם Haifa 876        584.5
+ 876  café café 625        593.75
+ 877   Maya 376             603.0
+ 878  a,"b" Tel Aviv 129   612.25
+ 879  Haifa  884            621.5
+ 880  Tel Aviv שלום 641    630.75
+ 881  null                  640.0
+ 882  Yossi a,"b" 161      649.25
+ 883  Maya עולם 924         658.5
+ 884  שלום Yossi 689       667.75
+ 885  עולם Haifa 456         null
+ 886  café café 225        686.25
+ 887   Maya 996             695.5
+ 888  a,"b" Tel Aviv 769   704.75
+ 889  Haifa  544            714.0
+ 890  Tel Aviv שלום 321    723.25
+ 891  Dana Dana 100         732.5
+ 892  null                 741.75
+ 893  Maya עולם 664         751.0
+ 894  שלום Yossi 449       760.25
+ 895  עולם Haifa 236        769.5
+ 896  café café 25         778.75
+ 897   Maya 816             788.0
+ 898  a,"b" Tel Aviv 609     null
+ 899  Haifa  404            806.5
+ 900  Tel Aviv שלום 201    815.75
+ 901  Dana Dana 0           825.0
+ 902  Yossi a,"b" 801      834.25
+ 903  null                  843.5
+ 904  שלום Yossi 409       852.75
+ 905  עולם Haifa 216        862.0
+ 906  café café 25         871.25
+ 907   Maya 836             880.5
+ 908  a,"b" Tel Aviv 649   889.75
+ 909  Haifa  464            899.0
+ 910  Tel Aviv שלום 281    908.25
+ 911  Dana Dana 100          null
+ 912  Yossi a,"b" 921      926.75
+ 913  Maya עולם 744         936.0
+ 914  null                 945.25
+ 915  עולם Haifa 396        954.5
+ 916  café café 225        963.75
+ 917   Maya 56              973.0
+ 918  a,"b" Tel Aviv 889   982.25
+ 919  Haifa  724            991.5
+ 920  Tel Aviv שלום 561   1000.75
+ 921  Dana Dana 400        1010.0
+ 922  Yossi a,"b" 241     1019.25
+ 923  Maya עולם 84         1028.5
+ 924  שלום Yossi 929         null
+ 925  null                 1047.0
+ 926  café café 625       1056.25
+ 927   Maya 476            1065.5
+ 928  a,"b" Tel Aviv 329  1074.75
+ 929  Haifa  184           1084.0
+ 930  Tel Aviv שלום 41    1093.25
+ 931  Dana Dana 900        1102.5
+ 932  Yossi a,"b" 761     1111.75
+ 933  Maya עולם 624        1121.0
+ 934  שלום Yossi 489      1130.25
+ 935  עולם Haifa 356       1139.5
+ 936  null                1148.75
+ 937   Maya 96               null
+ 938  a,"b" Tel Aviv 969  1167.25
+ 939  Haifa  844           1176.5
+ 940  Tel Aviv שלום 721   1185.75
+ 941  Dana Dana 600        1195.0
+ 942  Yossi a,"b" 481     1204.25
+ 943  Maya עולם 364        1213.5
+ 944  שלום Yossi 249      1222.75
+ 945  עולם Haifa 136       1232.0
+ 946  café café 25        1241.25
+ 947  null                    0.5
+ 948  a,"b" Tel Aviv 809     9.75
+ 949  Haifa  704             19.0
+ 950  Tel Aviv שלום 601      null
+ 951  Dana Dana 500          37.5
+ 952  Yossi a,"b" 401       46.75
+ 953  Maya עולם 304          56.0
+ 954  שלום Yossi 209        65.25
+ 955  עולם Haifa 116         74.5
+ 956  café café 25          83.75
+ 957   Maya 936              93.0
+ 958  null                 102.25
+ 959  Haifa  764            111.5
+ 960  Tel Aviv שלום 681    120.75
+ 961  Dana Dana 600         130.0
+ 962  Yossi a,"b" 521      139.25
+ 963  Maya עולם 444          null
+ 964  שלום Yossi 369       157.75
+ 965  עולם Haifa 296        167.0
+ 966  café café 225        176.25
+ 967   Maya 156             185.5
+ 968  a,"b" Tel Aviv 89    194.75
+ 969  null                  204.0
+ 970  Tel Aviv שלום 961    213.25
+ 971  Dana Dana 900         222.5
+ 972  Yossi a,"b" 841      231.75
+ 973  Maya עולם 784         241.0
+ 974  שלום Yossi 729       250.25
+ 975  עולם Haifa 676        259.5
+ 976  café café 625          null
+ 977   Maya 576             278.0
+ 978  a,"b" Tel Aviv 529   287.25
+ 979  Haifa  484            296.5
+ 980  null                 305.75
+ 981  Dana Dana 400         315.0
+ 982  Yossi a,"b" 361      324.25
+ 983  Maya עולם 324         333.5
+ 984  שלום Yossi 289       342.75
+ 985  עולם Haifa 256        352.0
+ 986  café café 225        361.25
+ 987   Maya 196             370.5
+ 988  a,"b" Tel Aviv 169   379.75
+ 989  Haifa  144             null
+ 990  Tel Aviv שלום 121    398.25
+ 991  null                  407.5
+ 992  Yossi a,"b" 81       416.75
+ 993  Maya עולם 64          426.0
+ 994  שלום Yossi 49        435.25
+ 995  עולם Haifa 36         444.5
+ 996  café café 25         453.75
+ 997   Maya 16              463.0
+ 998  a,"b" Tel Aviv 9     472.25
+ 999  Haifa  4              481.5
+1000  Tel Aviv שלום 1      490.75

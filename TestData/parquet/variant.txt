@@ -1,0 +1,18 @@
+variant.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         4
+Columns:      1
+Row groups:   1
+Compression:  Snappy
+Written by:   DuckDB version v2.0.1 (build 8d78114e90)
+
+Column  Type
+------  ----
+v       variant
+
+v
+---------------------------------------------
+{"a": 1, "b": "x", "c": [1, 2.5, null, true]}
+[1, "two", {"k": null}]
+null
+"text"

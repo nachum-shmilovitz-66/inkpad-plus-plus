@@ -17,6 +17,10 @@ final class Document {
     /// Edit › Read-Only: the user's own lock.
     var isReadOnlyByUser = false { didSet { applyReadOnly() } }
 
+    /// The text shows the table of a Parquet file (#23): read-only, and never saved into that file.
+    private(set) var isTable = false
+    var isReadOnly: Bool { isReadOnlyByUser || isTable }
+
     /// Called after anything the title or the status bar shows has changed.
     var onChange: (() -> Void)?
     /// The editor's notifications, with this document as their sender (two views, MAC-105).
@@ -74,6 +78,7 @@ final class Document {
         format = other.format
         diskSnapshot = other.diskSnapshot
         isMissingOnDisk = other.isMissingOnDisk
+        if isTable != other.isTable { isTable = other.isTable; applyReadOnly() }
         if language.name != other.language.name { applyLanguage(other.language) }
         changed()
     }
@@ -93,7 +98,7 @@ final class Document {
     /// An empty, untouched "new N": opening a file replaces it, as upstream.
     var isPristineUntitled: Bool { fileURL == nil && !isModified && view.send(SCI_GETLENGTH) == 0 }
     var displayName: String { TabTitle.displayName(url: fileURL, untitledNumber: untitledNumber) }
-    var tabLabel: String { TabTitle.tabLabel(displayName: displayName, isModified: isModified, isReadOnly: isReadOnlyByUser) }
+    var tabLabel: String { TabTitle.tabLabel(displayName: displayName, isModified: isModified, isReadOnly: isReadOnly) }
     var lineEnding: LineEnding { LineEnding(rawValue: view.send(SCI_GETEOLMODE)) ?? .lf }
     var text: String { String(decoding: view.utf8Bytes(), as: UTF8.self) }
     var caretPosition: Int { view.send(SCI_GETCURRENTPOS) }
@@ -104,17 +109,15 @@ final class Document {
     /// Reads `url` into the editor: its encoding detected, its line endings kept.
     func load(_ url: URL) throws {
         let scoped = beginScope(url)
-        let data: Data
+        let data: Data, loaded: TextFile.Loaded
         do {
-            data = try Self.coordinatedRead(url)
+            (data, loaded) = try Self.coordinatedLoad(url)
         } catch {
             if scoped { url.stopAccessingSecurityScopedResource() }
             throw error
         }
         releaseScope()
         if scoped { scopedURL = url }
-        let loaded = TextFile.decode(data)
-        let wasReadOnly = view.send(SCI_GETREADONLY) != 0
         view.send(SCI_SETREADONLY, 0)
         view.setUTF8Bytes(loaded.utf8)
         if let eol = loaded.lineEnding { view.send(SCI_SETEOLMODE, eol.rawValue) }
@@ -124,17 +127,19 @@ final class Document {
         view.send(SCI_SETFIRSTVISIBLELINE, 0)
         fileURL = url
         format = FileFormat(encoding: loaded.encoding)
-        applyLanguage(LanguageCatalog.shared.language(for: url, content: data))
+        isTable = loaded.isTable
+        applyLanguage(TextFile.language(for: url, content: data, isTable: isTable))
         isMissingOnDisk = false
         diskSnapshot = FileSnapshot.of(path: url.path)
         FileBookmarks.shared.remember(url)
         RecentFilesStore.shared.record(url)
-        if wasReadOnly { applyReadOnly() }
+        applyReadOnly()
         changed()
     }
 
     /// Writes the document in its encoding (byte-exact: TextFile.encode).
     func write(to url: URL) throws {
+        if isTable { try TextFile.checkTable(from: fileURL, to: url) }
         let data = try TextFile.encode(view.utf8Bytes(), as: format.encoding)
         let scoped = url != scopedURL && beginScope(url)
         do {
@@ -146,6 +151,7 @@ final class Document {
         format.markSaved()
         view.send(SCI_SETSAVEPOINT)
         isMissingOnDisk = false
+        if isTable { isTable = false; applyReadOnly() }  // now an ordinary text file
         diskSnapshot = FileSnapshot.of(path: url.path)  // our own write is the new baseline
         if url != fileURL {
             releaseScope()
@@ -266,7 +272,7 @@ final class Document {
     func exportCopy() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = fileURL?.lastPathComponent ?? suggestedNewFileURL(in: folder).lastPathComponent
+        let name = fileURL.map { isTable ? TextFile.tableName(for: $0) : $0.lastPathComponent } ?? suggestedNewFileURL(in: folder).lastPathComponent
         let url = folder.appendingPathComponent(name)
         try TextFile.encode(view.utf8Bytes(), as: format.encoding).write(to: url)
         return url
@@ -294,11 +300,11 @@ final class Document {
         scopedURL = nil
     }
 
-    static func coordinatedRead(_ url: URL) throws -> Data {
+    private static func coordinatedLoad(_ url: URL) throws -> (data: Data, loaded: TextFile.Loaded) {
         var coordinationError: NSError?
-        var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        var result: Result<(data: Data, loaded: TextFile.Loaded), Error> = .failure(CocoaError(.fileReadUnknown))
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
-            result = Result { try TextFile.read(readURL) }
+            result = Result { try TextFile.load(readURL) }
         }
         if let coordinationError { throw coordinationError }
         return try result.get()
@@ -331,7 +337,7 @@ final class Document {
     /// upstream's Encoding › Convert to …; throws, changing nothing, when the text cannot be
     /// represented in `target`.
     func convertEncoding(to target: TextEncoding) throws {
-        guard target != format.encoding else { return }
+        guard target != format.encoding, !isTable else { return }
         try format.convert(view.utf8Bytes(), to: target)
         changed()
     }
@@ -339,6 +345,7 @@ final class Document {
     /// upstream's EOL Conversion: every line ending rewritten as one undoable edit, and `target`
     /// what Return inserts from now on. The caret keeps its line and column.
     func convertLineEndings(to target: LineEnding) {
+        guard !isTable else { return }
         view.send(SCI_SETEOLMODE, target.rawValue)
         let old = view.utf8Bytes()
         let new = LineEnding.convert(old, to: target)
@@ -358,5 +365,5 @@ final class Document {
 
     func changed() { onChange?() }
 
-    func applyReadOnly() { view.send(SCI_SETREADONLY, isReadOnlyByUser ? 1 : 0) }
+    func applyReadOnly() { view.send(SCI_SETREADONLY, isReadOnly ? 1 : 0) }
 }

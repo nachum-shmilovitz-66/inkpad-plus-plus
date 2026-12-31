@@ -63,11 +63,14 @@ class Document(
     override var isClone: Boolean by mutableStateOf(false)
         private set
     private var locked by mutableStateOf(false)
+    /** The text of a Parquet file: read-only for as long as it is one. */
+    var isTable: Boolean by mutableStateOf(false)
+        private set
     override var isReadOnly: Boolean
-        get() = locked
+        get() = locked || isTable
         set(value) {
             view.finishComposing()
-            view.send(Sci.SCI_SETREADONLY, if (value) 1 else 0)
+            view.send(Sci.SCI_SETREADONLY, if (value || isTable) 1 else 0)
             locked = value
             twin?.locked = value
         }
@@ -138,6 +141,7 @@ class Document(
             twin = original
             original.twin = this
             locked = original.locked
+            isTable = original.isTable
             lineEnding = original.lineEnding
             language = original.language
         }
@@ -155,6 +159,7 @@ class Document(
         view.finishComposing()
         view.send(Sci.SCI_SETREADONLY, 0)
         view.setUtf8(loaded.utf8)
+        isTable = loaded.isTable
         lineEnding = loaded.lineEnding ?: look.newLineEnding
         this.uri = uri
         fileName = name
@@ -166,7 +171,7 @@ class Document(
         languageFrom(loaded.utf8)
         startClean()
         restoreViewport(0, 0)
-        if (locked) view.send(Sci.SCI_SETREADONLY, 1)
+        if (isReadOnly) view.send(Sci.SCI_SETREADONLY, 1)
         twin?.adoptState(this)
     }
 
@@ -184,6 +189,7 @@ class Document(
      */
     fun saved(target: Uri, name: String, encoding: TextEncoding, edits: Long, disk: FileSnapshot?, digest: ByteArray?) {
         val renamed = target != uri || name != fileName
+        if (isTable) endTable()   // an ordinary text file from now on
         uri = target
         fileName = name
         this.disk = disk
@@ -203,6 +209,7 @@ class Document(
      */
     fun restoreUnsaved(text: ByteArray, kept: UnsavedDocument) {
         restoredFrom = kept.id
+        if (isTable) keepWithoutFile()   // the file became a Parquet file meanwhile: the text stays apart from it
         val encoding = FileFormat.named(kept.encoding) ?: TextEncoding.Utf8
         val isFromFile = uri != null && !needsSaving
         if (isFromFile && encoding == format.encoding && text.contentEquals(view.utf8())) return
@@ -242,9 +249,22 @@ class Document(
 
     /** The user kept a file that is gone: saving writes it back. */
     fun keepWithoutFile() {
+        if (isTable) {
+            // A text of its own, without the address: saving must not make a Parquet file of it.
+            uri = null
+            fileName = fileName?.substringBeforeLast('.')?.ifEmpty { null }
+            disk = null
+            digest = null
+            endTable()
+        }
         needsSaving = true
         refresh()
         twin?.adoptState(this)
+    }
+
+    private fun endTable() {
+        isTable = false
+        isReadOnly = false
     }
 
     /** Text that belongs to no file (recovered, for example): unsaved. */
@@ -257,6 +277,7 @@ class Document(
 
     /** upstream's Encoding › Convert to ...; throws, changing nothing, when the text has characters that [target] lacks. */
     fun convertEncoding(target: TextEncoding) {
+        if (isTable) return
         view.finishComposing()
         owner.format.convert(view.utf8(), target)
         owner.refresh()
@@ -268,6 +289,7 @@ class Document(
      * from now on. The caret keeps its line and column.
      */
     fun convertLineEndings(target: LineEnding) {
+        if (isTable) return
         view.finishComposing()
         val old = view.utf8()
         val new = LineEnding.convert(old, target)
@@ -312,7 +334,7 @@ class Document(
     }
 
     private fun languageFrom(text: ByteArray) {
-        language = catalog.language(fileName, text, look.theme.userExtensions)
+        language = if (isTable) catalog.plainText else catalog.language(fileName, text, look.theme.userExtensions)
         applyLook()
         twin?.chooseLanguage(language)
     }
@@ -378,8 +400,8 @@ class Document(
             encoding = format.encoding.statusName,
             overtype = view.send(Sci.SCI_GETOVERTYPE) != 0L,
         )
-        canUndo = !locked && view.send(Sci.SCI_CANUNDO) != 0L
-        canRedo = !locked && view.send(Sci.SCI_CANREDO) != 0L
+        canUndo = !isReadOnly && view.send(Sci.SCI_CANUNDO) != 0L
+        canRedo = !isReadOnly && view.send(Sci.SCI_CANREDO) != 0L
         isModified = view.send(Sci.SCI_GETMODIFY) != 0L || format.isEncodingChanged || needsSaving
     }
 
@@ -403,6 +425,8 @@ class Document(
     private fun adoptState(other: Document) {
         uri = other.uri
         fileName = other.fileName
+        isTable = other.isTable
+        locked = other.locked
         format = other.format
         disk = other.disk
         digest = other.digest

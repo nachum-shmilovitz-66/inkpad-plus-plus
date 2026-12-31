@@ -71,7 +71,7 @@ extension MainWindow {
     /// View › Monitoring (tail -f): unsaved edits are saved first (after asking).
     func toggleMonitoring() {
         guard let document = activeDocument, document.fileURL != nil else { return }
-        guard document.twin == nil else { beep(); return }  // a cloned document is not monitored (MAC-47)
+        guard document.twin == nil, !document.isTable else { beep(); return }  // a cloned document is not monitored (MAC-47)
         if document.isMonitoring {
             document.stopMonitoring()
             saveSession()

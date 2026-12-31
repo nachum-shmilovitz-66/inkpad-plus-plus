@@ -1,0 +1,215 @@
+encoding-delta-byte-array-v1.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         200
+Columns:      2
+Row groups:   1
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column  Type
+------  ----
+text    text
+fixed   binary(4)
+
+text         fixed
+-----------  ----------
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a
+apple        0x61626364
+apple pie    0x61626365
+null         null
+             0x61626364
+application  0x7a7a7a7a

@@ -296,14 +296,15 @@ final class MainWindow {
     @discardableResult
     func save(_ document: Document) -> Bool {
         if document.isClone, let owner = document.twin { return save(owner) }  // the original owns saving
-        guard let url = document.fileURL else { return saveAs(document) }
+        guard let url = document.fileURL, !document.isTable else { return saveAs(document) }
         return write(document, to: url)
     }
 
     @discardableResult
     func saveAs(_ document: Document) -> Bool {
         if document.isClone, let owner = document.twin { return saveAs(owner) }
-        let suggested = document.fileURL ?? URL(fileURLWithPath: "\(document.displayName).txt")
+        let table = document.isTable ? document.fileURL.map { $0.deletingLastPathComponent().appendingPathComponent(TextFile.tableName(for: $0)) } : nil
+        let suggested = table ?? document.fileURL ?? URL(fileURLWithPath: "\(document.displayName).txt")
         guard let url = fileChooser(true, suggested) else { return false }
         return write(document, to: url)
     }

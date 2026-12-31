@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.inkpad.ParquetSamples
 import app.inkpad.TestWorkbench
 import app.inkpad.app.OpenDocument
 import app.inkpad.files.DocumentFiles
@@ -121,6 +122,13 @@ class FindInFilesTest {
         assertArrayEquals(bom + "new\r\n".toByteArray(), tree.files["bom.txt"])
         assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "new é\r\n".toByteArray(Charsets.UTF_16LE), tree.files["wide.txt"])
         assertEquals(listOf("bom.txt", "wide.txt"), tree.writes)
+    }
+
+    @Test fun aParquetFileIsSearchedAsItsTableAndNeverReplaced() {
+        val tree = MemoryTree(mapOf("people.parquet" to ParquetSamples.people))
+        assertEquals(1, (run(tree, "Dana") as FindInFilesJob.Outcome.Found).block.hitCount)
+        assertEquals(0, (run(tree, "Dana", "Tali") as FindInFilesJob.Outcome.Replaced).count)
+        assertTrue(tree.writes.isEmpty())
     }
 
     @Test fun anOpenDocumentIsReplacedInItsEditorAndSaved() {

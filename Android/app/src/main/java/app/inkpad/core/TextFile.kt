@@ -121,7 +121,17 @@ object TextFile {
     private val utf16BEBom = byteArrayOf(0xFE.toByte(), 0xFF.toByte())
 
     /** `utf8` may be the very array that was decoded (plain UTF-8 needs no copy). */
-    class Loaded(val utf8: ByteArray, val encoding: TextEncoding, val lineEnding: LineEnding?)
+    class Loaded(
+        val utf8: ByteArray, val encoding: TextEncoding, val lineEnding: LineEnding?,
+        /** A Parquet file, shown as text (#23): read-only, and never written into its file. */
+        val isTable: Boolean = false,
+    )
+
+    /** [text]: what `ParquetTable` made of the file. */
+    fun table(text: ByteArray) = Loaded(text, TextEncoding.Utf8, LineEnding.LF, isTable = true)
+
+    /** The name proposed for a table's text: "orders.parquet" gives "orders.txt". */
+    fun tableName(name: String): String = name.substringBeforeLast('.').ifEmpty { name } + ".txt"
 
     fun checkSize(size: Long) {
         if (size > MAXIMUM_OPEN_SIZE) throw TooLargeException(size)

@@ -106,6 +106,12 @@
     <string name="error_save_failed">“%1$s” could not be written. Your text is still here: try again, or use Save As to keep it in another place.</string>
     <string name="error_save_damaged">“%1$s” was only partly written, and its earlier contents could not be put back. Your text is still here: use Save As now to keep it in another place. The earlier contents may be under File, Recovered Text.</string>
     <string name="error_save_stalled">The place where “%1$s” is stored doesn’t answer, so Inkpad++ stopped waiting. The file may be incomplete. Your text is still here: try again, or use Save As to keep it in another place.</string>
+    <string name="error_parquet_damaged">The Parquet file “%1$s” is damaged or cut off (%2$s), so Inkpad++ can’t show its table.</string>
+    <string name="error_parquet_unsupported">Inkpad++ can’t show the Parquet file “%1$s”: %2$s isn’t supported.</string>
+    <string name="error_parquet_too_large">Inkpad++ can’t show the Parquet file “%1$s”: %2$s too large.</string>
+    <string name="error_parquet_encrypted">The Parquet file “%1$s” is encrypted, so Inkpad++ can’t show its table.</string>
+    <string name="error_parquet_slow">Reading the Parquet file “%1$s” takes too long.</string>
+    <string name="error_save_table">“%1$s” is a Parquet file, and only its text is shown here. Choose another name for the text; the Parquet file stays as it is.</string>
     <string name="error_save_open">“%1$s” is open in another tab. Close that tab first, or choose another name.</string>
     <string name="error_memory_edit">There isn’t enough free memory for this. The document is unchanged. Close other files or apps and try again.</string>
     <string name="put_aside">There isn’t enough free memory to show your unsaved text of “%1$s”. It is kept under File, Recovered Text.</string>

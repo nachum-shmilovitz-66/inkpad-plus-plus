@@ -1,0 +1,21 @@
+encrypted-columns-only.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         5
+Columns:      3
+Row groups:   1
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column  Type
+------  ----
+id      int64
+name    text  (can't be shown: encrypted)
+amount  double
+
+id  name  amount
+--  ----  ------
+ 1  ?       null
+ 2  ?       9.25
+ 3  ?       18.5
+ 4  ?      27.75
+ 5  ?       37.0

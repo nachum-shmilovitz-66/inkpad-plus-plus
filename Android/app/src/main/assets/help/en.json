@@ -5,6 +5,7 @@
   "body": [
    "Open shows Android’s file picker. It reaches the device’s storage, memory cards and the online storage apps you have installed. Pick any text file: Inkpad++ takes every kind, whatever its name ends with.",
    "You can also start from another app: choose a file there, then Open with or Share, and pick Inkpad++.",
+   "A Parquet file opens as a table: its columns with their types, and the first rows. It can’t be edited; Save As… writes the text you see to another file, and the Parquet file stays as it is.",
    "Inkpad++ edits the file where it is. It has no permission to look through your files by itself, so it can only read what you opened or the folders you gave it.",
    "Recent Files lists what you opened before. A file that was moved or deleted, or whose app no longer lends it, has to be chosen again with Open.",
    "Open Folder as Workspace… gives Inkpad++ a whole folder: its files are listed in the Folder as Workspace panel."

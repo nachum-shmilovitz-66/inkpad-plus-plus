@@ -1,0 +1,215 @@
+encoding-dictionary-old-name.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         200
+Columns:      2
+Row groups:   1
+Compression:  Snappy
+Written by:   parquet-cpp-arrow version 27.0.0
+
+Column  Type
+------  ----
+i64     int64
+text    text
+
+                 i64  text
+--------------------  -----------
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application
+                   1  apple
+ 9223372036854775807  apple pie
+                null  null
+-9223372036854775808  
+                   7  application

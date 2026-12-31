@@ -95,6 +95,19 @@ the app, a Developer ID *Installer* certificate signs the package.
   given-up Replace All or line operation changed, also inside a macro's undo step. After a change in
   `scripts/deps/regex-patches`, rebuild the engine on every platform (Android's `inputs.sha256` checks it there).
 
+## Parquet files (#23)
+
+`ParquetTable.text(of:)` turns a Parquet file into the text the editor shows. `TextFile.load` calls it first on Mac, Linux
+and iOS; Android has a Kotlin port in `parquet/`, called by `DocumentFiles.contents`. Change both together: the text is the
+same byte for byte. It is our own reader, without a library, since the files come from outside: `ParquetFile` (source, Thrift
+metadata, schema), `ParquetColumn` (pages, levels, encodings), `ParquetCodecs` (Snappy, gzip, Brotli, LZO, Zstandard, LZ4;
+Brotli's dictionary comes from `scripts/gen-brotli-dictionary.py`), `ParquetFormat` (values as text), `ParquetValues` (BSON,
+geometry, variant), `ParquetTable` (nested values, the text). Rules that must hold: every number from the file is checked
+against `ParquetLimits` and the bytes really there before use, and nothing may trap; a column that can't be read fails alone,
+with its reason; encrypted files are named as such. `isTable` on the document classes makes the tab read-only for good, and
+the text is never written into the Parquet file (`TextFile.checkTable`; on Android `EditorWindow.writeOnce`). Replace in
+Files skips such files. `ParquetBuilder` (ParquetTests) writes test files of any shape.
+
 ## Testing gotchas
 
 - Never drive the app with `osascript ... keystroke` unless Inkpad++ is verified frontmost: keys go
@@ -113,6 +126,8 @@ the app, a Developer ID *Installer* certificate signs the package.
   whichever `UserDefaults` instance is asked. Tests only ever pass a throwaway suite name
   (`app.inkpad.Inkpad.tests.*`), never `app.inkpad.Inkpad` — on 2026-10-14 an uninstaller test did,
   and wiped the installed app's preferences (no backup existed).
+- The tests' host shows no windows (#22, `TestHostWindows`): they are transparent, on the leftmost screen, without Dock
+  icon or activation, so a test run never takes the keyboard. Keep it so for new windows; `TestHostWindowsTests` checks it.
 - Debug builds use the bundle id `app.inkpad.Inkpad.debug` (Release keeps `app.inkpad.Inkpad`), so
   Finder / Open With never launches a build-folder copy for the user's files and a Debug build never
   reads the installed app's preferences. Before this, one did (2026-10-14).

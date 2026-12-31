@@ -7,7 +7,7 @@ Credits: Inkpad++ is a port of [Notepad++](https://notepad-plus-plus.org/) by Do
 whose language, styler and theme files it reads unchanged. It is an independent project, not
 affiliated with or endorsed by Notepad++. See `NOTICE`. License: GPLv3.
 
-Current release: **1.1.12**. The files for macOS (`.pkg`), Linux (`.deb`, `.AppImage`) and Android (`.apk`)
+Current release: **1.1.13**. The files for macOS (`.pkg`), Linux (`.deb`, `.AppImage`) and Android (`.apk`)
 are on the repository's GitHub Releases page (only the newest release is kept), and the app offers a new
 version by itself. The version for iPhone and iPad is in testing with TestFlight.
 See `CLAUDE.md` for the roadmap and known gaps.
@@ -24,6 +24,8 @@ See `CLAUDE.md` for the roadmap and known gaps.
 - Save as Administrator for protected files (e.g. `/etc/hosts`): one Touch ID prompt through a
   privileged helper the installer sets up, with the password prompt as fallback.
 - Reload prompt when a file changes on disk; deleted files stay open as unsaved.
+- Parquet files, compressed or not, open as a readable table: the columns with their types, and the first
+  rows. Read-only: Save As writes the shown text to another file, and the Parquet file is never changed.
 - Monitoring (tail -f): a read-only tab that follows a growing file, including log rotation.
 
 ### Tabs and session

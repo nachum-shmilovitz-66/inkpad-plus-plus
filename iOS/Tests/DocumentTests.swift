@@ -131,4 +131,45 @@ final class DocumentTests: XCTestCase {
         XCTAssertEqual(doc.view.send(SCI_GETLENGTH), 0)
         XCTAssertEqual(doc.tabLabel, "🔒 new 1")
     }
+
+    // MARK: - Parquet (#23)
+
+    func testAParquetFileIsATableThatIsNeverWrittenBack() throws {
+        let url = try file("people.parquet", ParquetBuilder.people)
+        let doc = Document(untitledNumber: 1)
+        try doc.load(url)
+        XCTAssertTrue(doc.text.contains("Dana"))
+        XCTAssertTrue(doc.isTable && doc.isReadOnly && !doc.isModified)
+        doc.isReadOnlyByUser = true
+        doc.isReadOnlyByUser = false
+        XCTAssertEqual(doc.view.send(SCI_GETREADONLY), 1)
+        try doc.convertEncoding(to: .utf16LE)
+        doc.convertLineEndings(to: .crlf)
+        XCTAssertFalse(doc.isModified)
+        XCTAssertThrowsError(try doc.save()) { XCTAssertEqual($0 as? TextFile.SaveError, .tableOverItsFile) }
+        XCTAssertEqual(try Data(contentsOf: url), Data(ParquetBuilder.people))
+
+        let clone = Document(cloneOf: doc)
+        XCTAssertTrue(clone.isTable && clone.isReadOnly)
+        XCTAssertEqual(doc.view.send(SCI_GETREADONLY), 1)
+        clone.detachFromTwin()
+
+        let copy = try doc.exportCopy()
+        defer { Document.removeExport(copy) }
+        XCTAssertEqual(copy.lastPathComponent, "people.txt")
+        XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), doc.text)
+        try doc.write(to: folder.appendingPathComponent("people.txt"))
+        XCTAssertFalse(doc.isTable || doc.isReadOnly)
+        XCTAssertEqual(doc.view.send(SCI_GETREADONLY), 0)
+    }
+
+    func testReloadingATable() throws {
+        let url = try file("people.parquet", ParquetBuilder.people)
+        let doc = Document(untitledNumber: 1)
+        try doc.load(url)
+        try Data("plain".utf8).write(to: url)
+        try doc.reload()
+        XCTAssertEqual(doc.text, "plain")
+        XCTAssertFalse(doc.isTable || doc.isReadOnly)
+    }
 }

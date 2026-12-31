@@ -50,6 +50,34 @@
                 <data android:mimeType="application/sql" />
                 <data android:mimeType="application/x-tex" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/vnd.apache.parquet" />
+                <data android:mimeType="application/x-parquet" />
+                <data android:mimeType="application/parquet" />
+                <data android:mimeType="application/x-apache-parquet" />
+                <data android:mimeType="application/unknown" />
+                <data android:mimeType="application/x-binary" />
+                <data android:mimeType="binary/octet-stream" />
+            </intent-filter>
+            <!-- Parquet files under any other type, where the address ends with the file's name. A pattern's ".*"
+                 stops at the first dot, so names with more dots need patterns of their own. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.parquet" />
+                <data android:pathPattern=".*\\..*\\.parquet" />
+                <data android:pathPattern=".*\\..*\\..*\\.parquet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.parquet" />
+            </intent-filter>
+            <!-- The same when the other app gives no type at all. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" />
+                <data android:pathPattern=".*\\.parquet" />
+                <data android:pathPattern=".*\\..*\\.parquet" />
+                <data android:pathPattern=".*\\..*\\..*\\.parquet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.parquet" />
             </intent-filter>
             <!-- "Share" from other apps: files, or a piece of text for a new tab. -->
             <intent-filter>
@@ -58,6 +86,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/*" />
                 <data android:mimeType="application/*" />
+                <data android:mimeType="binary/octet-stream" />
             </intent-filter>
         </activity>
 

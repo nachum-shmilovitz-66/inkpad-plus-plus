@@ -1,0 +1,16 @@
+data-in-another-file.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         2
+Columns:      1
+Row groups:   1
+Compression:  none
+Written by:   parquet-test-files handmade.py
+
+Column  Type
+------  ----
+id      int32  (can't be shown: a column kept in another file isn't supported)
+
+id
+--
+ ?
+ ?

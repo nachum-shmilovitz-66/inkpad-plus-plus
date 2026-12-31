@@ -35,6 +35,7 @@ import app.inkpad.files.SaveException
 import app.inkpad.files.UpstreamData
 import app.inkpad.files.documentKey
 import app.inkpad.files.folderLabel
+import app.inkpad.parquet.ParquetException
 import app.inkpad.generated.Sci
 import java.io.File
 import java.io.FileNotFoundException
@@ -377,8 +378,16 @@ class EditorWindow(
                 name = files.name(uri)
                 // Looked at first: a change between the look and the reading shows up as one.
                 val disk = (files.look(uri) as? FileLook.Found)?.snapshot
-                val bytes = files.read(uri, it)
-                Loading.Done(name, TextFile.decode(bytes, detector), disk, digest(bytes))
+                val contents = files.contents(uri, name, it)
+                Loading.Done(name, contents.decode(detector), disk, digest(contents.bytes))
+            }
+        } catch (e: ParquetException) {
+            when (e) {
+                is ParquetException.Damaged -> failed(R.string.error_parquet_damaged, e.what)
+                is ParquetException.Unsupported -> failed(R.string.error_parquet_unsupported, e.what)
+                is ParquetException.TooLarge -> failed(R.string.error_parquet_too_large, e.what)
+                is ParquetException.Encrypted -> failed(R.string.error_parquet_encrypted)
+                is ParquetException.Slow -> failed(R.string.error_parquet_slow)
             }
         } catch (_: TooLargeException) {
             failed(R.string.error_too_large, (TextFile.MAXIMUM_OPEN_SIZE shr 20).toInt())
@@ -401,7 +410,8 @@ class EditorWindow(
     /** Saves to the document's file, or asks for a place when it has none. False when it was not saved. */
     suspend fun save(document: Document): Boolean {
         val owner = document.owner
-        return owner.uri?.let { write(owner, it) } ?: saveAs(owner)
+        // A table's text never goes into its Parquet file.
+        return owner.uri?.takeIf { !owner.isTable }?.let { write(owner, it) } ?: saveAs(owner)
     }
 
     suspend fun saveAs(document: Document): Boolean {
@@ -414,6 +424,10 @@ class EditorWindow(
         host.pickPlace(suggestedName(owner))
         val target = place.await() ?: return false
         if (owner.isClosed) return false
+        if (owner.isTable && owner.uri?.documentKey == target.documentKey) {
+            showMessage(context.getString(R.string.error_save_title), context.getString(R.string.error_save_table, owner.name))
+            return false
+        }
         // Two documents of one file would overwrite each other.
         if (shown(target).let { it != null && it.owner !== owner }) {
             showMessage(context.getString(R.string.error_save_title), context.getString(R.string.error_save_open, nameOf(target)))
@@ -449,6 +463,7 @@ class EditorWindow(
 
     /** "new 1" gets its language's extension: Android's picker adds none. */
     fun suggestedName(document: Document): String {
+        if (document.isTable) return TextFile.tableName(document.name)
         if (document.uri != null) return document.name
         val extension = data.catalog.languages[document.language.name]?.extensions?.firstOrNull() ?: "txt"
         return "${document.name}.$extension"
@@ -470,13 +485,20 @@ class EditorWindow(
 
     private class Problem(val message: String, val offersUtf8: Boolean = false)
 
+    private class OverParquetException : Exception()
+
     /** Null when the text is in the file. A save that has begun is finished, also when the window closes meanwhile. */
     private suspend fun writeOnce(document: Document, target: Uri): Problem? = withContext(NonCancellable) {
+        // Also from the picker's answer after a restart: the last place that can keep the Parquet file whole.
+        if (document.isTable && document.uri?.documentKey == target.documentKey) {
+            return@withContext Problem(context.getString(R.string.error_save_table, document.name))
+        }
         if (document.isClosed) return@withContext null
         document.view.finishComposing()
         val encoding = document.format.encoding
         val edits = document.edits
         val isOwn = document.uri == target
+        val isTable = document.isTable
         var name = document.name
         try {
             val text = document.view.utf8()
@@ -488,6 +510,9 @@ class EditorWindow(
                     files.keepAccess(target)
                     name = files.name(target)
                 }
+                // The same file can have another address in another app's picker.
+                if (isTable && files.looksLikeParquet(target)) throw OverParquetException()
+                it.step()
                 files.write(target, bytes, it)
                 digest(bytes)
             }
@@ -496,6 +521,8 @@ class EditorWindow(
             // The text is in the file; its editor is gone with the window.
             if (document.isClosed) return@withContext null
             document.saved(target, name, encoding, edits, disk, digest)
+        } catch (_: OverParquetException) {
+            return@withContext Problem(context.getString(R.string.error_save_table, name))
         } catch (_: UnrepresentableException) {
             return@withContext Problem(context.getString(R.string.error_unrepresentable, encoding.statusName), offersUtf8 = true)
         } catch (_: OutOfMemoryError) {
@@ -556,6 +583,7 @@ class EditorWindow(
     }
 
     fun convert(document: Document, encoding: TextEncoding) {
+        if (document.isTable) return beep()
         try {
             document.convertEncoding(encoding)
         } catch (_: UnrepresentableException) {
@@ -676,7 +704,7 @@ class EditorWindow(
             Patience().run(io, "look ${uri.documentKey}") {
                 val found = files.look(uri)
                 // A new time alone is no change: some providers set it later, on their own.
-                found to if (found is FileLook.Found && before != null && found.snapshot != before) digestOf(uri, it) else null
+                found to if (found is FileLook.Found && before != null && found.snapshot != before) digestOf(uri, document.name, it) else null
             }
         } catch (_: StalledException) {
             return
@@ -699,7 +727,7 @@ class EditorWindow(
                 val loses = change == ExternalChange.ASK_TO_RELOAD_OVER_EDITS
                 val answers = listOf(context.getString(R.string.reload), context.getString(if (loses) R.string.keep_my_changes else R.string.dont_reload))
                 val text = context.getString(if (loses) R.string.changed_text_edits else R.string.changed_text)
-                if (choose(context.getString(R.string.changed_title, name), text, answers) == 0) reload(document, asks = false) else document.keepWithoutFile()
+                if (choose(context.getString(R.string.changed_title, name), text, answers) == 0) reload(document, asks = false) else if (!document.isTable) document.keepWithoutFile()
             }
             ExternalChange.ASK_TO_KEEP -> {
                 if (document.isGone) return
@@ -714,9 +742,11 @@ class EditorWindow(
         }
     }
 
-    private fun digestOf(uri: Uri, patience: Patience): ByteArray? = try {
-        digest(files.read(uri, patience))
+    private fun digestOf(uri: Uri, name: String, patience: Patience): ByteArray? = try {
+        digest(files.contents(uri, name, patience).bytes)
     } catch (_: TooLargeException) {
+        ByteArray(0)
+    } catch (_: ParquetException) {
         ByteArray(0)
     } catch (_: IOException) {
         null

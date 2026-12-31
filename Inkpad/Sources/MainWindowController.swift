@@ -459,7 +459,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     // MARK: - Status bar pickers (encoding, line endings)
 
     private func showEncodingMenu(at label: NSView) {
-        guard let tab = activeTab, !tab.isMonitoring else { NSSound.beep(); return }
+        guard let tab = activeTab, !tab.isMonitoring, !tab.isTable else { NSSound.beep(); return }
         let menu = NSMenu()
         let entries = StatusBarMenu.encodingItems(current: tab.encoding)
         encodingMenuChoices = entries.map(\.value)
@@ -478,7 +478,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     private var encodingMenuChoices: [TextEncoding] = []
 
     private func showLineEndingMenu(at label: NSView) {
-        guard let tab = activeTab, !tab.isMonitoring else { NSSound.beep(); return }
+        guard let tab = activeTab, !tab.isMonitoring, !tab.isTable else { NSSound.beep(); return }
         let menu = NSMenu()
         for entry in StatusBarMenu.lineEndingItems(current: tab.lineEnding) {
             let item = NSMenuItem(title: entry.title, action: #selector(convertLineEndings(_:)), keyEquivalent: "")
@@ -1163,7 +1163,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             return editor.send(SCI_GETSELECTIONEMPTY) == 0 && activeTab?.isReadOnly == false
         case #selector(readOnlyCommand(_:)):
             if item.tag == 0 { item.state = activeTab?.isUserReadOnly == true ? .on : .off }
-            return activeTab?.isMonitoring != true && (item.tag != 0 || activeTab?.isFileLocked != true)
+            return activeTab?.isMonitoring != true && (item.tag != 0 || (activeTab?.isFileLocked != true && activeTab?.isTable != true))
         case #selector(toggleFileLocked(_:)):
             item.state = activeTab?.isFileLocked == true ? .on : .off
             return activeTab?.fileURL != nil
@@ -1184,7 +1184,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             item.state = (item.representedObject as? String) == activeTab?.language.name ? .on : .off
         case #selector(toggleMonitoring(_:)):
             item.state = activeTab?.isMonitoring == true ? .on : .off
-            return activeTab?.fileURL != nil && activeTab?.twin == nil  // a cloned document is not monitored
+            return activeTab?.fileURL != nil && activeTab?.twin == nil && activeTab?.isTable != true  // a cloned document is not monitored
         case #selector(cloneToOtherView(_:)):
             return activeTab?.isMonitoring != true
         case #selector(switchToOtherView(_:)):

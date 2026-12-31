@@ -1,0 +1,19 @@
+types-decimal-binary.parquet: a Parquet file, shown as text. It can't be edited here.
+
+Rows:         5
+Columns:      1
+Row groups:   1
+Compression:  none
+Written by:   parquet-test-files handmade.py
+
+Column  Type
+------  ----
+d       decimal(7, 2)
+
+       d
+--------
+    1.10
+    null
+   -2.25
+99999.99
+    0.00

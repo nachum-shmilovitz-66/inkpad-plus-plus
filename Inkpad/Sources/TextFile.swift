@@ -60,13 +60,18 @@ enum TextFile {
         let utf8: Data
         let encoding: TextEncoding
         let lineEnding: LineEnding?
+        /// The text describes the file's table (Parquet, #23) and isn't the file's own: it is read-only,
+        /// and saving it into the file would destroy the file.
+        var isTable = false
     }
 
-    enum SaveError: LocalizedError {
+    enum SaveError: LocalizedError, Equatable {
         case unrepresentable(TextEncoding)
+        case tableOverItsFile
         var errorDescription: String? {
             switch self {
             case .unrepresentable(let e): "The text contains characters that cannot be saved as \(e.statusName)."
+            case .tableOverItsFile: "This text only shows the file's table. Saving it over the file would destroy the file: choose another name."
             }
         }
     }
@@ -87,6 +92,32 @@ enum TextFile {
             throw TooLarge(size: size.int64Value)
         }
         return try Data(contentsOf: url)
+    }
+
+    /// What the editor shows of a file, and the bytes that tell its language: its text, or a table.
+    static func load(_ url: URL) throws -> (data: Data, loaded: Loaded) {
+        if let table = try ParquetTable.text(of: url) {
+            return (table, Loaded(utf8: table, encoding: .utf8, lineEnding: .lf, isTable: true))
+        }
+        let data = try read(url)
+        return (data, decode(data))
+    }
+
+    /// A table is plain text whatever its file is called.
+    static func language(for url: URL, content: Data, isTable: Bool) -> LanguageInfo {
+        isTable ? LanguageCatalog.shared.plainText : LanguageCatalog.shared.language(for: url, content: content)
+    }
+
+    /// The name Save As proposes for a table: "orders.parquet" becomes "orders.txt".
+    static func tableName(for url: URL) -> String { url.deletingPathExtension().lastPathComponent + ".txt" }
+
+    /// Throws when a table would be written into the file it was read from, under whatever name.
+    static func checkTable(from source: URL?, to target: URL) throws {
+        guard let source else { return }
+        let isSame = source.resolvingSymlinksInPath().standardizedFileURL == target.resolvingSymlinksInPath().standardizedFileURL
+        var a = stat(), b = stat()
+        let isLinked = stat(source.path, &a) == 0 && stat(target.path, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev
+        if isSame || isLinked { throw SaveError.tableOverItsFile }
     }
 
     static func decode(_ data: Data) -> Loaded {
